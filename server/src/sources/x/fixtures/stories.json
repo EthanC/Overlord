@@ -1,0 +1,77 @@
+{
+  "status": "ok",
+  "trends": [
+    {
+      "__typename": "TimelineTrend",
+      "images": [
+        {
+          "url": "https://pbs.twimg.com/media/HZZz72RWwAALT7V.jpg?name=orig"
+        }
+      ],
+      "is_ai_trend": true,
+      "itemType": "TimelineTrend",
+      "name": "Pardoned Jan. 6 Activist Jake Lang Detained After Truck Hits Police Officer in Milwaukee",
+      "social_context": {
+        "contextImageUrls": [
+          "https://pbs.twimg.com/profile_images/1486627615116959745/Sen8DgAC_normal.jpg",
+          "https://pbs.twimg.com/profile_images/2041964948750770177/Z8H5r0I1_normal.jpg",
+          "https://pbs.twimg.com/profile_images/1195381108545855488/vc1NsSll_normal.jpg"
+        ],
+        "contextType": "Facepile",
+        "text": "16 hours ago · News · 78K posts",
+        "type": "TimelineGeneralContext"
+      },
+      "thumbnail_image": {
+        "original_img_height": 1280,
+        "original_img_url": "https://pbs.twimg.com/media/HZZz72RWwAALT7V.jpg?name=orig",
+        "original_img_width": 1024
+      },
+      "trend_metadata": {
+        "url": {
+          "url": "twitter://trending/2132090882451247331",
+          "urlType": "DeepLink"
+        }
+      },
+      "trend_url": {
+        "url": "twitter://trending/2132090882451247331",
+        "urlType": "DeepLink"
+      }
+    },
+    {
+      "__typename": "TimelineTrend",
+      "images": [
+        {
+          "url": "https://pbs.twimg.com/media/HUKqWJ-XMAA0xXE.jpg?name=orig"
+        }
+      ],
+      "is_ai_trend": true,
+      "itemType": "TimelineTrend",
+      "name": "TIME Names Anthropic CEO Dario Amodei 2026 Person of the Year Amid Conflict Claims",
+      "social_context": {
+        "contextImageUrls": [
+          "https://pbs.twimg.com/profile_images/2087563439225159680/pRMJRkqz_normal.jpg",
+          "https://pbs.twimg.com/profile_images/1547787118243561478/PxWzJo1H_normal.jpg",
+          "https://pbs.twimg.com/profile_images/2061243841957502981/FZGJ4D6K_normal.jpg"
+        ],
+        "contextType": "Facepile",
+        "text": "1 day ago · News · 16K posts",
+        "type": "TimelineGeneralContext"
+      },
+      "thumbnail_image": {
+        "original_img_height": 1366,
+        "original_img_url": "https://pbs.twimg.com/media/HUKqWJ-XMAA0xXE.jpg?name=orig",
+        "original_img_width": 2048
+      },
+      "trend_metadata": {
+        "url": {
+          "url": "twitter://trending/2131904618309595231",
+          "urlType": "DeepLink"
+        }
+      },
+      "trend_url": {
+        "url": "twitter://trending/2131904618309595231",
+        "urlType": "DeepLink"
+      }
+    }
+  ]
+}

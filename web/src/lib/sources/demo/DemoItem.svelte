@@ -1,0 +1,24 @@
+<!--
+	Renders a `DemoPost` (payload type generated from server/src/sources/demo.rs): a post
+	(`kit/Post.svelte`) with its three counts.
+-->
+<script lang="ts">
+	import Heart from '@lucide/svelte/icons/heart';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
+	import Repeat2 from '@lucide/svelte/icons/repeat-2';
+
+	import type { DemoPost } from '#lib/api/bindings/DemoPost.ts';
+	import Post from '../kit/Post.svelte';
+	import type { PostMetric } from '../kit/post';
+	import type { SourceItemProps } from '../types';
+
+	let { item, payload }: SourceItemProps<DemoPost> = $props();
+
+	const metrics = $derived<PostMetric[]>([
+		{ icon: MessageCircle, value: payload.metrics.replies, label: 'replies' },
+		{ icon: Repeat2, value: payload.metrics.reposts, label: 'reposts' },
+		{ icon: Heart, value: payload.metrics.likes, label: 'likes' }
+	]);
+</script>
+
+<Post {item} post={payload} {metrics} />

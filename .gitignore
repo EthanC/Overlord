@@ -1,0 +1,28 @@
+# Rust
+/server/target/
+
+# Python (twscrape for the embedded interpreter; see AGENTS.md)
+/server/.venv/
+__pycache__/
+
+# Node / SvelteKit
+node_modules/
+/web/.svelte-kit/
+/web/build/
+/web/.vite/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+
+# Data of the production stack (compose.yaml bind mounts)
+/data/

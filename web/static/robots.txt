@@ -1,0 +1,3 @@
+# Overlord is a private dashboard.
+User-agent: *
+Disallow: /

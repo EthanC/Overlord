@@ -1,0 +1,5 @@
+{
+  "enabledPlugins": {
+    "postgres-skills@postgres-skills": true
+  }
+}

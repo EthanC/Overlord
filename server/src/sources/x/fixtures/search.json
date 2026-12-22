@@ -1,0 +1,585 @@
+{
+	"status": "ok",
+	"users": {
+		"7": {
+			"id": 7,
+			"id_str": "7",
+			"url": "https://x.com/graceloop",
+			"username": "graceloop",
+			"displayname": "Grace Loop",
+			"profileImageUrl": "https://pbs.twimg.com/profile_images/7/grace_normal.png"
+		},
+		"8": "not a profile"
+	},
+	"tweets": [
+		{
+			"id": 1900000000000000001,
+			"id_str": "1900000000000000001",
+			"url": "https://x.com/adabyte/status/1900000000000000001",
+			"date": "2026-12-01T10:30:00+00:00",
+			"user": {
+				"id": 42,
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"rawDescription": "Bytes and pieces.",
+				"created": "2012-03-04T05:06:07+00:00",
+				"followersCount": 1200,
+				"friendsCount": 300,
+				"statusesCount": 4500,
+				"favouritesCount": 800,
+				"listedCount": 12,
+				"mediaCount": 90,
+				"location": "",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"profileBannerUrl": null,
+				"protected": false,
+				"verified": false,
+				"blue": true,
+				"blueType": null,
+				"descriptionLinks": [],
+				"pinnedIds": [],
+				"_type": "snscrape.modules.twitter.User"
+			},
+			"lang": "en",
+			"rawContent": "Shipping R&amp;D notes with @graceloop: https://t.co/notes #rustlang",
+			"replyCount": 3,
+			"retweetCount": 12,
+			"likeCount": 140,
+			"quoteCount": 1,
+			"bookmarkedCount": 9,
+			"conversationId": 1900000000000000001,
+			"conversationIdStr": "1900000000000000001",
+			"hashtags": ["rustlang"],
+			"cashtags": [],
+			"mentionedUsers": [
+				{
+					"id": 7,
+					"id_str": "7",
+					"username": "graceloop",
+					"displayname": "Grace Loop",
+					"_type": "snscrape.modules.twitter.UserRef"
+				}
+			],
+			"links": [
+				{
+					"url": "https://example.com/notes?ref=x",
+					"text": "example.com/notes",
+					"tcourl": "https://t.co/notes"
+				}
+			],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"viewCount": 5200000000,
+			"retweetedTweet": null,
+			"retweetedTweetId": null,
+			"retweetedTweetIdStr": null,
+			"quotedTweet": null,
+			"quotedTweetId": null,
+			"quotedTweetIdStr": null,
+			"place": null,
+			"coordinates": null,
+			"inReplyToTweetId": null,
+			"inReplyToTweetIdStr": null,
+			"inReplyToUser": null,
+			"source": "<a href=\"https://mobile.twitter.com\" rel=\"nofollow\">Twitter Web App</a>",
+			"sourceUrl": "https://mobile.twitter.com",
+			"sourceLabel": "Twitter Web App",
+			"card": null,
+			"possibly_sensitive": false,
+			"isQuoteStatus": false,
+			"isTranslatable": false,
+			"displayTextRange": [0, 68],
+			"inReplyToScreenName": null,
+			"editControl": null,
+			"voiceInfo": null,
+			"article": null,
+			"_type": "snscrape.modules.twitter.Tweet"
+		},
+		{
+			"id_str": "1900000000000000002",
+			"url": "https://x.com/lpacket/status/1900000000000000002",
+			"date": "2026-12-01T10:40:00+00:00",
+			"user": {
+				"id_str": "8",
+				"url": "https://x.com/lpacket",
+				"username": "lpacket",
+				"displayname": "Linus Packet",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/8/linus_normal.jpg",
+				"protected": false,
+				"blue": false,
+				"blueType": null
+			},
+			"rawContent": "Photos and a clip https://t.co/media2",
+			"replyCount": 0,
+			"retweetCount": 0,
+			"likeCount": 4,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"viewCount": null,
+			"mentionedUsers": [],
+			"links": [],
+			"media": {
+				"photos": [
+					{
+						"shortUrl": "https://t.co/media2",
+						"expandedUrl": "https://x.com/lpacket/status/1900000000000000002/photo/1",
+						"altText": "A harbour at dusk",
+						"width": 1600,
+						"height": 900,
+						"url": "https://pbs.twimg.com/media/a.jpg"
+					}
+				],
+				"videos": [
+					{
+						"shortUrl": "https://t.co/media2",
+						"altText": null,
+						"width": 1920,
+						"height": 1080,
+						"thumbnailUrl": "https://pbs.twimg.com/ext_tw_video_thumb/1/img/b.jpg",
+						"variants": [
+							{
+								"contentType": "video/mp4",
+								"bitrate": 10368000,
+								"url": "https://video.twimg.com/ext_tw_video/1/vid/1920x1080/b.mp4"
+							},
+							{
+								"contentType": "video/mp4",
+								"bitrate": 256000,
+								"url": "https://video.twimg.com/ext_tw_video/1/vid/480x270/b.mp4"
+							},
+							{
+								"contentType": "video/mp4",
+								"bitrate": 2176000,
+								"url": "https://video.twimg.com/ext_tw_video/1/vid/1280x720/b.mp4"
+							}
+						],
+						"duration": 12500,
+						"views": 900
+					}
+				],
+				"animated": [
+					{
+						"shortUrl": "https://t.co/media2",
+						"altText": "",
+						"width": 480,
+						"height": 270,
+						"thumbnailUrl": "https://pbs.twimg.com/tweet_video_thumb/c.jpg",
+						"videoUrl": "https://video.twimg.com/tweet_video/c.mp4"
+					}
+				]
+			},
+			"displayTextRange": [0, 17]
+		},
+		{
+			"id_str": "1900000000000000003",
+			"url": "https://x.com/lpacket/status/1900000000000000003",
+			"date": "2026-12-01T10:50:00+00:00",
+			"user": {
+				"id_str": "8",
+				"url": "https://x.com/lpacket",
+				"username": "lpacket",
+				"displayname": "Linus Packet",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/8/linus_normal.jpg"
+			},
+			"rawContent": "@graceloop https://t.co/media3",
+			"replyCount": 0,
+			"retweetCount": 0,
+			"likeCount": 1,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [{ "id_str": "7", "username": "graceloop", "displayname": "Grace Loop" }],
+			"links": [],
+			"media": {
+				"photos": [{ "shortUrl": "https://t.co/media3", "url": "https://pbs.twimg.com/media/d.png" }],
+				"videos": [],
+				"animated": []
+			},
+			"inReplyToTweetIdStr": "1899999999999999999",
+			"inReplyToUser": { "id_str": "7", "username": "graceloop", "displayname": "Grace Loop" },
+			"displayTextRange": [11, 11]
+		},
+		{
+			"id_str": "1900000000000000004",
+			"url": "https://x.com/adabyte/status/1900000000000000004",
+			"date": "2026-12-01T12:00:00+00:00",
+			"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+			"rawContent": "RT @graceloop: The original thought",
+			"replyCount": 0,
+			"retweetCount": 5,
+			"likeCount": 0,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [{ "id_str": "7", "username": "graceloop", "displayname": "Grace Loop" }],
+			"links": [],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"retweetedTweetIdStr": "1890000000000000000",
+			"retweetedTweet": {
+				"id_str": "1890000000000000000",
+				"url": "https://x.com/graceloop/status/1890000000000000000",
+				"date": "2026-11-30T08:00:00+00:00",
+				"user": {
+					"id_str": "7",
+					"url": "https://x.com/graceloop",
+					"username": "graceloop",
+					"displayname": "Grace Loop",
+					"profileImageUrl": "https://pbs.twimg.com/profile_images/7/grace_normal.png",
+					"protected": true,
+					"blue": true,
+					"blueType": "Business"
+				},
+				"rawContent": "The original thought",
+				"replyCount": 2,
+				"retweetCount": 5,
+				"likeCount": 77,
+				"quoteCount": 1,
+				"bookmarkedCount": 3,
+				"viewCount": 1000,
+				"mentionedUsers": [],
+				"links": [],
+				"media": { "photos": [], "videos": [], "animated": [] }
+			}
+		},
+		{
+			"id_str": "1900000000000000005",
+			"url": "https://x.com/adabyte/status/1900000000000000005",
+			"date": "2026-12-01T12:10:00+00:00",
+			"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+			"rawContent": "Worth a read https://t.co/quote5",
+			"replyCount": 0,
+			"retweetCount": 0,
+			"likeCount": 2,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [],
+			"links": [
+				{
+					"url": "https://x.com/graceloop/status/1890000000000000000?s=20",
+					"text": "x.com/graceloop/stat…",
+					"tcourl": "https://t.co/quote5"
+				}
+			],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"isQuoteStatus": true,
+			"quotedTweetIdStr": "1890000000000000000",
+			"quotedTweet": {
+				"id_str": "1890000000000000000",
+				"url": "https://x.com/graceloop/status/1890000000000000000",
+				"date": "2026-11-30T08:00:00+00:00",
+				"user": {
+					"id_str": "7",
+					"url": "https://x.com/graceloop",
+					"username": "graceloop",
+					"displayname": "Grace Loop",
+					"profileImageUrl": "https://pbs.twimg.com/profile_images/7/grace_normal.png",
+					"protected": true,
+					"blue": true,
+					"blueType": "Business"
+				},
+				"rawContent": "The original thought",
+				"replyCount": 2,
+				"retweetCount": 5,
+				"likeCount": 77,
+				"quoteCount": 1,
+				"bookmarkedCount": 3,
+				"mentionedUsers": [],
+				"links": [],
+				"media": { "photos": [], "videos": [], "animated": [] }
+			}
+		},
+		{
+			"id_str": "1900000000000000006",
+			"url": "https://x.com/ghost/status/1900000000000000006",
+			"date": "2026-12-01T12:20:00+00:00",
+			"user": {
+				"id_str": "99",
+				"url": "https://x.com/ghost",
+				"username": "ghost",
+				"displayname": "",
+				"profileImageUrl": ""
+			},
+			"rawContent": "Gone https://t.co/quote6",
+			"replyCount": 0,
+			"retweetCount": 0,
+			"likeCount": 0,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [],
+			"links": [
+				{
+					"url": "https://x.com/i/status/1880000000000000000",
+					"text": "x.com/i/status/18800…",
+					"tcourl": "https://t.co/quote6"
+				}
+			],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"isQuoteStatus": true,
+			"quotedTweetIdStr": "1880000000000000000",
+			"quotedTweet": null
+		},
+		{
+			"id_str": "1900000000000000007",
+			"url": "https://x.com/adabyte/status/1900000000000000007",
+			"date": "2026-12-01T12:30:00+00:00",
+			"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+			"rawContent": "New post is up https://t.co/card7",
+			"replyCount": 0,
+			"retweetCount": 0,
+			"likeCount": 9,
+			"quoteCount": 0,
+			"bookmarkedCount": 1,
+			"mentionedUsers": [],
+			"links": [
+				{
+					"url": "https://blog.example.com/release",
+					"text": "blog.example.com/release",
+					"tcourl": "https://t.co/card7"
+				}
+			],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"card": {
+				"title": "Release notes",
+				"description": "Everything that changed.",
+				"vanityUrl": "blog.example.com",
+				"url": "https://t.co/card7",
+				"photo": {
+					"shortUrl": null,
+					"expandedUrl": null,
+					"id": null,
+					"id_str": null,
+					"altText": null,
+					"width": null,
+					"height": null,
+					"url": "https://pbs.twimg.com/card_img/1/cover.jpg"
+				},
+				"video": null,
+				"_type": "summary"
+			}
+		},
+		{
+			"id_str": "1900000000000000008",
+			"url": "https://x.com/adabyte/status/1900000000000000008",
+			"date": "2026-12-01T12:40:00+00:00",
+			"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+			"rawContent": "Tabs or spaces?",
+			"replyCount": 4,
+			"retweetCount": 0,
+			"likeCount": 6,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [],
+			"links": [],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"card": {
+				"options": [
+					{ "label": "Tabs", "votesCount": 30 },
+					{ "label": "Spaces", "votesCount": 12 }
+				],
+				"finished": false,
+				"videoUrl": null,
+				"durationSeconds": null,
+				"photo": null,
+				"_type": "poll"
+			}
+		},
+		{
+			"id": 1900000000000000009,
+			"id_str": "1900000000000000009",
+			"url": "https://x.com/adabyte/status/1900000000000000009",
+			"date": "2026-12-01T13:00:00+00:00",
+			"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+			"rawContent": "My keyboard review is up https://t.co/art1",
+			"replyCount": 0,
+			"retweetCount": 1,
+			"likeCount": 2,
+			"quoteCount": 1,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [],
+			"links": [{"url": "https://x.com/i/article/2100000000000000001", "text": "x.com/i/article/2100…", "tcourl": "https://t.co/art1"}],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"card": null,
+			"article": {
+				"id": 2100000000000000001,
+				"id_str": "2100000000000000001",
+				"title": "Six months with a borrowed keyboard",
+				"previewText": "Pros: the switches. Cons: the battery.",
+				"publishedAt": "2026-12-01T13:00:00+00:00",
+				"modifiedAt": "2026-12-01T13:05:00+00:00",
+				"contentState": {
+					"blocks": [
+						{"key": "a1", "type": "unstyled", "text": "Pros: the switches. Cons: the battery.", "data": {},
+							"inlineStyleRanges": [{"offset": 0, "length": 5, "style": "Bold"}, {"offset": 20, "length": 5, "style": "Bold"}],
+							"entityRanges": []},
+						{"key": "a2", "type": "atomic", "text": " ", "data": {}, "inlineStyleRanges": [],
+							"entityRanges": [{"key": "0", "offset": 0, "length": 1}]},
+						{"key": "a3", "type": "header-two", "text": "Verdict", "data": {}, "inlineStyleRanges": [], "entityRanges": []},
+						{"key": "a4", "type": "unordered-list-item", "text": "Buy it on sale", "data": {}, "inlineStyleRanges": [],
+							"entityRanges": [{"key": "1", "offset": 7, "length": 7}]}
+					],
+					"entityMap": {
+						"0": {"type": "MEDIA", "mutability": "Immutable", "data": {"mediaItems": [{"mediaId": "3"}]}},
+						"1": {"type": "LINK", "mutability": "Mutable", "data": {"url": "https://shop.example.com/kb"}}
+					}
+				},
+				"coverMedia": {
+					"mediaId": "2", "mediaKey": "3_2",
+					"mediaInfo": {"__typename": "ApiImage", "original_img_url": "https://pbs.twimg.com/media/cover.jpg",
+						"original_img_width": 750, "original_img_height": 300}
+				},
+				"mediaEntities": [],
+				"summaryText": null,
+				"isGrokSummaryEligible": null
+			}
+		},
+		{
+			"id": 1900000000000000010,
+			"id_str": "1900000000000000010",
+			"url": "https://x.com/graceloop/status/1900000000000000010",
+			"date": "2026-12-01T14:00:00+00:00",
+			"user": {
+				"id_str": "7",
+				"url": "https://x.com/graceloop",
+				"username": "graceloop",
+				"displayname": "Grace Loop"
+			},
+			"rawContent": "Agreed https://t.co/q9",
+			"links": [{"url": "https://x.com/adabyte/status/1900000000000000009", "text": "x.com/adabyte/stat…", "tcourl": "https://t.co/q9"}],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"quotedTweetIdStr": "1900000000000000009",
+			"quotedTweet": {
+				"id_str": "1900000000000000009",
+				"url": "https://x.com/adabyte/status/1900000000000000009",
+				"date": "2026-12-01T13:00:00+00:00",
+				"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+				"rawContent": "My keyboard review is up https://t.co/art1",
+				"links": [{"url": "https://x.com/i/article/2100000000000000001", "text": "x.com/i/article/2100…", "tcourl": "https://t.co/art1"}],
+				"article": {"id_str": "2100000000000000001", "title": "Six months with a borrowed keyboard",
+					"previewText": "Pros: the switches.", "contentState": null, "coverMedia": null}
+			}
+		},
+		{
+			"id_str": "1900000000000000011",
+			"url": "https://x.com/adabyte/status/1900000000000000011",
+			"date": "2026-12-01T15:00:00+00:00",
+			"user": {
+				"id_str": "42",
+				"url": "https://x.com/adabyte",
+				"username": "adabyte",
+				"displayname": "Ada Byte",
+				"profileImageUrl": "https://pbs.twimg.com/profile_images/42/ada_normal.jpg",
+				"blue": true
+			},
+			"rawContent": "Both are right https://t.co/q11",
+			"replyCount": 0,
+			"retweetCount": 0,
+			"likeCount": 4,
+			"quoteCount": 0,
+			"bookmarkedCount": 0,
+			"mentionedUsers": [],
+			"links": [
+				{
+					"url": "https://x.com/graceloop/status/1895000000000000000",
+					"text": "x.com/graceloop/stat…",
+					"tcourl": "https://t.co/q11"
+				}
+			],
+			"media": { "photos": [], "videos": [], "animated": [] },
+			"isQuoteStatus": true,
+			"quotedTweetIdStr": "1895000000000000000",
+			"quotedTweet": {
+				"id_str": "1895000000000000000",
+				"url": "https://x.com/graceloop/status/1895000000000000000",
+				"date": "2026-12-01T09:00:00+00:00",
+				"user": {
+					"id_str": "7",
+					"url": "https://x.com/graceloop",
+					"username": "graceloop",
+					"displayname": "Grace Loop",
+					"profileImageUrl": "https://pbs.twimg.com/profile_images/7/grace_normal.png"
+				},
+				"rawContent": "This matches what I hear https://t.co/q12",
+				"mentionedUsers": [],
+				"links": [
+					{
+						"url": "https://x.com/linker/status/1894000000000000000",
+						"text": "x.com/linker/status/…",
+						"tcourl": "https://t.co/q12"
+					}
+				],
+				"media": { "photos": [], "videos": [], "animated": [] },
+				"isQuoteStatus": true,
+				"quotedTweetIdStr": "1894000000000000000",
+				"quotedTweet": {
+					"id_str": "1894000000000000000",
+					"url": "https://x.com/linker/status/1894000000000000000",
+					"date": "2026-11-30T20:00:00+00:00",
+					"user": {
+						"id_str": "11",
+						"url": "https://x.com/linker",
+						"username": "linker",
+						"displayname": "Lin Ker",
+						"profileImageUrl": "https://pbs.twimg.com/profile_images/11/lin_normal.jpg"
+					},
+					"rawContent": "@newsdesk We saw the gains firsthand https://t.co/q13",
+					"mentionedUsers": [{ "id_str": "12", "username": "newsdesk", "displayname": "News Desk" }],
+					"links": [
+						{
+							"url": "https://x.com/newsdesk/status/1893000000000000000",
+							"text": "x.com/newsdesk/stat…",
+							"tcourl": "https://t.co/q13"
+						}
+					],
+					"media": { "photos": [], "videos": [], "animated": [] },
+					"inReplyToTweetIdStr": "1893500000000000000",
+					"inReplyToUser": { "id_str": "12", "username": "newsdesk", "displayname": "News Desk" },
+					"displayTextRange": [10, 53],
+					"isQuoteStatus": true,
+					"quotedTweetIdStr": "1893000000000000000",
+					"quotedTweet": null
+				}
+			}
+		}
+	]
+}

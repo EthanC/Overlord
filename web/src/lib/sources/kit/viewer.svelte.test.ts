@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { mediaViewer } from './viewer.svelte.ts';
+
+const images = ['a', 'b', 'c'].map((name) => ({
+	type: 'image' as const,
+	url: `https://example.com/${name}.jpg`
+}));
+
+describe('mediaViewer', () => {
+	beforeEach(() => mediaViewer.close());
+
+	it('opens at the image asked for, kept in range', () => {
+		mediaViewer.show(images, 1);
+		expect(mediaViewer.open).toBe(true);
+		expect(mediaViewer.index).toBe(1);
+		mediaViewer.show(images, 9);
+		expect(mediaViewer.index).toBe(2);
+	});
+
+	it('does not open without images', () => {
+		mediaViewer.show([], 0);
+		expect(mediaViewer.open).toBe(false);
+	});
+
+	it('steps without wrapping around', () => {
+		mediaViewer.show(images, 0);
+		expect(mediaViewer.hasPrevious).toBe(false);
+		expect(mediaViewer.hasNext).toBe(true);
+		mediaViewer.step(-1);
+		expect(mediaViewer.index).toBe(0);
+		mediaViewer.step(1);
+		expect(mediaViewer.index).toBe(1);
+		expect(mediaViewer.hasPrevious).toBe(true);
+		mediaViewer.step(4);
+		expect(mediaViewer.index).toBe(2);
+		expect(mediaViewer.hasNext).toBe(false);
+	});
+
+	it('goes only to images that exist', () => {
+		mediaViewer.show(images, 0);
+		mediaViewer.go(2);
+		expect(mediaViewer.index).toBe(2);
+		mediaViewer.go(3);
+		mediaViewer.go(-1);
+		expect(mediaViewer.index).toBe(2);
+	});
+
+	it('hands a video over once, at the index it was opened at', () => {
+		mediaViewer.show(images, 1, { time: 4.5 });
+		expect(mediaViewer.takeStart(0)).toBe(0);
+		mediaViewer.show(images, 1, { time: 4.5 });
+		expect(mediaViewer.takeStart(1)).toBe(4.5);
+		expect(mediaViewer.takeStart(1)).toBe(0);
+		mediaViewer.show(images, 1);
+		expect(mediaViewer.takeStart(1)).toBe(0);
+	});
+
+	it('keeps the link to the post of the gallery opened', () => {
+		mediaViewer.show(images, 0, { postUrl: 'https://example.com/posts/1' });
+		expect(mediaViewer.postUrl).toBe('https://example.com/posts/1');
+		mediaViewer.show(images, 0);
+		expect(mediaViewer.postUrl).toBeUndefined();
+	});
+
+	it('resets the speed when opened', () => {
+		mediaViewer.show(images, 0);
+		mediaViewer.rate = 2;
+		mediaViewer.step(1);
+		expect(mediaViewer.rate).toBe(2);
+		mediaViewer.show(images, 0);
+		expect(mediaViewer.rate).toBe(1);
+	});
+});

@@ -1,0 +1,1099 @@
+//! The X sources under the supervisor, with a fake in place of twscrape (no
+//! Python, no network), plus a live search and trends that are run by hand.
+
+mod common;
+
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use axum::{Router, http::StatusCode};
+use chrono::{TimeDelta, TimeZone, Utc};
+use common::{call, dashboard_id, eventually, setup, watch_feeds};
+use overlord::{
+    models::FeedState,
+    sources::{
+        MAX_CHECK_TEXT, SourceRegistry,
+        x::{
+            Budget, HomeRequest, HomeTimeline, Pacer, Product, Queue, SearchOutcome, SearchRequest,
+            Trend, TrendCategory, TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource,
+            XSearchSource, XTrendsSource, post,
+            trends::{TrendMetadata, TrendUrl},
+            tweet::{Tweet, User},
+        },
+    },
+    state::AppState,
+};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+/// Answers searches, home timelines and trends from a script and records
+/// them. Out of script, it finds nothing.
+#[derive(Default)]
+struct FakeX {
+    replies: Mutex<VecDeque<anyhow::Result<SearchOutcome>>>,
+    requests: Mutex<Vec<SearchRequest>>,
+    home_replies: Mutex<VecDeque<anyhow::Result<SearchOutcome>>>,
+    home_requests: Mutex<Vec<HomeRequest>>,
+    trend_replies: Mutex<VecDeque<anyhow::Result<TrendsOutcome>>>,
+    trend_requests: Mutex<Vec<TrendsRequest>>,
+    /// Paces the feeds on auto, without jitter. X's rate limits are told to
+    /// it by the test, not by the replies.
+    pacer: Pacer,
+}
+
+impl FakeX {
+    fn new(replies: impl IntoIterator<Item = anyhow::Result<SearchOutcome>>) -> Arc<Self> {
+        Arc::new(Self {
+            replies: Mutex::new(replies.into_iter().collect()),
+            ..Self::default()
+        })
+    }
+
+    fn with_trends(replies: impl IntoIterator<Item = anyhow::Result<TrendsOutcome>>) -> Arc<Self> {
+        Arc::new(Self {
+            trend_replies: Mutex::new(replies.into_iter().collect()),
+            ..Self::default()
+        })
+    }
+
+    fn with_home(replies: impl IntoIterator<Item = anyhow::Result<SearchOutcome>>) -> Arc<Self> {
+        Arc::new(Self {
+            home_replies: Mutex::new(replies.into_iter().collect()),
+            ..Self::default()
+        })
+    }
+
+    fn home_requests(&self) -> Vec<HomeRequest> {
+        self.home_requests.lock().unwrap().clone()
+    }
+
+    fn requests(&self) -> Vec<SearchRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    fn trend_requests(&self) -> Vec<TrendsRequest> {
+        self.trend_requests.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl XApi for FakeX {
+    async fn search(&self, request: &SearchRequest) -> anyhow::Result<SearchOutcome> {
+        self.requests.lock().unwrap().push(request.clone());
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Ok(SearchOutcome::Tweets(Vec::new())))
+    }
+
+    async fn home(&self, request: &HomeRequest) -> anyhow::Result<SearchOutcome> {
+        self.home_requests.lock().unwrap().push(request.clone());
+        self.home_replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Ok(SearchOutcome::Tweets(Vec::new())))
+    }
+
+    async fn trends(&self, request: &TrendsRequest) -> anyhow::Result<TrendsOutcome> {
+        self.trend_requests.lock().unwrap().push(request.clone());
+        self.trend_replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Ok(TrendsOutcome::Trends(Vec::new())))
+    }
+
+    fn pacer(&self) -> &Pacer {
+        &self.pacer
+    }
+}
+
+fn registry(x: &Arc<FakeX>) -> SourceRegistry {
+    let mut registry = SourceRegistry::empty();
+    registry.register(XSearchSource::new(x.clone()));
+    registry.register(XHomeSource::new(x.clone()));
+    registry.register(XTrendsSource::new(x.clone()));
+    registry
+}
+
+fn tweet(id: u64, minute: u32, likes: u64) -> Tweet {
+    Tweet {
+        id: id.to_string(),
+        url: format!("https://x.com/ada/status/{id}"),
+        date: Some(Utc.with_ymd_and_hms(2026, 12, 1, 12, minute, 0).unwrap()),
+        user: User {
+            username: "ada".into(),
+            displayname: "Ada".into(),
+            ..User::default()
+        },
+        raw_content: format!("post {id}"),
+        like_count: likes,
+        ..Tweet::default()
+    }
+}
+
+async fn create_widget(app: &Router, config: Value) -> Uuid {
+    let dash = dashboard_id(app).await;
+    let (status, widget) = call(
+        app,
+        "POST",
+        &format!("/api/v1/dashboards/{dash}/widgets"),
+        Some(json!({
+            "kind": "feed",
+            "layout": { "x": 0, "y": 0, "w": 4, "h": 4 },
+            "feed": { "source": "x_search", "config": config }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{widget}");
+    widget["feed"]["id"].as_str().unwrap().parse().unwrap()
+}
+
+async fn items(app: &Router, feed_id: Uuid) -> Vec<Value> {
+    let (status, page) = call(app, "GET", &format!("/api/v1/feeds/{feed_id}/items"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    page["items"].as_array().unwrap().clone()
+}
+
+/// Whether the feed reaches the status `Ok`. A poll sets it once its posts (or
+/// list) are stored, so they can be read a moment before it shows.
+async fn is_ok(state: &AppState, feed_id: Uuid) -> bool {
+    eventually(Duration::from_secs(5), || async {
+        state.hub.status(feed_id).state == FeedState::Ok
+    })
+    .await
+}
+
+/// Waits for the feed to be stalled by X's rate limit, resetting in `seconds`.
+async fn assert_rate_limited(state: &AppState, feed_id: Uuid, seconds: i64) {
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            state.hub.status(feed_id).state == FeedState::Warning
+        })
+        .await
+    );
+    let status = state.hub.status(feed_id);
+    assert_eq!(
+        status.message.as_deref(),
+        Some("Encountered a rate-limit from X.")
+    );
+    let wait = (status.due_at.unwrap() - status.updated_at).num_seconds();
+    assert!((seconds - 1..=seconds).contains(&wait), "{wait}");
+}
+
+/// Whether the feed's source saves `id` as the newest post it has seen, the
+/// last thing a poll does: a feed stopped before that starts over.
+async fn saved_newest(pool: &PgPool, feed_id: Uuid, id: u64) -> bool {
+    eventually(Duration::from_secs(5), || async {
+        let state: Value = sqlx::query_scalar("SELECT state FROM feeds WHERE id = $1")
+            .bind(feed_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        state["since_id"] == id
+    })
+    .await
+}
+
+async fn polled(x: &FakeX, times: usize) -> bool {
+    eventually(Duration::from_secs(5), || async {
+        x.requests().len() >= times
+    })
+    .await
+}
+
+#[sqlx::test]
+async fn polls_store_posts_and_resume_from_the_newest(pool: PgPool) {
+    let x = FakeX::new([
+        Ok(SearchOutcome::Tweets(vec![
+            tweet(102, 2, 0),
+            tweet(103, 3, 5),
+            tweet(101, 1, 0),
+        ])),
+        Ok(SearchOutcome::Tweets(vec![
+            tweet(104, 4, 0),
+            tweet(103, 3, 50),
+        ])),
+        Ok(SearchOutcome::RateLimited {
+            retry_after: Some(Duration::from_secs(600)),
+        }),
+    ]);
+
+    // The first poll reads a backlog.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "  rust lang:en " })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 1).await);
+    assert_eq!(
+        x.requests()[0],
+        SearchRequest {
+            query: "rust lang:en".into(),
+            product: Product::Latest,
+            max_pages: 3,
+            since_id: None,
+        }
+    );
+    assert!(is_ok(&state, feed_id).await);
+    let stored = items(&app, feed_id).await;
+    let ids: Vec<&str> = stored
+        .iter()
+        .map(|item| item["external_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["103", "102", "101"], "newest first");
+    assert_eq!(stored[0]["payload"]["author"]["handle"], "ada");
+    assert_eq!(stored[0]["payload"]["body"], "post 103");
+    assert_eq!(stored[0]["payload"]["metrics"]["likes"], 5);
+    assert!(saved_newest(&pool, feed_id, 103).await);
+    state.supervisor.shutdown().await;
+
+    // After a restart the next poll reads back to the newest post it has, and
+    // a post it had comes back with new counts.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 2).await);
+    assert_eq!(
+        x.requests()[1],
+        SearchRequest {
+            query: "rust lang:en".into(),
+            product: Product::Latest,
+            max_pages: 5,
+            since_id: Some(103),
+        }
+    );
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            items(&app, feed_id).await.len() == 4
+        })
+        .await
+    );
+    let stored = items(&app, feed_id).await;
+    assert_eq!(stored[0]["external_id"], "104");
+    assert_eq!(stored[1]["external_id"], "103");
+    assert_eq!(stored[1]["payload"]["metrics"]["likes"], 50);
+    state.supervisor.shutdown().await;
+
+    // A rate limit is reported while the task keeps running.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 3).await);
+    assert_eq!(x.requests()[2].since_id, Some(104));
+    assert_rate_limited(&state, feed_id, 600).await;
+    assert!(state.supervisor.is_running(feed_id));
+    assert_eq!(items(&app, feed_id).await.len(), 4);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn top_results_are_one_page_each_time(pool: PgPool) {
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(vec![tweet(7, 1, 0)]))]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    create_widget(
+        &app,
+        json!({ "all_words": "rust", "sort": "top", "interval_seconds": 30 }),
+    )
+    .await;
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 1).await);
+    state.supervisor.shutdown().await;
+
+    let (state, _) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 2).await);
+    let request = SearchRequest {
+        query: "rust".into(),
+        product: Product::Top,
+        max_pages: 1,
+        since_id: None,
+    };
+    assert_eq!(x.requests(), [request.clone(), request]);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn a_search_that_fails_is_reported_and_retried(pool: PgPool) {
+    let x = FakeX::new([Err(anyhow::anyhow!("X_COOKIES is not set"))]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "rust" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            state.hub.status(feed_id).state == FeedState::Error
+        })
+        .await
+    );
+    assert_eq!(
+        state.hub.status(feed_id).message.as_deref(),
+        Some("X_COOKIES is not set")
+    );
+    // The supervisor starts the task again (after about 2 s).
+    assert!(polled(&x, 2).await);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn the_config_is_validated(pool: PgPool) {
+    let x = FakeX::new([]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let dash = dashboard_id(&app).await;
+    for config in [
+        json!({}),
+        json!({ "all_words": "   " }),
+        json!({ "all_words": "rust", "sort": "oldest" }),
+        json!({ "all_words": "rust", "interval_seconds": 5 }),
+    ] {
+        let (status, body) = call(
+            &app,
+            "POST",
+            &format!("/api/v1/dashboards/{dash}/widgets"),
+            Some(json!({
+                "kind": "feed",
+                "layout": { "x": 0, "y": 0, "w": 4, "h": 4 },
+                "feed": { "source": "x_search", "config": config }
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{config}: {body}");
+    }
+    assert!(x.requests().is_empty());
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn the_builder_makes_the_search_and_reports_its_length(pool: PgPool) {
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(vec![]))]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+
+    let check = |config: Value| {
+        let app = app.clone();
+        async move {
+            let (status, body) = call(
+                &app,
+                "POST",
+                "/api/v1/sources/x_search/check",
+                Some(json!({ "config": config })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body
+        }
+    };
+    let body =
+        check(json!({ "all_words": "rust", "from_accounts": "@ada", "media": "images" })).await;
+    assert_eq!(body["error"], Value::Null);
+    assert_eq!(
+        body["budget"],
+        json!({ "label": "Query", "text": "rust from:ada filter:images", "used": 27, "limit": 500, "editable": true })
+    );
+    // Over the limit: refused, and it says by how much.
+    let body = check(json!({ "all_words": "x".repeat(480), "none_words": "y".repeat(30) })).await;
+    assert!(body["error"].as_str().unwrap().contains("512"), "{body}");
+    assert_eq!(body["budget"]["used"], 512);
+    // Nothing filled in, and a field that cannot be read.
+    let body = check(json!({})).await;
+    assert!(body["error"].is_string());
+    assert_eq!(body["budget"]["used"], 0);
+    let body = check(json!({ "from_accounts": "not/a/handle" })).await;
+    assert!(body["error"].is_string());
+    assert_eq!(body["budget"], Value::Null);
+    assert_eq!(body["config"], Value::Null);
+
+    // Edited as text: the fields are set from it, and the rest of the config kept.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/sources/x_search/check",
+        Some(json!({
+            "config": { "all_words": "old", "interval_seconds": 60 },
+            "text": "lang:en rust OR go since_time:1561720321",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["config"]["any_words"], "rust go");
+    assert_eq!(body["config"]["language"], "en");
+    assert_eq!(body["config"]["all_words"], "since_time:1561720321");
+    assert_eq!(body["config"]["interval_seconds"], 60);
+    assert_eq!(
+        body["budget"]["text"],
+        "since_time:1561720321 (rust OR go) lang:en"
+    );
+    // Text far past any search is refused unread, however it is nested.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/sources/x_search/check",
+        Some(json!({ "config": {}, "text": "(".repeat(MAX_CHECK_TEXT + 1) })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("too long"),
+        "{body}"
+    );
+    assert_eq!(body["budget"], Value::Null);
+    assert_eq!(body["config"], Value::Null);
+    // At the limit it is read: brackets nested too deep to be groups are words.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/sources/x_search/check",
+        Some(json!({ "config": {}, "text": "(".repeat(MAX_CHECK_TEXT) })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["error"].is_string(), "{body}");
+    assert_eq!(body["config"]["all_words"], "(".repeat(MAX_CHECK_TEXT));
+
+    let (status, _) = call(&app, "POST", "/api/v1/sources/nope/check", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(x.requests().is_empty());
+
+    // Saved, the fields reach X as one search.
+    create_widget(
+        &app,
+        json!({ "all_words": "rust", "from_accounts": "@ada", "media": "images" }),
+    )
+    .await;
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 1).await);
+    assert_eq!(x.requests()[0].query, "rust from:ada filter:images");
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn a_search_widgets_feed_says_what_it_finds_posts_by(pool: PgPool) {
+    let x = FakeX::new([]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let dash = dashboard_id(&app).await;
+    let terms = json!(["rust", "state of the art", "#rustlang"]);
+
+    let (status, widget) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/dashboards/{dash}/widgets"),
+        Some(json!({
+            "kind": "feed",
+            "layout": { "x": 0, "y": 0, "w": 4, "h": 4 },
+            "feed": { "source": "x_search", "config": {
+                "all_words": "rust -spam from:nasa",
+                "exact_phrase": "state of the art",
+                "hashtags": "rustlang",
+            } }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{widget}");
+    assert_eq!(widget["feed"]["match_terms"], terms);
+
+    // The dashboard's widgets carry them too: the page is rendered from it.
+    let (status, detail) = call(&app, "GET", &format!("/api/v1/dashboards/{dash}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["widgets"][0]["feed"]["match_terms"], terms);
+
+    // They follow the widget's source: a timeline is no search.
+    let url = format!("/api/v1/widgets/{}", widget["id"].as_str().unwrap());
+    let settings = json!({ "settings": { "highlight_matches": true } });
+    let (status, updated) = call(&app, "PATCH", &url, Some(settings)).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["feed"]["match_terms"], terms);
+    let home = json!({ "feed": { "source": "x_home", "config": {} } });
+    let (status, updated) = call(&app, "PATCH", &url, Some(home)).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["feed"]["match_terms"], json!([]));
+
+    assert!(x.requests().is_empty());
+    state.supervisor.shutdown().await;
+}
+
+async fn create_home_widget(app: &Router, config: Value) -> Result<Uuid, (StatusCode, Value)> {
+    let dash = dashboard_id(app).await;
+    let (status, widget) = call(
+        app,
+        "POST",
+        &format!("/api/v1/dashboards/{dash}/widgets"),
+        Some(json!({
+            "kind": "feed",
+            "layout": { "x": 0, "y": 0, "w": 4, "h": 4 },
+            "feed": { "source": "x_home", "config": config }
+        })),
+    )
+    .await;
+    if status != StatusCode::CREATED {
+        return Err((status, widget));
+    }
+    Ok(widget["feed"]["id"].as_str().unwrap().parse().unwrap())
+}
+
+async fn home_polled(x: &FakeX, times: usize) -> bool {
+    eventually(Duration::from_secs(5), || async {
+        x.home_requests().len() >= times
+    })
+    .await
+}
+
+#[sqlx::test]
+async fn the_home_timeline_defaults_to_following_and_resumes_from_the_newest(pool: PgPool) {
+    let x = FakeX::with_home([
+        Ok(SearchOutcome::Tweets(vec![
+            tweet(202, 2, 0),
+            tweet(201, 1, 0),
+        ])),
+        Ok(SearchOutcome::Tweets(vec![
+            tweet(203, 3, 0),
+            tweet(202, 2, 9),
+        ])),
+        Ok(SearchOutcome::RateLimited {
+            retry_after: Some(Duration::from_secs(60)),
+        }),
+    ]);
+
+    // The first poll reads a backlog of Following, newest first.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_home_widget(&app, json!({})).await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(home_polled(&x, 1).await);
+    assert_eq!(
+        x.home_requests()[0],
+        HomeRequest {
+            timeline: HomeTimeline::Following,
+            max_pages: 3,
+            since_id: None,
+        }
+    );
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            items(&app, feed_id).await.len() == 2
+        })
+        .await
+    );
+    assert!(is_ok(&state, feed_id).await);
+    // The default is the same feed as Following asked for by name.
+    assert_eq!(
+        create_home_widget(
+            &app,
+            json!({ "timeline": "following", "interval_seconds": 0 })
+        )
+        .await
+        .unwrap(),
+        feed_id
+    );
+    assert!(saved_newest(&pool, feed_id, 202).await);
+    state.supervisor.shutdown().await;
+
+    // After a restart the next poll reads back to the newest post it has.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(home_polled(&x, 2).await);
+    assert_eq!(
+        x.home_requests()[1],
+        HomeRequest {
+            timeline: HomeTimeline::Following,
+            max_pages: 5,
+            since_id: Some(202),
+        }
+    );
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            items(&app, feed_id).await.len() == 3
+        })
+        .await
+    );
+    let stored = items(&app, feed_id).await;
+    assert_eq!(stored[0]["external_id"], "203");
+    assert_eq!(stored[1]["payload"]["metrics"]["likes"], 9);
+    state.supervisor.shutdown().await;
+
+    // A rate limit is reported while the task keeps running.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert_rate_limited(&state, feed_id, 60).await;
+    assert!(state.supervisor.is_running(feed_id));
+    assert_eq!(items(&app, feed_id).await.len(), 3);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn ranked_home_timelines_are_one_page_each_time(pool: PgPool) {
+    let x = FakeX::with_home([
+        Ok(SearchOutcome::Tweets(vec![tweet(7, 1, 0)])),
+        Ok(SearchOutcome::Tweets(vec![tweet(8, 2, 0)])),
+    ]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let popular = create_home_widget(&app, json!({ "timeline": "popular" }))
+        .await
+        .unwrap();
+    let for_you = create_home_widget(&app, json!({ "timeline": "for_you" }))
+        .await
+        .unwrap();
+    assert_ne!(popular, for_you);
+    let _watching = watch_feeds(&state).await;
+    assert!(home_polled(&x, 2).await);
+    state.supervisor.shutdown().await;
+
+    // Restarted, they read one page again: there is no reading back.
+    let (state, _) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(home_polled(&x, 4).await);
+    state.supervisor.shutdown().await;
+    let mut requests = x.home_requests();
+    requests.sort_by_key(|request| format!("{:?}", request.timeline));
+    let one_page = |timeline| HomeRequest {
+        timeline,
+        max_pages: 1,
+        since_id: None,
+    };
+    assert_eq!(
+        requests,
+        [
+            one_page(HomeTimeline::ForYou),
+            one_page(HomeTimeline::ForYou),
+            one_page(HomeTimeline::Popular),
+            one_page(HomeTimeline::Popular),
+        ]
+    );
+
+    for config in [
+        json!({ "timeline": "latest" }),
+        json!({ "interval_seconds": 5 }),
+    ] {
+        let (status, body) = create_home_widget(&app, config.clone()).await.unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{config}: {body}");
+    }
+}
+
+/// How many seconds from now the feed refreshes next, once it has polled and
+/// says so.
+async fn next_refresh(state: &AppState, feed_id: Uuid) -> f64 {
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            let status = state.hub.status(feed_id);
+            status.state == FeedState::Ok && status.due_at.is_some_and(|due| due > Utc::now())
+        })
+        .await
+    );
+    let due = state.hub.status(feed_id).due_at.unwrap();
+    (due - Utc::now()).num_milliseconds() as f64 / 1000.0
+}
+
+#[sqlx::test]
+async fn feeds_on_auto_are_paced_by_xs_rate_limit(pool: PgPool) {
+    let x = FakeX::new([]);
+    // X allows 50 searches in 15 minutes, of which a fifth is kept back.
+    x.pacer.report(
+        Queue::Search,
+        Budget {
+            limit: 50,
+            remaining: 50,
+            reset_at: Utc::now() + TimeDelta::seconds(900),
+        },
+    );
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+
+    // A feed on an interval keeps to it, and takes no share of the budget.
+    let fixed = create_widget(&app, json!({ "all_words": "go", "interval_seconds": 60 })).await;
+    let _watching = watch_feeds(&state).await;
+    let wait = next_refresh(&state, fixed).await;
+    assert!((58.0..=60.0).contains(&wait), "{wait}");
+
+    // Auto is the default. One feed spends the 40 requests over the window.
+    let first = create_widget(&app, json!({ "all_words": "rust" })).await;
+    let _watching_first = watch_feeds(&state).await;
+    let wait = next_refresh(&state, first).await;
+    assert!((20.5..=22.5).contains(&wait), "{wait}");
+
+    // A second one on the queue halves each one's share.
+    let second = create_widget(&app, json!({ "all_words": "zig" })).await;
+    let _watching_second = watch_feeds(&state).await;
+    let wait = next_refresh(&state, second).await;
+    assert!((43.0..=45.0).contains(&wait), "{wait}");
+
+    // Another queue has a budget of its own: X has told none for the home
+    // timeline, which is read every 2 minutes until it does.
+    let home = create_home_widget(&app, json!({})).await.unwrap();
+    let _watching_home = watch_feeds(&state).await;
+    let wait = next_refresh(&state, home).await;
+    assert!((118.0..=120.0).contains(&wait), "{wait}");
+    // Nor for the trends, which are read every 5 minutes until then.
+    let trends = create_trends_widget(&app, json!({})).await.unwrap();
+    let _watching_trends = watch_feeds(&state).await;
+    let wait = next_refresh(&state, trends).await;
+    assert!((298.0..=300.0).contains(&wait), "{wait}");
+
+    assert_eq!(x.requests().len(), 3);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn a_home_timeline_that_fails_is_reported_and_retried(pool: PgPool) {
+    let x = FakeX::with_home([Err(anyhow::anyhow!("X_COOKIES is not set"))]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_home_widget(&app, json!({})).await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            state.hub.status(feed_id).state == FeedState::Error
+        })
+        .await
+    );
+    assert_eq!(
+        state.hub.status(feed_id).message.as_deref(),
+        Some("X_COOKIES is not set")
+    );
+    assert!(home_polled(&x, 2).await);
+    state.supervisor.shutdown().await;
+}
+
+fn trend(name: &str, rank: u32, posts: &str) -> Trend {
+    Trend {
+        name: name.into(),
+        rank: Some(rank),
+        trend_url: Some(TrendUrl {
+            url: format!("twitter://search/?query={name}&src=trend_click&vertical=trends"),
+        }),
+        trend_metadata: Some(TrendMetadata {
+            domain_context: Some("Technology · Trending".into()),
+            meta_description: Some(posts.into()),
+        }),
+        ..Trend::default()
+    }
+}
+
+async fn create_trends_widget(app: &Router, config: Value) -> Result<Uuid, (StatusCode, Value)> {
+    let dash = dashboard_id(app).await;
+    let (status, widget) = call(
+        app,
+        "POST",
+        &format!("/api/v1/dashboards/{dash}/widgets"),
+        Some(json!({
+            "kind": "list",
+            "layout": { "x": 0, "y": 0, "w": 4, "h": 4 },
+            "feed": { "source": "x_trends", "config": config }
+        })),
+    )
+    .await;
+    if status != StatusCode::CREATED {
+        return Err((status, widget));
+    }
+    Ok(widget["feed"]["id"].as_str().unwrap().parse().unwrap())
+}
+
+async fn list(app: &Router, feed_id: Uuid) -> Value {
+    let (status, list) = call(app, "GET", &format!("/api/v1/feeds/{feed_id}/list"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    list
+}
+
+async fn titles(app: &Router, feed_id: Uuid) -> Vec<String> {
+    list(app, feed_id).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[sqlx::test]
+async fn trends_replace_the_list_and_survive_a_rate_limit(pool: PgPool) {
+    let x = FakeX::with_trends([
+        Ok(TrendsOutcome::Trends(vec![
+            trend("#RustLang", 1, "12K posts"),
+            trend("Svelte", 2, "3,100 posts"),
+        ])),
+        Ok(TrendsOutcome::Trends(vec![
+            trend("Svelte", 1, "9K posts"),
+            trend("#RustLang", 2, "12K posts"),
+        ])),
+        Ok(TrendsOutcome::RateLimited {
+            retry_after: Some(Duration::from_secs(300)),
+        }),
+    ]);
+
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    // Defaults: X's Trending tab.
+    let feed_id = create_trends_widget(&app, json!({})).await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            !titles(&app, feed_id).await.is_empty()
+        })
+        .await
+    );
+    assert_eq!(
+        x.trend_requests(),
+        [TrendsRequest {
+            category: TrendCategory::Trending,
+            place: None,
+        }]
+    );
+    assert!(is_ok(&state, feed_id).await);
+    let first = list(&app, feed_id).await;
+    assert_eq!(
+        first["items"][0],
+        json!({
+            "id": "trend:#RustLang",
+            "title": "1. #RustLang",
+            "description": "Technology · Trending · 12K posts",
+            "url": "https://x.com/search?q=%23RustLang"
+        })
+    );
+    state.supervisor.shutdown().await;
+
+    // The next poll replaces the list whole, in its new order.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            titles(&app, feed_id).await == ["1. Svelte", "2. #RustLang"]
+        })
+        .await
+    );
+    state.supervisor.shutdown().await;
+
+    // A rate limit is reported; the list stays and the task keeps running.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert_rate_limited(&state, feed_id, 300).await;
+    assert!(state.supervisor.is_running(feed_id));
+    assert_eq!(titles(&app, feed_id).await, ["1. Svelte", "2. #RustLang"]);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn trends_widgets_share_a_feed_per_category(pool: PgPool) {
+    let x = FakeX::with_trends([]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let a = create_trends_widget(&app, json!({})).await.unwrap();
+    let b = create_trends_widget(
+        &app,
+        json!({ "category": "trending", "interval_seconds": 0 }),
+    )
+    .await
+    .unwrap();
+    let c = create_trends_widget(&app, json!({ "category": "sport" }))
+        .await
+        .unwrap();
+    assert_eq!(a, b);
+    assert_ne!(a, c);
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            x.trend_requests().len() >= 2
+        })
+        .await
+    );
+    let mut categories: Vec<TrendCategory> =
+        x.trend_requests().iter().map(|r| r.category).collect();
+    categories.sort_by_key(|c| format!("{c:?}"));
+    assert_eq!(categories, [TrendCategory::Sport, TrendCategory::Trending]);
+
+    // A place's trends are a feed of their own, ranked in X's order.
+    *x.trend_replies.lock().unwrap() = [Ok(TrendsOutcome::Trends(vec![
+        Trend {
+            name: "#CRYMUN".into(),
+            tweet_volume: Some(11_040),
+            ..Trend::default()
+        },
+        Trend {
+            name: "Palace".into(),
+            ..Trend::default()
+        },
+    ]))]
+    .into();
+    let london = create_trends_widget(&app, json!({ "location": "44418" }))
+        .await
+        .unwrap();
+    assert_ne!(london, a);
+    let _watching_london = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            titles(&app, london).await == ["1. #CRYMUN", "2. Palace"]
+        })
+        .await
+    );
+    assert!(x.trend_requests().contains(&TrendsRequest {
+        category: TrendCategory::Trending,
+        place: Some(44418),
+    }));
+    assert_eq!(
+        list(&app, london).await["items"][0]["description"],
+        "11K posts"
+    );
+
+    for config in [
+        json!({ "category": "weather" }),
+        json!({ "interval_seconds": 30 }),
+        json!({ "location": "12345" }),
+        json!({ "category": "news", "location": "44418" }),
+    ] {
+        let (status, body) = create_trends_widget(&app, config.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{config}: {body}");
+    }
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn trends_that_fail_are_reported_and_retried(pool: PgPool) {
+    let x = FakeX::with_trends([Err(anyhow::anyhow!("X_COOKIES is not set"))]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_trends_widget(&app, json!({})).await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            state.hub.status(feed_id).state == FeedState::Error
+        })
+        .await
+    );
+    assert_eq!(
+        state.hub.status(feed_id).message.as_deref(),
+        Some("X_COOKIES is not set")
+    );
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            x.trend_requests().len() >= 2
+        })
+        .await
+    );
+    state.supervisor.shutdown().await;
+}
+
+/// X's trends through twscrape, every category, with the account in
+/// `X_COOKIES` (see [`x_live_search`]). Run it by hand:
+/// `cargo test --test x x_live_trends -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_trends() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    for category in [
+        TrendCategory::ForYou,
+        TrendCategory::Trending,
+        TrendCategory::News,
+        TrendCategory::Sport,
+        TrendCategory::Entertainment,
+    ] {
+        let outcome = api
+            .trends(&TrendsRequest {
+                category,
+                place: None,
+            })
+            .await
+            .unwrap();
+        let TrendsOutcome::Trends(trends) = outcome else {
+            panic!("X is rate limiting the account: {outcome:?}");
+        };
+        assert!(!trends.is_empty(), "no trends for {category:?}");
+        println!("{category:?}: {trends:#?}");
+    }
+    // London's top trends.
+    let outcome = api
+        .trends(&TrendsRequest {
+            category: TrendCategory::Trending,
+            place: Some(44418),
+        })
+        .await
+        .unwrap();
+    let TrendsOutcome::Trends(trends) = outcome else {
+        panic!("X is rate limiting the account: {outcome:?}");
+    };
+    assert!(!trends.is_empty(), "no trends for London");
+    println!("London: {trends:#?}");
+}
+
+/// A real search through twscrape, with the account in `X_COOKIES` and the
+/// packages in `OVERLORD_PYTHON_PATH` (both from `.env`). Run it by hand:
+/// `cargo test --test x -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_search() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    let query = std::env::var("X_LIVE_QUERY").unwrap_or_else(|_| "rustlang".to_owned());
+
+    let request = SearchRequest {
+        query,
+        product: Product::Latest,
+        max_pages: 1,
+        since_id: None,
+    };
+    let outcome = api.search(&request).await.unwrap();
+    let SearchOutcome::Tweets(tweets) = outcome else {
+        panic!("X is rate limiting the account: {outcome:?}");
+    };
+    assert!(!tweets.is_empty(), "the search found nothing");
+    for tweet in &tweets {
+        let item = post::item(tweet).expect("every post has an id and a date");
+        println!("{}", serde_json::to_string(&item.payload).unwrap());
+    }
+
+    // The newest post is known now, so one page is all a second search reads.
+    let newest = tweets
+        .iter()
+        .filter_map(|tweet| tweet.id.parse::<u64>().ok())
+        .max();
+    let request = SearchRequest {
+        max_pages: 5,
+        since_id: newest,
+        ..request
+    };
+    let SearchOutcome::Tweets(again) = api.search(&request).await.unwrap() else {
+        panic!("X is rate limiting the account");
+    };
+    assert!(again.len() <= 40, "read {} posts", again.len());
+}
+
+/// The account's home timelines through twscrape, with the account in
+/// `X_COOKIES` (see [`x_live_search`]). Run it by hand:
+/// `cargo test --test x x_live_home -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_home() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    for timeline in [
+        HomeTimeline::Following,
+        HomeTimeline::Popular,
+        HomeTimeline::ForYou,
+    ] {
+        let request = HomeRequest {
+            timeline,
+            max_pages: 1,
+            since_id: None,
+        };
+        let outcome = api.home(&request).await.unwrap();
+        let SearchOutcome::Tweets(tweets) = outcome else {
+            panic!("X is rate limiting the account: {outcome:?}");
+        };
+        assert!(!tweets.is_empty(), "nothing on {timeline:?}");
+        println!("{timeline:?}: {} posts", tweets.len());
+        for tweet in &tweets {
+            let item = post::item(tweet).expect("every post has an id and a date");
+            println!("  {} {}", item.published_at, tweet.url);
+        }
+    }
+}

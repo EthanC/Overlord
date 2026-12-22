@@ -1,0 +1,193 @@
+<!--
+	An item's pictures and videos: one at its own aspect (within limits), or 2 to 6 tiles in a
+	16:9 grid. Past six, the last tile counts the rest ("+N"). Hovering a tile shows its item's
+	description (alt text) in a tooltip ("N more images" on the "+N" tile). Picture tiles (and
+	the "+N" tile) open the media viewer at their item; video tiles are inline players
+	(`GalleryVideo`). Animated images carry a badge ("GIF") that plays and pauses them; they
+	play on their own only if the dashboard autoplays animations (never under reduced motion,
+	nor while the viewer is open). The box's size comes from the
+	payload, not the media, so rows do not change height as they load.
+-->
+<script lang="ts">
+	import ImageOff from '@lucide/svelte/icons/image-off';
+	import Pause from '@lucide/svelte/icons/pause';
+	import Play from '@lucide/svelte/icons/play';
+	import { SvelteSet } from 'svelte/reactivity';
+
+	import { prefersReducedMotion } from 'svelte/motion';
+
+	import type { FeedMedia } from '#lib/api/types.ts';
+	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
+	import { getDashboard, hasDashboard } from '#lib/dashboard/store.svelte.ts';
+	import AnimatedImage from './AnimatedImage.svelte';
+	import { AnimationPlayback } from './animation.svelte.ts';
+	import {
+		animationBadge,
+		GALLERY_ASPECT,
+		GALLERY_MAX_HEIGHT_REM,
+		galleryLabel,
+		galleryLayout,
+		singleAspect,
+		tileLabel,
+		tileTooltip
+	} from './gallery';
+	import GalleryVideo from './GalleryVideo.svelte';
+	import { mediaViewer } from './viewer.svelte.ts';
+
+	interface Props {
+		/** Pictures and videos to show, already checked (`galleryMedia`). */
+		media: FeedMedia[];
+		/** Link to the post the gallery belongs to, already checked (`httpUrl`): the viewer copies it. */
+		postUrl?: string;
+		class?: string;
+	}
+
+	let { media, postUrl, class: className }: Props = $props();
+
+	const layout = $derived(galleryLayout(media.length));
+	/** Each tile with its item. */
+	const tiles = $derived(
+		layout.tiles.flatMap((tile) => {
+			const item = media[tile.index];
+			return item ? [{ ...tile, item }] : [];
+		})
+	);
+	const aspect = $derived(
+		tiles.length === 1 && tiles[0] ? singleAspect(tiles[0].item) : GALLERY_ASPECT
+	);
+	/** Items without a tile of their own, counted on the last tile. */
+	const hidden = $derived(media.slice(tiles.length));
+	/** URLs that failed to load. */
+	const failed = new SvelteSet<string>();
+	/** The dashboard the gallery is on, if any: it decides whether animations play on their own. */
+	const dashboard = hasDashboard() ? getDashboard() : null;
+	/** Which animated images play. */
+	const playback = new AnimationPlayback(
+		() => !!dashboard?.autoplayAnimations && !prefersReducedMotion.current
+	);
+</script>
+
+{#if tiles.length > 0}
+	<div
+		role="group"
+		aria-label={galleryLabel(media)}
+		class={[
+			'grid max-w-full gap-0.5 overflow-hidden rounded-lg border border-border bg-border',
+			className
+		]}
+		style:grid-template-columns="repeat({layout.columns}, minmax(0, 1fr))"
+		style:grid-template-rows="repeat({layout.rows}, minmax(0, 1fr))"
+		style:aspect-ratio={aspect}
+		style:width="min(100%, {GALLERY_MAX_HEIGHT_REM * aspect}rem)"
+	>
+		{#each tiles as { item, ...tile } (tile.index)}
+			{@const more = tile.index === tiles.length - 1 ? layout.hidden : 0}
+			{@const tooltip = tileTooltip(item.alt, more > 0 ? hidden : [])}
+			{@const label = tileLabel(tile.index, media.length, item.type, item.alt, more)}
+			{@const column = `${tile.column} / span ${tile.columnSpan}`}
+			{@const row = `${tile.row} / span ${tile.rowSpan}`}
+			{@const still = item.type === 'video' ? item.poster : item.url}
+			{@const badge = item.type === 'image' ? animationBadge(item) : undefined}
+			{@const broken = failed.has(item.url) || (!!still && failed.has(still))}
+			<!-- The "+N" tile stays still; the viewer takes over while it is open. -->
+			{@const playing = !!badge && more === 0 && playback.playing(item.url) && !mediaViewer.open}
+			{#if item.type === 'video' && more === 0}
+				{#key item.url}
+					<GalleryVideo
+						video={item}
+						{label}
+						{tooltip}
+						{column}
+						{row}
+						onexpand={(time) => mediaViewer.show(media, tile.index, { time, postUrl })}
+					/>
+				{/key}
+			{:else}
+				<!-- The description on hover ("N more images" on the "+N" tile); none without one. -->
+				<SimpleTooltip
+					content={tooltip}
+					disabled={!tooltip}
+					onclick={() => mediaViewer.show(media, tile.index, { postUrl })}
+				>
+					{#snippet child({ props })}
+						<button
+							{...props}
+							class={[
+								'group relative min-h-0 min-w-0 overflow-hidden bg-muted outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
+								// The "+N" tile opens the rest of the gallery rather than enlarging one picture.
+								more > 0 ? 'cursor-pointer' : 'cursor-zoom-in'
+							]}
+							style:grid-column={column}
+							style:grid-row={row}
+							aria-label={label}
+						>
+							{#if broken}
+								<ImageOff
+									class="absolute inset-0 m-auto size-5 text-muted-foreground"
+									aria-hidden="true"
+								/>
+							{:else if still}
+								<AnimatedImage
+									src={still}
+									playing={!badge || playing}
+									animated={!!badge}
+									stillSide={768}
+									alt=""
+									width={item.width}
+									height={item.height}
+									loading="lazy"
+									decoding="async"
+									referrerpolicy="no-referrer"
+									draggable="false"
+									class="size-full object-cover transition-opacity group-hover:opacity-90"
+									onerror={() => failed.add(still)}
+								/>
+							{:else}
+								<!-- A video without a poster: its first frame. -->
+								<video
+									src={item.url}
+									preload="metadata"
+									muted
+									playsinline
+									class="size-full object-cover"
+									onerror={() => failed.add(item.url)}
+								></video>
+							{/if}
+							{#if more > 0}
+								<span
+									aria-hidden="true"
+									class="absolute inset-0 flex items-center justify-center bg-background/60 text-xl font-semibold text-foreground tabular-nums"
+								>
+									+{more}
+								</span>
+							{/if}
+						</button>
+					{/snippet}
+				</SimpleTooltip>
+				{#if badge && more === 0 && !broken}
+					<!-- Over the tile, in its grid area: the badge pauses and plays the animation. -->
+					{@const action = playback.playing(item.url) ? 'Pause' : 'Play'}
+					<SimpleTooltip content="{action} animation" onclick={() => playback.toggle(item.url)}>
+						{#snippet child({ props })}
+							<button
+								{...props}
+								type="button"
+								class="relative z-10 m-1.5 flex h-5 cursor-pointer items-center gap-1 self-end justify-self-start rounded-sm bg-popover/85 px-1.5 text-[0.625rem] font-semibold tracking-wide text-popover-foreground shadow-sm ring-1 ring-foreground/10 outline-none hover:bg-popover focus-visible:ring-2 focus-visible:ring-ring"
+								style:grid-column={column}
+								style:grid-row={row}
+								aria-label="{action} {label}"
+							>
+								{#if action === 'Pause'}
+									<Pause class="size-2.5 fill-current" aria-hidden="true" />
+								{:else}
+									<Play class="size-2.5 fill-current" aria-hidden="true" />
+								{/if}
+								{badge}
+							</button>
+						{/snippet}
+					</SimpleTooltip>
+				{/if}
+			{/if}
+		{/each}
+	</div>
+{/if}

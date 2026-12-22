@@ -1,0 +1,23 @@
+<!-- A plain text (a name, a handle) with what `highlight` finds in it marked (`Mark`), its
+     emoji as Twemoji pictures like `EmojiText`'s. The template has no whitespace between tags
+     on purpose, since it would show in the text. -->
+<script lang="ts">
+	import EmojiText from '#lib/emoji/EmojiText.svelte';
+	import Mark from './Mark.svelte';
+	import { markText, type TermMatcher } from './match';
+
+	interface Props {
+		text: string;
+		/** Finds what to mark (`termMatcher`, `match.ts`). */
+		highlight: TermMatcher;
+	}
+
+	let { text, highlight }: Props = $props();
+
+	/** `undefined` when nothing is found: the text shows as it is. */
+	const pieces = $derived(markText(text, highlight));
+</script>
+
+{#if pieces}{#each pieces as piece, index (index)}{#if piece.match}<Mark
+				text={piece.text}
+			/>{:else}<EmojiText text={piece.text} />{/if}{/each}{:else}<EmojiText {text} />{/if}

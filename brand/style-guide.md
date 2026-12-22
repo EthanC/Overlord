@@ -1,0 +1,1073 @@
+# Overlord — Style guide
+
+**Version:** 0.8 (draft) · **Date:** 2026-12-15 · **Owner:** ethanc, the maker
+**Inputs used:** `AGENTS.md`, and the app as it is on `main`.
+**Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
+look or wording of its own: the three places where it had
+to pick are listed under [Decisions needed](#decisions-needed).
+
+**Format.** This file is the reference. [`style-guide/index.html`](style-guide/index.html),
+rendered as [`style-guide/style-guide.png`](style-guide/style-guide.png), is a view of it: the
+values as swatches and specimens, and the dos and don'ts drawn.
+
+## Using this guide
+
+It holds the rules and the values, so that work on Overlord's look or words needs no other
+document open.
+
+Three marks are used throughout:
+
+- **Decided:** the maker's choice, on the date given. Text in quotation marks is the maker's.
+- *Proposed:* drafted from those choices and not confirmed.
+- **In the app:** whether the app does it today. The identity's six steps are applied to the app (2026-12-14): colours, type, corner ticks and
+  live light, chime, tally, marks. The README follows (2026-12-21). The table below says what is left: a manifest
+  and the copy pass.
+
+**Quick links:** [Logo files](#files) · [Colour values](#3-colour) · [Type scale](#scale) ·
+[The three checks](#the-three-checks) · [Dos and don'ts](#9-dos-and-donts)
+
+## What is true today
+
+| Element | Status | In the app today |
+|---|---|---|
+| Mark, wordmark, lockups | **Decided**, and the built files signed off (2026-12-14): "Built logos are approved". | Yes (2026-12-14): the favicon, the sidebar's mark and lockup, the phone header's wordmark, the app icons. Not the README. |
+| Amber `#FFB000`; gold for the metal; red for a failing feed; `warning` out of the chrome | **Decided** | In part (2026-12-14). `app.css` has `--signal`, `--tick` and `--dim-foreground`, and `warning` is out of the chrome: the bell is `bell-minus`. Gold draws the corner ticks, amber the tally and a stalled feed's light (2026-12-15). |
+| Neutral scale, roles, the light theme | Values accepted with the plan for applying them (2026-12-14) | Yes (2026-12-14). `app.css` holds the scale and the roles of the three themes. |
+| JetBrains Mono; mono for a post's timestamp and counts | **Decided** | Yes (2026-12-14). Timestamps, counts, a poll's figures, player times and error and empty lines are JetBrains Mono. |
+| Type scale, tracked capitals | Accepted with the plan for applying it (2026-12-14) | Yes (2026-12-14). Widget titles, the dashboard's name and section headings are 11 px capitals, set by `text-transform`; a rename shows the title as typed. |
+| Corner ticks, live light (steady) | **Decided** in kind; drawing *proposed*. The light's three colours and tooltip: **decided**, 2026-12-15 | Yes (2026-12-14), as proposed: every frame has the four ticks, and a widget with a feed has the light after its title. Green, amber and red since 2026-12-15. |
+| The tally | **Decided:** to be built | Yes (2026-12-14): a widget whose bell is on lights for 4 s when a post arrives. |
+| The chime (1200 Hz, twice) | **Decided** | Yes (2026-12-14): `notifications/sound.ts`. |
+| Motion tokens | *Proposed* | In part: the arrival slide and its easing exist, `--motion-slow` times the live light, and `--motion-instant` and `--motion-tally` the tally. |
+| Existing motion | **Decided:** kept as it is | Yes. It is the app as it stands. |
+| Voice | **Decided** by interview | No. The copy is conversational; the rate-limit line is the maker's since 2026-12-15. |
+| The noun, "observation deck" | **Decided** | Yes (2026-12-21): the README's opening line. |
+| Core belief, positioning statement, trueline | **Decided:** confirmed as written (2026-12-14) | Not applicable: none is published. |
+
+---
+
+## 1. Story
+
+### What Overlord is
+
+> Overlord is an observation deck: live, read-only feeds on a grid, for a second screen.
+
+**Decided** (the noun, 2026-12-14). "Observation deck" is a metaphor and the interface has
+none, so it is used in one place: this line, at the head of the README. Inside the app the fixed
+vocabulary stands ([Vocabulary](#vocabulary)).
+
+Overlord is one person's tool: "a purpose-built passion project for myself". It has no company
+and no team, "and it will never have" one. This guide exists to give that tool one look and one
+manner of speaking. It is not a plan to win anybody.
+
+### Core belief
+
+> You understand a community by being part of it, on and off the clock. Overlord keeps the fan
+> in the room while the developer gets on with the work.
+
+**Decided:** drafted from the interviews, confirmed as written on 2026-12-14.
+
+### Origin
+
+TweetDeck was "a solid experience that met my needs". It was renamed and paywalled, and its
+place in the maker's routine was taken by an unmaintained browser extension. One morning the
+extension loaded forever: it depended on its maintainer's personal website, which was down. The
+maker spent the day checking X by hand and "felt blind". A first attempt at a replacement,
+designed as a service for many users, had been dropped. The second was built "for me first and
+foremost", and "rebuilt the experience that I desired from the ground-up with more than I had
+originally."
+
+**Decided: no story is told.** The app and the README state facts in the product's voice. The
+story above is on file for whoever asks, and appears nowhere else.
+
+### Mission and vision
+
+None is written, and none is to be invented. The nearest things, in the maker's words:
+
+- **The test of failure:** "If someone who isn't equipped with such a tool manages to see a
+  post before me, on multiple occasions [...] Overlord has failed."
+- **The picture of success:** "it's still a part of my daily routine, operating smoothly in
+  the background as it intends to, keeping me informed without the need for regular
+  interaction."
+
+### Position
+
+**First to know** (**decided**). Whoever runs Overlord sees the post before anyone who does
+not. The claim is relative, "before anyone without such a tool", and is never a latency
+figure. It rejects completeness, archives, analysis and engagement.
+
+**Positioning statement** (**decided:** confirmed as written, 2026-12-14):
+
+> For a developer who is a fan of the game they work on (today, one person) who needs to know
+> what the community is saying as it happens, without spending working attention on it,
+> Overlord is the always-on second-screen feed of community activity that shows filtered posts
+> the moment they arrive, so a glance, or a change at the edge of vision, is enough. Unlike X
+> Pro, the TweetDeck extension, the official clients, listening suites and Discord webhooks, it
+> only observes, expects most of what it shows to go unread, and belongs to the person running
+> it.
+
+It was drafted before the position was chosen and describes how Overlord is used: the ambient
+tier, where most of what is shown goes unread. Speed is in it as "the moment they arrive".
+
+**Trueline** (**decided:** confirmed as written, 2026-12-14):
+
+> Overlord is the only live view of a game's community built by the fan who has to watch it.
+
+The core belief, the positioning statement and the trueline brief work on Overlord. None is
+published: there is no story, tagline or pitch in the app or the README.
+
+### Values, as behaviour
+
+| Value | What it means in the product |
+|---|---|
+| Real time before everything | Posts appear as they arrive. Without that, Overlord is "no longer more valuable to me than the official client experience". |
+| Filter, then show | "It's all about the Filters." The whole is "far too vast for any single person to digest"; the work is cutting it into streams. |
+| Two kinds of attention | A feed is watched in passing or "treated as critical". Only the second may interrupt, and only because it was told to. |
+| Present as it is | "Overlord never analyizes or interprets, it presents as-is and leaves everything else to the observer." |
+| Set and forget | "A single click every morning to open in a tab on the second monitor - that's it." Feeds and filters are touched "a few times per year". |
+| Owned by its user | Built by the maker, to the maker's taste, the maker's to repair and extend. |
+
+Three rules follow, and every later section applies them:
+
+1. **Deliver, don't comment.**
+2. **Do one job and step aside.**
+3. **Always moving, never demanding.**
+
+### Associations
+
+What the look and the words should leave behind: first to know; always on, never still;
+observation only; built by the person who uses it; says nothing.
+
+The feeling the look is built for is **the vantage**: standing above the field with the whole
+picture in view. It is height and view. It is not command, targeting or force.
+
+### Audience
+
+- **Primary:** the maker. A developer who was a fan of the game before the job and stayed one:
+  "I was and always will be a fan of our game before I am a developer".
+- **Secondary:** Shaun, the one other person named: "a less technical version of myself with
+  similar goals and intentions", with no interest in how any of it works. For anyone but the
+  maker Overlord is "a nice-to-have": "a feed that stays broken until my return is acceptable".
+- **Not for:** anyone whose use differs from the maker's ("too many feature requests, niche bug
+  reports, or use-cases that I simply don't have a desire to support"), anyone who needs
+  convincing, anyone who needs it reliable in the maker's absence.
+
+### What Overlord is not
+
+- **A place to engage.** "It is for observation only." Read-only is a principle, not a gap.
+- **A pundit.** No analysis, interpretation, score, sentiment or ranking of its own.
+- **A product.** Nobody is persuaded: "I am not going to try and convince them otherwise."
+- **A tool for everyone.** "Overlord is built for me first."
+- **A military tool.** "It's not a military tool by any means." Hints in the look; never in
+  the words.
+- **A hero.** The person watching is Overlord; the tool is where they stand. The credit stays
+  with the person.
+
+### The name
+
+Overlord: the one who oversees, and a nod to a character in the Call of Duty franchise.
+Nothing of that character or of the franchise's insignia is ever drawn, quoted or placed beside
+the name. In text it is "Overlord": not "OVERLORD" (capitals belong to the wordmark), not "the
+Overlord" (*proposed*).
+
+---
+
+## 2. Logo system
+
+**Decided** 2026-12-14: "let's use Round 4 treatment C for
+the mark and Round 4 Orbitron 500 for the wordmark". The built files are signed off: "Built logos are approved".
+
+![The horizontal lockup](identity/logo/png/lockup-horizontal-800.png)
+
+### The mark
+
+![The mark at 256 px](identity/logo/png/mark-256.png)
+
+A scope with a graticule: a ring in four arcs, a thin second arc outside it on the left, a fine
+range ring inside, a crosshair of needles through the gaps, a beam of light sweeping to two
+o'clock, and a point at the centre. The beam is the tool looking, and it is the light: live.
+
+**One drawing at every size.** The same file serves 16 px and 512 px. Nothing is removed for
+small sizes or added for large ones. In a browser tab the fine parts are a trace, and the ring,
+the beam and the point carry it.
+
+### Construction
+
+On a 32-unit square, centred at 16, 16. Angles are clock positions.
+
+| Part | Drawing | Colour |
+|---|---|---|
+| Face | disc, radius 15.5 | black, always |
+| Needles | four, at 12, 3, 6 and 9 o'clock: 0.75 wide to radius 12.5, tapering to 0.15 at radius 15.6 | gold metal |
+| Inner ring | radius 5.6, stroke 0.6, at 80% | gold metal |
+| Ring | radius 10.2, stroke 1.6, four arcs, a gap of 13° at each needle | gold metal |
+| Outer arc | radius 13.1, stroke 0.75, left side only (6 to 12 o'clock), same gaps | gold metal |
+| Beam | the sector from 12 to two o'clock (62°), radius 13, fading from its leading edge and toward the centre | amber `#FFB000` |
+| Leading edge | a line of 0.75 from the centre to radius 13, at two o'clock | amber |
+| Point | a dot, radius 1.35 | amber |
+
+The metal is one gradient laid across the whole drawing, top left to bottom right
+([Gold](#gold-the-metal)). There is no glow, blur or shadow.
+
+### The wordmark
+
+`OVERLORD` in Orbitron, weight 500, capitals, tracked 0.26 em. It exists only as outlines
+(`wordmark.svg` and the lockups), so the app loads no font for it. It takes `currentColor`:
+near-white on dark, near-black on light. Orbitron sets this one word and nothing else.
+
+### Variants
+
+| Variant | Use | Build |
+|---|---|---|
+| Mark | Wherever space is square or small | As above |
+| Horizontal lockup | The default wherever the name is wanted | Mark, 10 units of space, a hairline (0.5 wide, the wordmark's colour at 35%), 10 of space, the wordmark at a capital height of 8.5, centred on the mark |
+| Stacked lockup | A square space large enough for the name | Mark at twice the size, 10 of space, the wordmark at a capital height of 9, centred. No hairline |
+| Wordmark | Beside something that already shows the mark | |
+| Favicon | The browser tab | The same drawing, cropped to the outer arc's reach (radius 13.75) |
+| App icon | Anything the system masks | The same drawing on a black square, inside the centre 80%, no rounding |
+
+There is no monogram: the mark is the O. There is no tagline.
+
+### Sizes and space
+
+| | Rule |
+|---|---|
+| Minimum size, mark | 16 px |
+| Minimum size, lockups | 24 px high |
+| Clear space, mark | A quarter of the mark's width on every side |
+| Clear space, lockup | The wordmark's capital height on every side |
+| Print | Not in scope: no size in millimetres, no CMYK, no Pantone |
+
+### Colour treatments
+
+| Treatment | File | Where |
+|---|---|---|
+| Full: gold metal and amber on the black face | `mark.svg`, `lockup-*.svg` | Everywhere it can be. One file serves dark and light pages: the face is a screen and stays black. |
+| Flat gold | `mark-flat.svg` | Where a gradient cannot be used. `gold-400` in place of the metal. |
+| One colour | `mark-mono.svg`, `lockup-horizontal-mono.svg` | Where there are no tints. `currentColor`; the face is open and the beam is solid. |
+| Wordmark on dark / on light | `lockup-*.svg` / `lockup-*-light.svg` | The wordmark is near-white or near-black. It is never gold or amber. |
+
+### Forbidden
+
+1. It does not turn. No rotating beam, pulse or loading animation made of it.
+2. Nothing is removed for small sizes or added for large ones.
+3. The face is never any colour but black.
+4. The light is the beam, its edge and the point. The metal is never amber; the light is
+   never gold.
+5. No glow, blur or shadow.
+6. Nothing in the centre but the point: no target ring, no bracket.
+7. No mirroring, rotating or stretching.
+8. Not inside a post, and not on a picture or a video.
+9. The wordmark is not reset in another face, weight or tracking, and Orbitron sets no other
+   word.
+10. No tagline or noun locked up with it, and nothing of the Call of Duty character or the
+    franchise's insignia beside it.
+11. No radar, sweep, scope, beam or reticle is drawn anywhere else in Overlord. The subject is
+    the mark's alone.
+
+### Files
+
+All in `brand/identity/logo/`.
+
+| File | Use |
+|---|---|
+| `mark.svg` | Sidebar (24 px), avatars, any square space |
+| `mark-flat.svg` | No gradients available |
+| `mark-mono.svg` | One colour |
+| `lockup-horizontal.svg`, `-light.svg`, `-mono.svg` | README (40 px high), expanded sidebar (24 px high) |
+| `lockup-stacked.svg`, `-light.svg` | Square spaces |
+| `wordmark.svg` | The phone's header |
+| `favicon.svg`, `png/favicon-{16,32,48}.png` | Browser tab |
+| `app-icon.svg`, `png/app-icon-{180,192,512}.png` | Notifications, home screen |
+| `png/mark-256.png`, `png/lockup-horizontal-800.png`, `png/lockup-horizontal-light-800.png` | Where an SVG cannot be used |
+
+---
+
+## 3. Colour
+
+The amber, gold, the red failing state and `warning` leaving the
+chrome are **decided**; the neutral values and roles were accepted with the plan for applying
+them (2026-12-14) and are in the app. Contrast figures are WCAG 2.1 ratios, computed.
+
+The system is black, one scale of cool greys, one metal and one light.
+
+**Hierarchy.** Black is most of every screen. Greys carry everything that is read. Gold is a
+few lines on each frame. Green is one dot on each working feed. Amber is now and then one frame,
+and the dot of a feed held up. Red is there only while something is broken. Every other colour
+on the wall belongs to a post.
+
+### Amber: the light
+
+| Token | Hex | RGB | HSL | OKLCH | On black | On white |
+|---|---|---|---|---|---|---|
+| `signal` | `#FFB000` | 255 176 0 | 41 100% 50% | 0.812 0.170 76 | 11.46 | 1.83 |
+| `signal-on-light` | `#9B6500` | 155 101 0 | 39 100% 30% | 0.552 0.118 73 | 4.26 | 4.94 |
+| `signal-foreground` | `#000000` | | | | | 11.46 on `signal` |
+
+Amber appears in three places and nowhere else:
+
+1. **The mark's beam.**
+2. **The live light:** a 6 px dot in a widget's header, amber while its feed is stalled: held up,
+   not broken (a rate-limit, a lost connection).
+3. **The tally:** the frame of a feed marked critical, lit when a post arrives, then fading.
+
+On the wall a lit frame means this just arrived, and an amber dot that the feed is held up. Until
+2026-12-15 the dot meant live; the maker's decision that day: "Green: Active/working", "Amber:
+Stalled/warning, for example when ratelimited", "Red: Error", each with a tooltip. It is never a
+link, a selection, a button, an icon, a badge of Overlord's own, a source's colour or text. A
+fourth use is a decision ([Maintenance](#maintenance)), not a pull request.
+
+### Gold: the metal
+
+Gold is what the instrument is made of. It means nothing and never changes. Two uses: the
+mark's linework, and the corner ticks of every frame. It is never text, an icon, a hairline, a
+button or anything in a post.
+
+| Token | Hex | OKLCH | On black | On white |
+|---|---|---|---|---|
+| `gold-50` | `#FDF6D8` | 0.97 0.040 96 | 19.35 | 1.09 |
+| `gold-100` | `#F7E8AF` | 0.93 0.075 95 | 17.12 | 1.23 |
+| `gold-200` | `#F1D67B` | 0.88 0.115 93 | 14.64 | 1.43 |
+| `gold-300` | `#E7BF4A` | 0.82 0.140 90 | 11.95 | 1.76 |
+| `gold-400` | `#D6AB32` | 0.76 0.140 88 | 9.73 | 2.16 |
+| `gold-500` | `#B58B22` | 0.66 0.125 85 | 6.68 | 3.14 |
+| `gold-600` | `#906B17` | 0.55 0.105 82 | 4.30 | 4.88 |
+| `gold-700` | `#6B4C0E` | 0.44 0.085 79 | 2.67 | 7.88 |
+| `gold-800` | `#47310B` | 0.33 0.060 77 | 1.71 | 12.27 |
+| `gold-900` | `#251804` | 0.22 0.040 75 | 1.21 | 17.34 |
+
+```css
+--gold-polished: linear-gradient(135deg, #6B4C0E 0%, #D6AB32 16%, #F7E8AF 32%, #E7BF4A 44%,
+	#906B17 60%, #D6AB32 78%, #F1D67B 91%, #B58B22 100%);
+```
+
+| Where | Gold |
+|---|---|
+| The mark's linework | `gold-polished`, one gradient across the whole drawing |
+| The mark where a gradient cannot be used | Flat `gold-400` |
+| Corner ticks (`--tick`) | Flat `gold-400`; `gold-500` on light surfaces |
+
+Only `gold-400` and `gold-500` are used flat. The other steps are the gradient's stops.
+
+Gold and amber are 12° of hue apart and nearly the same brightness (1.18:1), so nothing
+depends on telling them apart. Gold is always a line on a frame. Amber is always a dot, a beam
+or a lit frame.
+
+### Neutrals
+
+Cool greys: hue 255, chroma at most 0.015.
+
+| Token | Hex | RGB | HSL | OKLCH | On black | On white |
+|---|---|---|---|---|---|---|
+| `n-0` | `#000000` | 0 0 0 | 0 0% 0% | 0 0 0 | 1.00 | 21.00 |
+| `n-50` | `#090A0C` | 9 10 12 | 220 14% 4% | 0.145 0.005 264 | 1.06 | 19.80 |
+| `n-100` | `#121416` | 18 20 22 | 210 10% 8% | 0.190 0.005 248 | 1.14 | 18.46 |
+| `n-200` | `#1C1E22` | 28 30 34 | 220 10% 12% | 0.235 0.008 264 | 1.26 | 16.69 |
+| `n-300` | `#282C30` | 40 44 48 | 210 9% 17% | 0.291 0.009 248 | 1.49 | 14.06 |
+| `n-400` | `#3C4046` | 60 64 70 | 216 8% 25% | 0.370 0.012 258 | 2.01 | 10.43 |
+| `n-500` | `#585E66` | 88 94 102 | 214 7% 37% | 0.479 0.015 256 | 3.21 | 6.55 |
+| `n-600` | `#6E747C` | 110 116 124 | 214 6% 46% | 0.557 0.014 256 | 4.45 | 4.72 |
+| `n-700` | `#878D94` | 135 141 148 | 212 6% 55% | 0.641 0.013 252 | 6.27 | 3.35 |
+| `n-800` | `#A0A5AC` | 160 165 172 | 215 7% 65% | 0.720 0.012 257 | 8.47 | 2.48 |
+| `n-900` | `#DBDEE2` | 219 222 226 | 214 11% 87% | 0.899 0.006 255 | 15.56 | 1.35 |
+| `n-950` | `#EEF0F3` | 238 240 243 | 216 17% 94% | 0.954 0.005 258 | 18.39 | 1.14 |
+| `n-1000` | `#FFFFFF` | 255 255 255 | 0 0% 100% | 1 0 0 | 21.00 | 1.00 |
+
+On black: `n-600` and up pass AA for text, `n-500` and up pass for graphics and control
+boundaries, and everything below `n-500` is a surface or a divider that carries no information
+alone.
+
+### Roles (Obsidian, the home theme)
+
+The names are the shadcn variables already in `app.css`: applying this changes values, not
+components.
+
+| Variable | Value | Use | On black |
+|---|---|---|---|
+| `--background`, `--card`, `--sidebar` | `n-0` | The wall, widgets, sidebar | |
+| `--popover` | `n-100` | Menus, dialogs: a step above | |
+| `--foreground` | `n-950` | Post text, names, titles | 18.39 |
+| `--muted-foreground` | `n-800` | Handles, descriptions, icons at rest | 8.47 |
+| `--dim-foreground` *(new)* | `n-700` | What the machine reports at rest: timestamps, counts, a report's label | 6.27 |
+| `--muted`, `--secondary` | `n-200` | Fills: inline code, bars, skeletons | |
+| `--accent` | `n-300` | Hover | |
+| `--border` | `n-300` | Hairlines: frames, dividers | 1.49 |
+| `--tick` *(new)* | `gold-400` | Corner ticks | 9.73 |
+| `--input` | `n-600` | Control boundaries. Never a fill | 4.45 |
+| `--ring` | `n-600` | Focus ring | 4.45 |
+| `--primary` / `-foreground` | `n-900` / `n-100` | The one filled button | 13.6 between them |
+| `--sidebar-primary` | `n-900` | Replaces shadcn's default blue. The palette has no blue | |
+| `--signal` / `-foreground` *(new)* | `#FFB000` / `#000000` | The three uses of amber | 11.46 |
+
+`--input` was `n-500` in this guide's first draft: 3.21 on the wall, and 2.82 on a menu
+(`n-100`), where the icon picker's search box and the date picker are. `n-600` passes on both
+(4.45, 3.91).
+
+### Semantic colours
+
+shadcn's, unchanged. They are not brand colours.
+
+| Token (dark) | Hex | On black | Where it may appear |
+|---|---|---|---|
+| `destructive` | `#FF6467` | 7.27 | A failing feed: its light, and the label and outline of the error it states. Destructive actions and a form field the server refuses. |
+| `warning` | `#FE9A00` | 9.84 | Inside posts only: a note's tone, a badge's tone. |
+| `success` | `#00C950`; light `#16A34A` | 9.47 | A working feed's live light (**decided**, 2026-12-15). Otherwise inside posts only. |
+| `info` | `#51A2FF` | 7.96 | Inside posts only. |
+
+- **A failing feed is red** (**decided**). The light turns `destructive`, and so do the label
+  and outline of the error. The frame does not: a lit frame means an arrival.
+- **`warning` is out of the chrome** (**decided**). It is the same colour as `signal` to any
+  eye (1.17:1), so a stalled feed's light is `signal`: the chrome has one amber. The one bell that used it is told by shape instead: Lucide's `bell-minus` in
+  `muted-foreground` (in the app since 2026-12-14).
+
+### Themes
+
+| Theme | Rule |
+|---|---|
+| Obsidian | Home. The roles above. Screenshots and every judgement of the look are made here. |
+| System, dark | The same roles one step up: the wall `n-50`, widgets and sidebar `n-100`, menus `n-200`. |
+| System, light | *Proposed:* working and neutral. Text `n-100`, secondary `n-500`, hairlines `n-900`, ticks `gold-500`, the wall `#F9FAFB`, amber `signal-on-light`. The same three uses. The vantage is a property of the dark wall; the light theme does not attempt it. |
+
+A theme's values are chosen and checked one by one. Dark values are not inverted to make light
+ones.
+
+### Pairings
+
+| Pairing | Ratio | Verdict |
+|---|---|---|
+| `foreground` on `n-0` / on `n-100` | 18.39 / 16.17 | Body text. AAA. |
+| `muted-foreground` on `n-0` / on `n-100` | 8.47 / 7.45 | Secondary text. AAA. |
+| `dim-foreground` on `n-0` / on `n-100` | 6.27 / 5.51 | Small mono figures. AA. |
+| `signal` on `n-0` / on `n-100` | 11.46 / 10.08 | Graphics. |
+| `n-0` on `signal` | 11.46 | Text on amber, if it ever came to that. |
+| `signal-on-light` on white / on `#F9FAFB` | 4.94 / 4.72 | Light theme. AA. |
+| `n-600` on `n-0` | 4.45 | **Graphics only.** Not text under 18 px. |
+| `n-300` on `n-0` | 1.49 | **Hairlines only.** Never the only sign of anything. |
+| `signal` on white | 1.83 | **Forbidden.** Use `signal-on-light`. |
+| `signal` beside `warning` | 1.17 | **Forbidden** in the chrome: indistinguishable. |
+| `success` on `n-0` / on `n-100` | 9.47 / 8.33 | Graphics: the live light. |
+| `success` (light) on white / on `#F9FAFB` | 3.30 / 3.15 | **Graphics only.** |
+| `signal` beside `success` | 1.21 | Allowed only with a second sign: see below. |
+| `signal` beside `destructive` | 1.58 | Allowed only with a second sign: see below. |
+| `signal` beside `gold-400` | 1.18 | Allowed only where form differs: a dot against a line. |
+
+### Colour vision
+
+No state is told by hue alone. Under simulated protanopia, deuteranopia and tritanopia, amber
+stays bright on black (10.12 to 12.32), does not stay apart from red (1.47 to 1.83), and is
+one colour with gold. Green and amber are one colour under protanopia (1.02), and green and red
+under deuteranopia (1.05).
+
+| State | Colour | The second sign |
+|---|---|---|
+| Live | Green dot | A disc, and nothing stated in the widget |
+| Stalled | Amber dot | What holds the feed up and when it ends, stated in words (a lost connection: in the tooltip only) |
+| Idle, starting | Grey | A ring |
+| Failing | Red dot | The error stated in words, under a label that says `ERROR` |
+| Arrival on a critical feed | Amber frame | The whole frame lit, a heavier top edge, the newest post moved in |
+
+### Rules
+
+1. Green means working. Amber means held up, or (a whole frame) just arrived; three uses. Red
+   means failed, or about to destroy something.
+2. No colour per source, per widget or per dashboard.
+3. The chrome is grey. Colour inside a widget's body belongs to the posts.
+4. No new colour without a new token, and no new token without a decision.
+5. No blue, and no second accent.
+
+---
+
+## 4. Typography
+
+JetBrains Mono and mono inside posts are **decided**; the
+scale is *proposed*.
+
+### Families
+
+| Role | Family | Weights | Licence | In the app |
+|---|---|---|---|---|
+| Reading | Inter (variable) | 400, 500, 600 | SIL OFL 1.1 | Yes (`@fontsource-variable/inter`) |
+| Machine | JetBrains Mono (variable) | 400, 500 | SIL OFL 1.1 | Yes (`@fontsource-variable/jetbrains-mono`) |
+| The wordmark | Orbitron | 500 | SIL OFL 1.1 | Never loaded: outlines in `logo/*.svg` |
+
+All three are open, so no alternative is needed for a context where a licence would not reach.
+The interface has no display face and no third family.
+
+### Who speaks in which face
+
+| Face | Speaker | Sets |
+|---|---|---|
+| Inter | People, and what the user set | Post text, names, handles, quoted posts, link previews, list rows, forms, menus, settings |
+| JetBrains Mono | The machine | Timestamps, counts (metrics, votes, "N new", a budget's count), error and empty lines, durations, code. A post's own timestamp and counts included |
+| Inter in tracked capitals | The frame | A widget's title, the dashboard's name, a settings section's heading |
+| Orbitron | Nobody | The wordmark |
+
+The test: if Overlord measured or generated it, it is mono.
+
+### Scale
+
+Seven steps. There is no hero, heading hierarchy or marketing page, so there are no display
+sizes. The base is 14 px.
+
+| Token | Face | Size / line | Weight | Case, tracking | Colour | Use |
+|---|---|---|---|---|---|---|
+| `text-body` | Inter | 14 / 20 | 400 | | `foreground` | Post text, list titles, form values |
+| `text-name` | Inter | 14 / 20 | 600 | | `foreground` | Author names, a quoted article's title |
+| `text-meta` | Inter | 12 / 16 | 400 | | `muted-foreground` | Handles in tight rows, descriptions, help text |
+| `text-title` | Inter | 11 / 16 | 600 | capitals, +0.12 em | `foreground` | Widget titles, dashboard name, section headings |
+| `text-report` | JetBrains Mono | 12 / 18 | 400 | | `foreground` | Error and empty lines |
+| `text-figure` | JetBrains Mono | 11 / 16 | 400 | tabular | `dim-foreground` | Timestamps, counts |
+| `text-label` | JetBrains Mono | 10 / 12 | 500 | capitals, +0.04 em | `dim-foreground`; `destructive` on an error | The label over an error or empty line ("ERROR · 14:02:31") |
+
+In the app the four styles that fix face, size, case and tracking together are classes named
+`type-title`, `type-report`, `type-figure` and `type-label`: a class named `text-title` would be
+read as a colour and dropped (`design-system.md`, "Type"). The token names above stand.
+
+### Rules
+
+1. **One face per speaker.** No Inter for a figure the machine counted. No mono for anything a
+   person wrote, a post's own code blocks excepted.
+2. **Capitals are a look, not a word.** `text-transform` sets them. The text stays as typed and
+   as stored, so a rename, a screen reader and a copy all get the real title.
+3. **Tracked capitals only at 10 and 11 px.** Never a sentence, never post text, never a
+   button's label.
+4. **Figures are tabular** wherever they change in place (`font-variant-numeric:
+   tabular-nums`). Inter needs it said.
+5. **Ligatures off in mono** (`font-variant-ligatures: none`): `->` joined into one glyph
+   rewrites an error line.
+6. **Weights 400, 500, 600.** Nothing lighter, nothing bolder.
+7. **Nothing under 10 px.** Reading text never under 14 px.
+8. **Emoji are Twemoji in posts** and never appear in Overlord's own text.
+
+### Fallbacks
+
+```css
+--font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+--font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo,
+	Consolas, monospace;
+```
+
+Timestamps and counts are in the first paint, so JetBrains Mono's Latin subset is preloaded
+beside Inter's (`TEXT_FONT` in `hooks.server.ts`).
+
+### Forbidden
+
+- Orbitron anywhere but the wordmark.
+- A third family, a display face, a condensed or stencil face.
+- Faked bold or italic; weights under 400 or over 600.
+- Capitals typed into the text, or a title reworded to sound military.
+- Mono for post text. Inter for timestamps or counts.
+
+---
+
+## 5. Imagery, devices and icons
+
+### Imagery
+
+Overlord owns no pictures. What a brand usually does with photography and illustration, this
+one does with the frame around other people's pictures.
+
+| | Policy |
+|---|---|
+| Photography, illustration, mascot | None |
+| Stock, AI-generated imagery | Banned |
+| Empty and error states | A mono line that states the fact. No picture, no icon |
+| Backgrounds | Black. No texture, gradient or picture behind the grid |
+| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's |
+
+### The frame devices
+
+Every widget wears all of them, the same way: "a widget that styles itself differently breaks
+the view."
+
+| Device | Where | Drawing | Colour |
+|---|---|---|---|
+| Hairline | Every frame | 1 px | `border` (`n-300`) |
+| Corner tick | The four corners of every frame | The frame's own corner, 10 px along each side, 1 px, following the dashboard's corner radius | `tick` (`gold-400`); `signal` while the tally is lit |
+| Title | Header, left | `text-title` | `foreground` |
+| Live light | Header, after the title | A 6 px disc; idle or starting, a 6 px ring of 1 px. **Steady: it does not pulse.** Its tooltip says why and counts down to the next refresh, the limit's end or the next attempt | Live `success`; stalled `signal`; failing `destructive`; the ring `n-600` |
+| Cell guides | Behind the widgets | The grid's dotted lines, as they are | `border` |
+| The tally | The frame of a feed with notifications on | [Motion](#the-tally) | `signal` |
+
+The devices on the frame are drawn square (mitred joins, butt ends, whole pixels), unlike
+Lucide's round strokes, so they read as part of the frame and not as controls. Each is a border,
+a background or a pseudo-element; none is an image file.
+
+**A failing feed.** The live light turns red, and the widget states the error at the top of its
+body in mono, under a label (`ERROR` and the time) and inside an outline that are red too. The
+posts it holds stay below. The frame does not turn red.
+
+**A stalled feed** (2026-12-15). The live light turns amber, and the widget states what holds the
+feed up and when that is expected to end at the top of its body: one plain mono line, with no
+label and no outline, since nothing failed.
+
+**Struck by the maker:** the mono status line at the foot of each widget, and cell coordinates.
+"Probably not worth keeping overall."
+
+**Where the devices stop:**
+
+- **At the frame.** Nothing enters a post, a quoted post, a gallery, the media viewer or a link
+  preview.
+- **At the wall.** Menus, dialogs, settings panels and toasts are shadcn's, in the palette and
+  the type, without ticks.
+- **On the phone** (*proposed*). The widget keeps its frame, ticks, title, live light and
+  tally. Nothing else of the vantage is attempted there.
+
+**Never added:** scanlines, a sweep, a reticle, a serial-number plate, a "classified" bar,
+rulers along the wall's edges, camouflage, stencil type, olive drab, callsigns, rank insignia,
+green-on-black terminal costume.
+
+### Icons
+
+| | |
+|---|---|
+| **Set** | [Lucide](https://lucide.dev) (ISC), as `@lucide/svelte/icons/<name>`, each by its own path |
+| **Style** | Outline only. Stroke 2 on a 24 grid, round caps and joins |
+| **Sizes** | 16 px in headers, menus and the sidebar; 14 px beside a figure |
+| **Colour** | `currentColor`: `muted-foreground` at rest, `foreground` on hover or when active |
+
+- **No icon is ever amber or gold.** A feed's notification mode shows in the bell's shape
+  (`bell-off`, `volume-2`, `bell-ring`).
+- An icon labels a control or a source. It is not decoration, and none stands alone in an empty
+  state.
+- A button that is only an icon has an accessible name and a tooltip.
+- Nothing is drawn to fill a gap in the set. If Lucide has no icon for a thing, the thing gets
+  a word.
+- **A widget's icon is the user's**: any listed icon or an emoji. The identity does not
+  restrict it.
+- Icons inside posts (badges, metrics) follow the kit, in the post's own colours.
+- **Not in the set:** an eye, skull, crosshair, target, wings, star or shield as an emblem,
+  chevron stack, or anything that reads as rank.
+
+### Screenshots
+
+The only picture of Overlord is Overlord.
+
+- The Obsidian theme, a whole window at 1920 x 1080 or 2560 x 1440, the sidebar collapsed.
+- A full wall: six widgets or more, every cell in use.
+- Demo sources only. No real account's posts, names or avatars in a published picture.
+- At most one tally lit.
+- As captured: no device frame, drop shadow, tilt, gradient backdrop, annotation or zoomed
+  inset. Crop only along widget edges.
+- No caption beyond what it is: "The dashboard, Obsidian theme."
+
+---
+
+## 6. Motion and sound
+
+The steady live light, the tally, the chime and existing motion
+being kept are **decided**; the tokens are *proposed*.
+
+**The ground moves; the seat does not.** Posts and rows move whenever something arrives: that
+movement is the product. Frames, titles, the sidebar and the mark never move at rest. They
+change when the user acts on them, or when a critical feed fires. Nothing is added that would
+move without one of those two causes.
+
+**Existing motion is kept** (**decided**, 2026-12-14: "All existing motion should be kept").
+Everything that moves in the app today stays as it is, in kind, length and curve: the arrival
+slide, the list's reorder, the poll's bars, the media viewer, the grid's handles and guides,
+the forms, and shadcn's primitives, whose menus, popover, select, tooltip and dialog open with
+a fade, a zoom and a short slide, and whose sheet slides in from its edge, easing in and out.
+[Existing motion](#existing-motion) lists it. The tokens and rules below are for motion added from now on:
+the live light, the tally, and what comes after them. They are not applied backwards.
+
+| Token | Value | Use |
+|---|---|---|
+| `motion-instant` | 80 ms | Answers to the pointer |
+| `motion-fast` | 150 ms | New chrome answering the user: a panel swap, a control appearing |
+| `motion-base` | 300 ms | An arrival. The dashboard's `arrival_ms` replaces it |
+| `motion-slow` | 500 ms | A value settling: the live light changing state |
+| `motion-tally` | 4000 ms | The tally, start to finish |
+
+| Easing | Curve | Use |
+|---|---|---|
+| `ease-out` | `cubic-bezier(0.33, 1, 0.68, 1)` | Everything that travels |
+| `linear` | | Everything that only fades |
+
+Nothing added eases in, overshoots, springs or bounces. Nothing blinks. There is no logo
+animation, splash, page transition or celebration. The `ease-out` token is not Tailwind's
+`ease-out` class, which is another curve; the six places that use the class keep it.
+
+### Existing motion
+
+What moves today, and stays (from a search of `web/src` at `73d209d`):
+
+| What | Where | Motion |
+|---|---|---|
+| A post arriving | `feed/FeedWidget` | The list slides down by one transform while the row fades in, over the dashboard's `arrival_ms`, `cubicOut`. The first page's rows cascade in, 60 ms apart |
+| A list reordering | `list/ListWidget` | Rows slide to their new places over `arrival_ms`, `cubicOut` |
+| A poll's bars | `kit/PollResults` | Fill by `clip-path` in 500 ms, Tailwind's `ease-out` |
+| The media viewer | `kit/MediaViewer`, `ViewerVideo`, `ZoomableImage` | Zooming eases over 200 ms; its controls fade out while a video plays |
+| Inline players and galleries | `kit/GalleryVideo`, `VolumeMenu`, `Gallery` | A bar fading in over 120 ms, the volume flyout over 150 ms, a play button and a tile answering the pointer |
+| Links and quoted posts | `kit/RichSpans`, `QuotedPost` | A colour change on hover |
+| The grid | `app.css`, `grid/Grid`, `GridGuides`, `AddCellButton` | Resize handles fade in over 80 ms, linear. The guides fade over 200 ms and their bright spot follows the pointer. The "+" glides between cells in 120 to 150 ms. gridstack slides widgets aside while one is dragged or resized |
+| The phone's deck | `grid/MobileDeck` | Pages snap as they are swiped; the page marks change with a transition |
+| Forms | `components/ConfigForm`, `ConfigBudget`, `TermsInput`, `ChoiceCards` | A section's chevron turns, a budget's bar grows, chips slide into place and follow the pointer while dragged, a card's picture changes colour |
+| The speed slider | `sidebar/DashboardSettings` | Its readout shakes on each step, harder the faster the speed |
+| shadcn's overlays | `components/ui/` | The table below |
+| shadcn's other primitives | `components/ui/` (19 of the 25 carry a transition or an animation) | The sidebar's width opens and closes over 200 ms, linear. A button moves 1 px when pressed. Controls change colour on hover and focus. The spinner turns. Toasts come and go |
+
+shadcn's overlays, as they ship:
+
+| Overlay | Motion | Length |
+|---|---|---|
+| Menus and their submenus (`dropdown-menu`, `context-menu`), `popover`, `select` | A fade, a zoom from 95% and an 8 px slide from the side it opens on; the reverse fade and zoom on closing | 100 ms |
+| `tooltip` | The same | The animation's default |
+| `dialog` (the media viewer) | A fade and a zoom from 95%; its backdrop fades | 100 ms |
+| `sheet` (the phone's sidebar) | A 40 px slide from its edge with a fade, `ease-in-out`; its backdrop fades | 200 ms; the backdrop 100 ms |
+
+- **Kept means as it is:** the same kind of motion, length and curve. A change to any of it is
+  the maker's decision, like a change to a token.
+- **The tokens are not applied backwards.** An existing 100 or 200 ms is not rounded to
+  `motion-fast`, and an existing curve is not swapped for the one above.
+- **shadcn's motion is shadcn's.** An update of shadcn-svelte brings whatever motion it ships.
+- **Reduced motion** cuts all of it, as now: one rule in `app.css` for every animation and
+  transition.
+
+### The tally
+
+When a post arrives in a feed whose bell is set to "Sound only" or "Desktop notification", that
+widget's frame turns amber for about four seconds and fades back. Nothing else: no badge, no
+count, nothing to dismiss. "Tally" is a working name for these documents and never appears in
+the interface.
+
+| Phase | Length | What shows |
+|---|---|---|
+| On | 80 ms, linear | The frame, the ticks and a 2 px top edge turn `signal`; the header takes a faint amber wash from the top (9%, to nothing by its foot) |
+| Hold | 1200 ms | Steady |
+| Decay | 2720 ms, linear | Back to grey |
+
+- It fires with the chime, once per feed per batch of arrivals.
+- An arrival while it is lit starts the hold again. It never stacks or flashes.
+- It is one overlay whose `opacity` animates: no layout, nothing left running when it ends.
+- It is not a state to clear. It fades whether or not anyone saw it.
+- A tab returning from the background lights nothing.
+- It is for a feed that fires a few times a day. A wall lit all day has too many critical
+  feeds.
+
+### Reduced motion
+
+Posts appear in place, rows change place without sliding, the live light switches without a
+fade. **The tally still shows,** as a state: lit at once, held for the whole 4 s, off at once.
+
+### Sound
+
+One sound: the chime, heard only when a post arrives in a feed marked critical.
+
+| | Value |
+|---|---|
+| Tones | 1200 Hz, twice |
+| Spacing | 120 ms |
+| Attack / decay | 4 ms / 80 ms each |
+| Whole length | About 200 ms |
+| Peak gain | 0.18 |
+| Wave | Sine |
+
+Reference: `identity/sound/chime-proposed.wav`. It sounds as the tally lights, once per batch
+however many feeds fired. A failing feed, a rate-limit and a reconnect are silent. No action of
+the user's makes a sound. There is no melody and no family of sounds.
+
+### Shaders
+
+Named by the maker as a carrier of the feeling; nothing built. The conditions are fixed: no
+cost while the wall is idle, nothing per frame beyond transforms and opacity, never behind text
+at lower contrast, never in a post, still under reduced motion. *Proposed:* the tally is built
+in CSS first; a shader is tried only for the tally's light spilling into the gaps, and only if
+the CSS tally looks flat on the second monitor.
+
+---
+
+## 7. Voice and tone
+
+**Decided** by interview, 2026-12-14. The README is
+written the same way.
+
+> Overlord is a machine reporting, not a person talking. It states what happened, to what, and
+> when that is expected to change, in the fewest exact words, and then it stops. Nobody appears
+> in its sentences: no "I", no "we", no "you". It does not soften, reassure, apologise,
+> instruct or persuade, and it calls things by their real names even when the reader will have
+> to look them up. If a line "sounds like it's coming from a human", it is wrong.
+
+### The three checks
+
+Every line of copy passes all three before it ships.
+
+1. **Would a person say it this way in conversation?** Then rewrite it. Cut "was", "about" and
+   every other softener.
+2. **Is anyone in the sentence?** Remove "I", "we", "you" and "your".
+3. **Is it exact, and does it stop?** The real name of the thing, the cause as it is, the
+   expected change if known. Then nothing: no advice, apology, reassurance or selling.
+
+### Attributes
+
+| Overlord is | Overlord is not |
+|---|---|
+| Exact | Approximate: "about", "some", "a while" |
+| Impersonal | Friendly, or addressed to anyone |
+| Complete, then silent | Chatty, or clipped into telegraphese |
+| Plain technical | Military or radio: "Feed online", "Standing by" |
+| Reporting | Advising, apologising, reassuring, selling |
+
+On the usual axes, 1 to 5: formal to casual, 2; serious to playful, 1; distant to warm, 1;
+conventional to irreverent, 2; minimal to expressive, 1.
+
+### Tone by context
+
+The voice does not change. What a line holds does. Lines marked *the maker's* are verbatim;
+*illustrations* follow the rules and were not shown to the maker.
+
+| Context | What the line holds | Example |
+|---|---|---|
+| Label, help text | A noun phrase or a plain statement | *Illustration:* "Refresh interval." |
+| Empty state | A fact and a full stop. No promise that something will arrive | *The maker's:* "No posts available." |
+| Error, limit | The event, its source, the expected change. The cause, never the cure | *The maker's:* "Encountered a rate-limit from X, expected to reset in 10 minutes." "The X account cookies defined in configuration have expired." |
+| Notification | The post's own author and text, and nothing of Overlord's (*proposed*; not sampled) | |
+| Documentation, README | The same voice: impersonal, declarative. No story, tagline or pitch | *Illustrations:* "Requires Docker." "Replaces TweetDeck. Read-only. Built for one user." |
+| Onboarding, marketing, support, legal | None exists | |
+
+**Failures speak to whoever can fix them.** An error names cookies and configuration exactly,
+and a reader who cannot fix it is expected to look the terms up and escalate. Ordinary use must
+still explain itself without the machinery.
+
+### Vocabulary
+
+Four nouns, kept apart. The three quoted definitions are the maker's; "dashboard" is the app's
+own word.
+
+| Word | Meaning |
+|---|---|
+| **Dashboard** | The grid and everything on it |
+| **Column** | "A space within the dashboard grid" |
+| **Widget** | "Any type of component that can be added to the dashboard" |
+| **Feed** | "A specific type of widget that populates each entry within as they arrive" |
+
+| Use | Avoid |
+|---|---|
+| The real name of the thing: "cookies", "configuration", "rate-limit" | A friendlier substitute: "sign-in details", "settings file", "a short pause" |
+| "Encountered", "expected to", "available", "expired" | "was", "lifts", "about", "yet", "just", "simply", "oops", "sorry", "please" |
+| "Observation deck", in the one line that says what Overlord is | "Observation deck" anywhere in the interface |
+| "Never still", in a brief | "Talkative"; an unqualified "Sage" |
+| "Overlord" | "We", "I", "you", "your"; "the app" speaking of itself |
+
+Never in the interface: "tally" (a working name), any military or radio phrasing, any name of a
+source that is not built (Reddit, GitHub, Discord and LinkedIn are planned; only X exists).
+
+### Style
+
+Read off the maker's three lines, except where marked.
+
+- A statement ends with a full stop. No exclamation marks.
+- A sentence may open on a participle, with no subject: "Encountered a rate-limit from X".
+- No contractions (*proposed*: a contraction is how a person speaks).
+- No emoji in Overlord's own text.
+- "Rate-limit", hyphenated, as the maker writes it (*proposed*: the app writes "rate limit").
+- Figures as numerals, with the unit: "10 minutes". "Expected" carries an estimate; "about"
+  does not appear.
+
+Not yet sampled, and so not ruled on: the case of labels (the app mixes "Dashboard Settings"
+with "Copy post link"), tooltips, button labels, the form of timestamps.
+
+### Examples
+
+The second and third are live in the app today, each beside the maker's own line for the same
+case; the first was until 2026-12-15.
+
+| Off-voice | On-voice | What changed |
+|---|---|---|
+| "X's rate limit was reached; it lifts in about 10 minutes." | *The maker's:* "Encountered a rate-limit from X, expected to reset in 10 minutes." | "was", "lifts", "about": "it sounds like it's coming from a human" |
+| "No items yet." (`FeedWidget.svelte`) | *The maker's:* "No posts available." | "Yet" promises an arrival |
+| "X rejected the session in X_COOKIES. Replace the cookies and restart Overlord" | *The maker's:* "The X account cookies defined in configuration have expired." | The cause, not the cure |
+| "X Home doesn't provide a list. Open the settings to choose a source that does." (`ListWidget.svelte`) | *Illustration:* "X Home provides no list." | A contraction and an instruction |
+| *Illustration:* "You're all caught up!" | *The maker's:* "No posts available." | A person addressed; an exclamation |
+| *Illustration:* "Feed online. Standing by." | Nothing. A live feed shows its light | Military phrasing; a line with no fact |
+
+---
+
+## 8. Applications
+
+Overlord has few surfaces, and all of them are listed.
+
+| Surface | What good looks like | In the app |
+|---|---|---|
+| The wall (desktop, Obsidian) | One field: every widget in the same frame. Gold ticks, a capitals title, a steady light. Green on the lights, amber on at most one tally. Nothing else coloured but the posts | Yes |
+| Sidebar | Collapsed: `mark.svg` at 24 px. Expanded: `lockup-horizontal.svg` at 24 px high, in place of the favicon and the name in Inter | Yes |
+| Browser tab | `favicon.svg`. The mark's main home. One file on dark and light tab strips | Yes |
+| Phone | One widget a screen, in its frame. `wordmark.svg` in the header | Yes. The wordmark is at the header's end, 14 px high, and the dashboard's name stays where it was: the sheet draws the wordmark in its place |
+| Light theme | Working and neutral. Darker amber, darker tick | Yes |
+| Desktop notification | Title "Dashboard · Widget", the post's author and text. `png/app-icon-192.png` as the icon when the author has no avatar picture | Yes |
+| Home screen | `png/app-icon-180.png` as the `apple-touch-icon`; 192 and 512 for a manifest | In part: the `apple-touch-icon`. There is no manifest |
+| README | `lockup-horizontal.svg` at 40 px high, with `-light.svg` for GitHub's light theme (`<picture>`). Then the line that says what Overlord is. Then facts | Yes (2026-12-21) |
+| A published picture | [Screenshots](#screenshots) | None published |
+
+**None exists, and none is planned:** email, social accounts and posts, print, packaging,
+signage, slides, merchandise, a website, an About page. If one is ever needed, it is a decision
+for the maker, not an application of this guide. Until then the only rule is the fallback: the
+horizontal lockup on black at its clear space, and the one line that says what Overlord is.
+
+**Order of applying to the app,** each on its own: the colour
+variables and the red failing state; the mono and the capitals; the corner ticks and the live
+light; the chime; the tally; the favicon and the sidebar mark. The copy pass
+([Voice](#7-voice-and-tone)) is separate and has not been asked for.
+[`design-system.md`](design-system.md) maps each step to tokens, components and files.
+
+---
+
+## 9. Dos and don'ts
+
+Drawn in [`style-guide/style-guide.png`](style-guide/style-guide.png), in the same order.
+
+### Logo
+
+| Do | Don't |
+|---|---|
+| Use the one drawing at every size, from 16 px | Simplify it for small sizes or add to it for large ones |
+| Keep the face black on every background | Recolour the face, or drop it to "fit" a light page |
+| Keep gold on the linework and amber on the beam, its edge and the point | Make the metal amber, the light gold, or either any other colour |
+| Leave a quarter of the mark's width clear on every side | Crowd it, or lock a tagline or a noun to it |
+| Use `mark-mono.svg` where there are no tints | Flatten the full mark with a filter |
+| Keep it still | Turn the beam, pulse it, or use it as a spinner |
+| Set the wordmark from its outlines | Retype it in Orbitron, Inter or anything else |
+| Place it on black, white or a flat surface | Place it in a post, or on a picture or a video |
+| | Add a glow, a blur or a shadow. Mirror, rotate or stretch it |
+
+### Colour
+
+| Do | Don't |
+|---|---|
+| Green for a working feed's light | Green anywhere else in the chrome |
+| Amber for a stalled feed's light, the tally and the mark's beam | Amber for a button, link, icon, badge, selection, focus ring or text |
+| Gold for corner ticks and the mark's linework | Gold for text, icons, hairlines or buttons |
+| Red for a failing feed's light and its stated error | A red frame. A lit frame means an arrival |
+| Grey for all of the chrome | A colour per source, per widget or per dashboard |
+| `signal-on-light` on light surfaces | `#FFB000` on white (1.83:1) |
+| A second sign beside every colour that carries state | A state told by hue alone |
+| Leave posts their own colours | Tint, filter or frame a post's media |
+| | Blue, a second accent, or `warning` in the chrome |
+
+### Type
+
+| Do | Don't |
+|---|---|
+| Inter for what people wrote | Mono for post text |
+| JetBrains Mono for what the machine reports | Inter for a timestamp or a count |
+| Capitals by `text-transform`, at 10 and 11 px | Capitals typed into the text; a tracked-capitals sentence or button |
+| Tabular figures where a figure changes in place | A count that moves its neighbours as it ticks |
+| Ligatures off in mono | `->` or `>=` joined in an error line |
+| Weights 400, 500 and 600 | Orbitron in the interface; a third family; anything under 10 px |
+
+### Composition
+
+| Do | Don't |
+|---|---|
+| Give every widget the same frame, at the same weight | Let one widget style itself differently |
+| Fill the wall | Keep empty space for elegance, or stage emptiness in a screenshot |
+| Stop every device at the frame | Put ticks, rules or labels inside a post |
+| State an empty or failing state in one mono line | Use an illustration, an icon or a mascot there |
+| Keep the shell: grid, widgets, sidebar | Restructure it to make room for the identity |
+| Show a failing feed's error above the posts it holds | Hide the posts, or turn the frame red |
+| | Scanlines, a sweep, a reticle, coordinates, a status line, anything that reads as rank |
+| | Scores, sentiment or charts of Overlord's own |
+
+### Motion and sound
+
+| Do | Don't |
+|---|---|
+| Move the posts | Move the chrome at rest |
+| Light one frame when a critical feed fires, then let it fade | Blink, pulse, stack or flash |
+| `ease-out` for travel, `linear` for fades | Ease in, overshoot, spring or bounce |
+| Leave what moves in the app today as it moves | Retime, recurve or remove existing motion to match the tokens |
+| Use the tokens for motion that is added | Add chrome that zooms, or slides in from an edge |
+| Show the tally as a state under reduced motion | Run any motion or shader under reduced motion |
+| One chime, from a critical feed's arrival only | A sound for a failure, a limit, a reconnect or a click; a melody |
+| | Anything that costs frames while the wall is idle; backdrop blur on what a feed row shows at rest |
+
+### Voice
+
+Section 7 says which lines are the maker's, which are live in the app and which are
+illustrations.
+
+| Do | Don't |
+|---|---|
+| "Encountered a rate-limit from X, expected to reset in 10 minutes." | "X's rate limit was reached; it lifts in about 10 minutes." |
+| "No posts available." | "No items yet." "You're all caught up!" |
+| "The X account cookies defined in configuration have expired." | "Your session has expired. Please sign in again." |
+| State the cause | Give the cure, apologise or reassure |
+| Use the real name of the thing | Swap in a friendlier word |
+| Leave people out of the sentence | "I", "we", "you", "your" |
+| Stop when the fact is stated | Add a tip, a greeting, an exclamation mark or an emoji |
+| Keep mood in the look | Set a mood in words: "Feed online", "Standing by" |
+| State facts in the README | Tell the story, or write a tagline or a pitch |
+
+---
+
+## Decisions needed
+
+Where this guide had to pick, or could not.
+
+- [x] **Sign-off on the built logo files** (`identity/logo/`): "Built logos are approved", 2026-12-14.
+- [ ] **"Rate-limit" or "rate limit".** This guide takes the maker's spelling.
+- [ ] **No contractions.** Inferred from "sounds like it's coming from a human"; never asked.
+- [ ] **"Overlord" in text:** never "OVERLORD", never "the Overlord". Inferred.
+- [x] **The three formulations** (core belief, positioning statement, trueline): confirmed as
+      written, 2026-12-14: "Approved all". Now in section 1.
+- [ ] **Copy not sampled:** notification text, tooltips, button labels, the case of labels,
+      the form of timestamps.
+- [x] **Neutral values and roles, the light theme's values, `bell-minus`:** accepted with the
+      plan for applying them ("Start the plan", 2026-12-14), and applied. Obsidian's `--input`
+      went from `n-500` to `n-600` in that plan.
+- [x] **The type scale:** accepted with the same plan, and applied (2026-12-14).
+- [ ] **The details still *proposed*** in sections 5 and 6: the phone, motion tokens, no family
+      of sounds, the shader.
+- [ ] **The name outside the studio**: decide now, or when it comes up.
+
+## Not verified
+
+- Nothing in this guide has been seen on the second monitor, at a working distance, for a
+  working day. Every judgement of the look was made on a rendered mock-up.
+- The costume test (one widget in this direction beside one in mood D, Bare instrument) has
+  not been run. If it fails, sections 4 and 5 change.
+- Colour-vision results are simulated.
+- No search was made for marks that look like this one, and where the maker's reference came
+  from was not checked.
+- Nobody but the maker has been shown the mark, the noun or the capitals. Shaun was not asked.
+- Nothing is built, so nothing is profiled.
+
+## Maintenance
+
+*Proposed.* One owner, the maker, and no council. The guide is true only while it matches the app and the
+maker's decisions, so it changes when either does.
+
+| Change | Example | How |
+|---|---|---|
+| Clarification | A typo, an added example, wording that changes no rule | A commit. Patch version. |
+| Extension | A new widget type's frame, a new source's icon, a case an existing rule already covers | Written as *proposed*; becomes a rule when the maker confirms. Minor version. |
+| Change | A token's value, a fourth use of amber, a new device, a rule of wording | The maker's decision, recorded in the maker's words with the date, here. Minor version. |
+| Shift | The mark, the name, the voice, the position | A new round of the brand work, not an edit. Major version. |
+
+Review it on these events, not on a calendar:
+
+- **Each step of applying the identity to the app.** Update [What is true
+  today](#what-is-true-today). Where the build differs from the guide, one of them is wrong:
+  fix the app, or record the change.
+- **The costume test,** whichever way it goes.
+- **A source beyond X.** Check the icons, "no colour per source", and every line that says X.
+- **The day Overlord is shown outside the studio.** The name, the noun and the screenshots
+  rule.
+
+A rule the app does not follow three months after it could have is struck or marked *proposed*
+again. This guide does not keep rules that are only wished for.
+
+## Version history
+
+| Version | Date | Changes |
+|---|---|---|
+| 0.1 | 2026-12-14 | First draft, from the brandbook, the ideation, the brief and identity 0.5. Not signed off. The built logo files were signed off the same day, and the core belief, positioning statement and trueline confirmed as written. Decided the same day: all existing motion is kept. |
+| 0.2 | 2026-12-14 | The colours are applied to the app (`design-system.md`, step 1). Obsidian's `--input` is `n-600`, not `n-500` (2.82 on a menu). The neutral values, the three themes' roles and `bell-minus` were accepted with the plan for applying them. |
+| 0.3 | 2026-12-14 | The type is applied (step 2): JetBrains Mono, the seven styles, capitals on the frame. No value changed. |
+| 0.4 | 2026-12-14 | The corner ticks and the live light are applied (step 3), as drawn here. No value changed. |
+| 0.5 | 2026-12-14 | The chime is applied (step 4). No value changed. |
+| 0.7 | 2026-12-14 | The marks are applied (step 6). No value changed. On the phone the wordmark joins the dashboard's name instead of replacing it. |
+| 0.6 | 2026-12-14 | The tally is applied (step 5). No value changed. An arrival while it fades brings it back on from the brightness it has, at the rate it comes on, so it never dips. |
+| 0.8 | 2026-12-15 | The live light has three colours (**decided**): green while the feed works, amber while it is stalled, red while it fails, each with a tooltip that counts down to what is due. `success` enters the chrome for it; amber no longer means live. A rate-limit is a stall, not an error, in the maker's words. |
+
+**Sign-off:** none yet.

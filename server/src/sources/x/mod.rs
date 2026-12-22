@@ -1,0 +1,1512 @@
+//! X (Twitter) sources. Every request to X is made by
+//! [twscrape](https://github.com/vladkens/twscrape), a Python library that
+//! runs in the server's embedded interpreter ([`crate::python`]); Overlord
+//! builds no X request itself.
+//!
+//! ```text
+//! x_search ─┐
+//! x_home   ─┼▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─▶ twscrape ─▶ X
+//! x_trends ─┘  (faked in tests)       JSON string in, JSON string out
+//! ```
+//!
+//! There is one source per kind of query, each with its own config form:
+//! [`XSearchSource`] (`x_search`) and [`XHomeSource`] (`x_home`), feeds of
+//! posts, and [`XTrendsSource`] (`x_trends`), a list of what is trending. The feed sources share the
+//! [`XApi`] seam, the [`XPost`] payload and its mapping from twscrape's models
+//! ([`tweet`], [`post`], [`text`]), and the web renderer
+//! (`web/src/lib/sources/x/XItem.svelte`), and they poll alike
+//! ([`timeline::poll`]). To add a kind of query: a function in `bridge.py`, a
+//! method on [`XApi`], a `Source` beside `search.rs` (polled with
+//! [`timeline::poll`] if it is a timeline of posts) registered in
+//! `SourceRegistry::builtin`, and `web/src/lib/sources/<id>/index.ts`
+//! (pointing at `XItem` for posts).
+//!
+//! The account comes from `X_COOKIES` (the `auth_token` and `ct0` cookies of
+//! a logged-in browser session). twscrape keeps it, with the account's rate
+//! limits, in a SQLite file; Overlord puts that in the temporary directory
+//! and rebuilds it from `X_COOKIES` at every start.
+
+mod article;
+mod home;
+pub mod pace;
+mod places;
+pub mod post;
+mod query;
+mod search;
+mod text;
+mod timeline;
+pub mod trends;
+pub mod tweet;
+
+use std::{collections::HashMap, path::PathBuf, time::Duration};
+
+use anyhow::{Context, bail};
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::OnceCell;
+
+pub use home::{HomeTimeline, XHomeSource};
+pub use pace::{Budget, Pacer, Queue};
+pub use post::{XMetrics, XPost};
+pub use search::XSearchSource;
+pub use trends::{Trend, TrendCategory, XTrendsSource};
+pub use tweet::Tweet;
+
+use crate::{
+    config::Secret,
+    python::{PyModuleHandle, PyRuntime},
+};
+
+const BRIDGE: &str = include_str!("bridge.py");
+const INIT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A search reads up to a few pages, each a request to X.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(120);
+/// The home timeline reads pages as a search does.
+const HOME_TIMEOUT: Duration = SEARCH_TIMEOUT;
+/// Trends are one request.
+const TRENDS_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The tab of X's search results to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all(deserialize = "lowercase"))]
+pub enum Product {
+    /// Newest first.
+    Latest,
+    /// X's pick of popular posts, in no order of time.
+    Top,
+}
+
+/// A search, as `bridge.py` takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchRequest {
+    /// X's search syntax, passed on as typed.
+    pub query: String,
+    pub product: Product,
+    /// The most pages to read; each is a request to X and holds about 20 posts.
+    pub max_pages: u32,
+    /// The newest post already seen: reading stops after the page that
+    /// reaches it.
+    pub since_id: Option<u64>,
+}
+
+/// A read of the account's home timeline, as `bridge.py` takes it. Pages are
+/// read as for a [`SearchRequest`]; the outcome is a [`SearchOutcome`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HomeRequest {
+    pub timeline: HomeTimeline,
+    /// The most pages to read; each is a request to X and holds about 20 posts.
+    pub max_pages: u32,
+    /// The newest post already seen: reading stops after the page that
+    /// reaches it.
+    pub since_id: Option<u64>,
+}
+
+/// What a search or a read of the home timeline found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SearchOutcome {
+    /// The posts found, in no particular order.
+    Tweets(Vec<Tweet>),
+    /// X's rate limit holds the account, for about `retry_after` if known.
+    RateLimited { retry_after: Option<Duration> },
+}
+
+/// A list of trends, as `bridge.py` takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrendsRequest {
+    /// The Explore tab to read, unless there is a `place`.
+    pub category: TrendCategory,
+    /// A place's WOEID: its top trends instead of a tab.
+    pub place: Option<u32>,
+}
+
+impl TrendsRequest {
+    /// The queue whose budget the request draws on: a place's trends have
+    /// their own.
+    pub fn queue(&self) -> Queue {
+        match self.place {
+            Some(_) => Queue::PlaceTrends,
+            None => Queue::Trends,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TrendsOutcome {
+    /// The trends, in X's order.
+    Trends(Vec<Trend>),
+    /// X's rate limit holds the account, for about `retry_after` if known.
+    RateLimited { retry_after: Option<Duration> },
+}
+
+/// What the X sources ask of X. [`TwscrapeApi`] is the real one; tests use a
+/// fake. Each method fails when X cannot be asked at all: no cookies, a
+/// rejected session, twscrape missing, a network error.
+#[async_trait]
+pub trait XApi: Send + Sync + 'static {
+    async fn search(&self, request: &SearchRequest) -> anyhow::Result<SearchOutcome>;
+
+    async fn home(&self, request: &HomeRequest) -> anyhow::Result<SearchOutcome>;
+
+    async fn trends(&self, request: &TrendsRequest) -> anyhow::Result<TrendsOutcome>;
+
+    /// Paces the feeds that refresh as often as X allows ([`pace`]). The
+    /// methods above tell it what X says of its rate limits: the budget that
+    /// comes with a reply ([`Pacer::report`]), and a rate limit met
+    /// ([`Pacer::exhausted`]).
+    fn pacer(&self) -> &Pacer;
+}
+
+/// [`XApi`] through twscrape. Python starts with the first request.
+pub struct TwscrapeApi {
+    cookies: Option<Secret>,
+    /// Directories of Python packages (`OVERLORD_PYTHON_PATH`).
+    site_dirs: Vec<PathBuf>,
+    /// The directory of twscrape's accounts database, which holds the session
+    /// cookies. Nothing else may live in it: see [`prepare_dir`].
+    dir: PathBuf,
+    bridge: OnceCell<Bridge>,
+    /// Held while X is asked: one request at a time, in the order they were
+    /// made, since the account serves one at a time (`bridge.py` holds a lock
+    /// of its own). A request that waits here for its turn uses no thread and
+    /// none of its timeout, so many X feeds polling at once (as at startup)
+    /// do not time each other out.
+    turn: tokio::sync::Mutex<()>,
+    pacer: Pacer,
+}
+
+struct Bridge {
+    runtime: &'static PyRuntime,
+    module: PyModuleHandle,
+}
+
+impl TwscrapeApi {
+    pub fn new(cookies: Option<Secret>, site_dirs: Vec<PathBuf>) -> Self {
+        Self {
+            cookies,
+            site_dirs,
+            dir: std::env::temp_dir().join("overlord-x"),
+            bridge: OnceCell::new(),
+            turn: tokio::sync::Mutex::new(()),
+            pacer: Pacer::new(pace::JITTER),
+        }
+    }
+
+    /// Keeps twscrape's accounts database in the directory `dir` instead of
+    /// the default one. The directory must be for this alone: it is deleted,
+    /// with everything in it, and made anew at every start.
+    pub fn with_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.dir = dir.into();
+        self
+    }
+
+    /// The bridge, ready to search. A failed start is tried again by the
+    /// next request.
+    async fn bridge(&self) -> anyhow::Result<&Bridge> {
+        self.bridge
+            .get_or_try_init(|| async {
+                let Some(cookies) = &self.cookies else {
+                    bail!(
+                        "X_COOKIES is not set: give Overlord the auth_token and ct0 cookies of \
+                         an X session (see README.md)"
+                    );
+                };
+                let site_dirs = self.site_dirs.clone();
+                let (runtime, module) = tokio::task::spawn_blocking(move || {
+                    let runtime = PyRuntime::global(&site_dirs)?;
+                    let module = runtime.load("overlord_x_bridge", "bridge.py", BRIDGE)?;
+                    anyhow::Ok((runtime, module))
+                })
+                .await
+                .context("starting Python panicked")??;
+
+                prepare_dir(&self.dir).await?;
+                let args = json!({
+                    "db": self.dir.join("accounts.db").to_string_lossy(),
+                    "cookies": cookies.expose(),
+                })
+                .to_string();
+                runtime
+                    .call(&module, "init", args, INIT_TIMEOUT)
+                    .await
+                    .context("setting up twscrape with X_COOKIES")?;
+                Ok(Bridge { runtime, module })
+            })
+            .await
+    }
+
+    /// Calls `function` of `bridge.py` with `request`, once it is its turn.
+    /// `doing` says what the call is for, should it fail.
+    async fn ask(
+        &self,
+        function: &'static str,
+        request: &impl Serialize,
+        timeout: Duration,
+        doing: &'static str,
+    ) -> anyhow::Result<String> {
+        let bridge = self.bridge().await?;
+        let argument = serde_json::to_string(request)?;
+        let _turn = self.turn.lock().await;
+        bridge
+            .runtime
+            .call(&bridge.module, function, argument, timeout)
+            .await
+            .context(doing)
+    }
+
+    /// Tells the pacer what a reply says of `queue`'s rate limit: that it
+    /// was met, for about `limited` if known, or else the budget X told.
+    fn heard(&self, queue: Queue, budget: Option<Budget>, limited: Option<Option<Duration>>) {
+        match (limited, budget) {
+            (Some(retry_after), _) => self.pacer.exhausted(queue, retry_after),
+            (None, Some(budget)) => self.pacer.report(queue, budget),
+            (None, None) => {}
+        }
+    }
+
+    /// Reads the reply to a read of posts on `queue`.
+    fn posts(&self, queue: Queue, reply: &str) -> anyhow::Result<SearchOutcome> {
+        let (outcome, budget) = read_search_reply(reply)?;
+        let limited = match &outcome {
+            SearchOutcome::RateLimited { retry_after } => Some(*retry_after),
+            SearchOutcome::Tweets(_) => None,
+        };
+        self.heard(queue, budget, limited);
+        Ok(outcome)
+    }
+}
+
+#[async_trait]
+impl XApi for TwscrapeApi {
+    async fn search(&self, request: &SearchRequest) -> anyhow::Result<SearchOutcome> {
+        let reply = self
+            .ask("search", request, SEARCH_TIMEOUT, "searching X")
+            .await?;
+        self.posts(Queue::Search, &reply)
+    }
+
+    async fn home(&self, request: &HomeRequest) -> anyhow::Result<SearchOutcome> {
+        let doing = "reading the home timeline on X";
+        let reply = self.ask("home", request, HOME_TIMEOUT, doing).await?;
+        self.posts(request.timeline.queue(), &reply)
+    }
+
+    async fn trends(&self, request: &TrendsRequest) -> anyhow::Result<TrendsOutcome> {
+        let doing = "reading X's trends";
+        let reply = self.ask("trends", request, TRENDS_TIMEOUT, doing).await?;
+        let (outcome, budget) = read_trends_reply(&reply)?;
+        let limited = match &outcome {
+            TrendsOutcome::RateLimited { retry_after } => Some(*retry_after),
+            TrendsOutcome::Trends(_) => None,
+        };
+        self.heard(request.queue(), budget, limited);
+        Ok(outcome)
+    }
+
+    fn pacer(&self) -> &Pacer {
+        &self.pacer
+    }
+}
+
+/// An empty directory for twscrape's database, private to this user: the file
+/// holds the session cookies. It is made anew every time. What is at `dir` is
+/// deleted first (a link, not what it leads to): the database of an earlier
+/// run, and with it a lock on the account that a killed process never
+/// released. Then the directory is created, which fails if it exists, so the
+/// one in use is always one this process made, with its mode. A directory
+/// that was there already is never trusted, since the temporary directory is
+/// often shared and anyone may have made it: where it cannot be deleted
+/// (another user's, in a sticky `/tmp`), this fails rather than write the
+/// cookies into it.
+async fn prepare_dir(dir: &std::path::Path) -> anyhow::Result<()> {
+    if let Some(parent) = dir.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
+    match tokio::fs::remove_dir_all(dir).await {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).with_context(|| format!("resetting {}", dir.display())),
+    }
+    let mut builder = tokio::fs::DirBuilder::new();
+    // Not recursive: that would accept a directory that is there already.
+    builder.recursive(false);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder
+        .create(dir)
+        .await
+        .with_context(|| format!("creating {}", dir.display()))
+}
+
+/// What `bridge.py`'s `search` and `home` return.
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum SearchReply {
+    Ok {
+        tweets: Vec<Value>,
+        /// Profiles of the people the posts reply to, by user id.
+        #[serde(default)]
+        users: HashMap<String, Value>,
+        /// The posts that quoted posts quote in turn, by post id, where X
+        /// sent only the id with the quoted post.
+        #[serde(default)]
+        quotes: HashMap<String, Value>,
+        /// The rate limit of the queue read, as X last told it.
+        #[serde(default)]
+        budget: Option<Value>,
+    },
+    RateLimited {
+        retry_after: Option<f64>,
+    },
+    Unauthorized {
+        message: Option<String>,
+    },
+}
+
+/// Reads `bridge.py`'s reply to `search` or `home`: what was found, and the
+/// queue's budget if X told it.
+fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budget>)> {
+    match serde_json::from_str(reply).context("reading the X bridge's reply")? {
+        SearchReply::Ok {
+            tweets,
+            users,
+            quotes,
+            budget,
+        } => {
+            // A profile that cannot be read leaves only its picture out.
+            let profiles: HashMap<String, tweet::User> = users
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
+            // And such a post only itself, from the quoted post it is in.
+            let quotes: HashMap<String, Tweet> = quotes
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
+            let tweets = tweets
+                .into_iter()
+                .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
+                    Ok(mut tweet) => {
+                        tweet.attach_reply_profiles(&profiles);
+                        tweet.attach_nested_quotes(&quotes);
+                        Some(tweet)
+                    }
+                    Err(err) => {
+                        // One odd post must not cost the rest.
+                        tracing::warn!(%err, "skipping a post that could not be read");
+                        None
+                    }
+                })
+                .collect();
+            Ok((SearchOutcome::Tweets(tweets), read_budget(budget)))
+        }
+        SearchReply::RateLimited { retry_after } => Ok((
+            SearchOutcome::RateLimited {
+                retry_after: retry_wait(retry_after),
+            },
+            None,
+        )),
+        SearchReply::Unauthorized { message } => Err(rejected(message)),
+    }
+}
+
+/// What `bridge.py`'s `trends` returns.
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum TrendsReply {
+    Ok {
+        trends: Vec<Value>,
+        /// The rate limit of the queue read, as X last told it.
+        #[serde(default)]
+        budget: Option<Value>,
+    },
+    RateLimited {
+        retry_after: Option<f64>,
+    },
+    Unauthorized {
+        message: Option<String>,
+    },
+}
+
+/// Reads `bridge.py`'s reply to `trends`: the trends, and the queue's budget
+/// if X told it.
+fn read_trends_reply(reply: &str) -> anyhow::Result<(TrendsOutcome, Option<Budget>)> {
+    match serde_json::from_str(reply).context("reading the X bridge's reply")? {
+        TrendsReply::Ok { trends, budget } => {
+            let trends = trends
+                .into_iter()
+                .filter_map(|value| match serde_json::from_value::<Trend>(value) {
+                    Ok(trend) => Some(trend),
+                    Err(err) => {
+                        tracing::warn!(%err, "skipping a trend that could not be read");
+                        None
+                    }
+                })
+                .collect();
+            Ok((TrendsOutcome::Trends(trends), read_budget(budget)))
+        }
+        TrendsReply::RateLimited { retry_after } => Ok((
+            TrendsOutcome::RateLimited {
+                retry_after: retry_wait(retry_after),
+            },
+            None,
+        )),
+        TrendsReply::Unauthorized { message } => Err(rejected(message)),
+    }
+}
+
+/// The budget of a reply, if it has one that can be read.
+fn read_budget(budget: Option<Value>) -> Option<Budget> {
+    budget.as_ref().and_then(Budget::read)
+}
+
+/// The bridge's `retry_after` seconds, if sensible.
+fn retry_wait(seconds: Option<f64>) -> Option<Duration> {
+    seconds
+        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+        .map(Duration::from_secs_f64)
+}
+
+/// The error for a session X rejected (twscrape deactivated the account).
+fn rejected(message: Option<String>) -> anyhow::Error {
+    let detail = message
+        .filter(|message| !message.trim().is_empty())
+        .map(|message| format!(": {}", message.trim()))
+        .unwrap_or_default();
+    anyhow::anyhow!(
+        "X rejected the session in X_COOKIES{detail}. Replace the cookies and restart Overlord"
+    )
+}
+
+/// What a source says while X's rate limit holds it (`FeedContext::stall`,
+/// which takes the time it resets).
+const RATE_LIMITED: &str = "Encountered a rate-limit from X.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a reply to `search` or `home` found, without its budget.
+    fn parse_search_reply(reply: &str) -> anyhow::Result<SearchOutcome> {
+        read_search_reply(reply).map(|(outcome, _)| outcome)
+    }
+
+    /// The trends of a reply to `trends`, without its budget.
+    fn parse_trends_reply(reply: &str) -> anyhow::Result<TrendsOutcome> {
+        read_trends_reply(reply).map(|(outcome, _)| outcome)
+    }
+
+    #[test]
+    fn requests_serialize_as_the_bridge_reads_them() {
+        let request = SearchRequest {
+            query: "rust lang:en".into(),
+            product: Product::Latest,
+            max_pages: 3,
+            since_id: Some(1_900_000_000_000_000_001),
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({
+                "query": "rust lang:en",
+                "product": "Latest",
+                "max_pages": 3,
+                "since_id": 1_900_000_000_000_000_001u64
+            })
+        );
+        // The config form's value.
+        assert_eq!(
+            serde_json::from_value::<Product>(json!("top")).unwrap(),
+            Product::Top
+        );
+
+        let request = HomeRequest {
+            timeline: HomeTimeline::ForYou,
+            max_pages: 1,
+            since_id: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({ "timeline": "for_you", "max_pages": 1, "since_id": null })
+        );
+        assert_eq!(
+            serde_json::from_value::<HomeTimeline>(json!("popular")).unwrap(),
+            HomeTimeline::Popular
+        );
+    }
+
+    #[test]
+    fn reads_the_bridge_replies() {
+        let SearchOutcome::Tweets(tweets) =
+            parse_search_reply(include_str!("fixtures/search.json")).unwrap()
+        else {
+            panic!("expected tweets");
+        };
+        assert_eq!(tweets.len(), 11);
+
+        // A post that is not an object is skipped.
+        let reply = r#"{"status": "ok", "tweets": [{"id_str": "1"}, "nonsense", {"id_str": "2"}]}"#;
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(reply).unwrap() else {
+            panic!("expected tweets");
+        };
+        assert_eq!(
+            tweets.iter().map(|tweet| &tweet.id).collect::<Vec<_>>(),
+            ["1", "2"]
+        );
+
+        // The post a quoted post quotes comes beside the posts, by its id: in
+        // a post's quote and in that of the post it reposts, unless X sent it.
+        let reply = json!({
+            "status": "ok",
+            "tweets": [
+                {"id_str": "1", "quotedTweetIdStr": "2",
+                    "quotedTweet": {"id_str": "2", "quotedTweetIdStr": "3"}},
+                {"id_str": "4", "retweetedTweet": {"id_str": "5", "quotedTweetIdStr": "6",
+                    "quotedTweet": {"id_str": "6", "quotedTweetIdStr": "3"}}},
+                {"id_str": "7", "quotedTweetIdStr": "8", "quotedTweet": {
+                    "id_str": "8", "quotedTweetIdStr": "3",
+                    "quotedTweet": {"id_str": "3", "rawContent": "sent"}}},
+                {"id_str": "9", "quotedTweetIdStr": "10",
+                    "quotedTweet": {"id_str": "10", "quotedTweetIdStr": "11"}}
+            ],
+            "quotes": {"3": {"id_str": "3", "rawContent": "asked for"}, "11": "nonsense"}
+        });
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply.to_string()).unwrap() else {
+            panic!("expected tweets");
+        };
+        let nested = |tweet: &Tweet| -> Option<String> {
+            let quoted = tweet.quoted_tweet.as_deref()?;
+            Some(quoted.quoted_tweet.as_deref()?.raw_content.clone())
+        };
+        assert_eq!(nested(&tweets[0]).as_deref(), Some("asked for"));
+        assert_eq!(
+            nested(tweets[1].retweeted_tweet.as_deref().unwrap()).as_deref(),
+            Some("asked for")
+        );
+        assert_eq!(nested(&tweets[2]).as_deref(), Some("sent"));
+        assert_eq!(nested(&tweets[3]), None);
+
+        assert_eq!(
+            parse_search_reply(r#"{"status": "rate_limited", "retry_after": 90}"#).unwrap(),
+            SearchOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(90))
+            }
+        );
+        assert_eq!(
+            parse_search_reply(r#"{"status": "rate_limited", "retry_after": null}"#).unwrap(),
+            SearchOutcome::RateLimited { retry_after: None }
+        );
+
+        let err = parse_search_reply(
+            r#"{"status": "unauthorized", "message": "(32) Could not authenticate you"}"#,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "X rejected the session in X_COOKIES: (32) Could not authenticate you. Replace the \
+             cookies and restart Overlord"
+        );
+        assert!(parse_search_reply(r#"{"status": "unauthorized", "message": null}"#).is_err());
+        assert!(parse_search_reply("not json").is_err());
+    }
+
+    #[test]
+    fn reads_the_bridge_trends_replies() {
+        let TrendsOutcome::Trends(trends) =
+            parse_trends_reply(include_str!("fixtures/trends.json")).unwrap()
+        else {
+            panic!("expected trends");
+        };
+        assert_eq!(trends.len(), 4);
+        assert_eq!(trends[0].name, "Packers");
+        assert_eq!(trends[0].rank, Some(1));
+
+        // A trend that is not an object is skipped.
+        let reply = r#"{"status": "ok", "trends": [{"name": "a"}, 7, {"name": "b"}]}"#;
+        let TrendsOutcome::Trends(trends) = parse_trends_reply(reply).unwrap() else {
+            panic!("expected trends");
+        };
+        assert_eq!(
+            trends.iter().map(|trend| &trend.name).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+
+        assert_eq!(
+            parse_trends_reply(r#"{"status": "rate_limited", "retry_after": 30.5}"#).unwrap(),
+            TrendsOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs_f64(30.5))
+            }
+        );
+        let err =
+            parse_trends_reply(r#"{"status": "unauthorized", "message": " gone "}"#).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "X rejected the session in X_COOKIES: gone. Replace the cookies and restart Overlord"
+        );
+    }
+
+    /// Stands in for twscrape: `script` sets the pages a search yields (lists
+    /// of post ids, `{"ad": id}` for an ad, or "no account"), the pages of trends (lists of trend
+    /// objects, or "no account"), a place's trends (`place`, or "no account"),
+    /// the accounts in the pool, who wrote a
+    /// post (`authors`, post id to user id), whom it replies to (`replies`),
+    /// whom it only starts by mentioning (`mentions`)
+    /// and the profile pictures X gives (`profiles`, user id to a URL, or "no
+    /// account"), the post a post quotes (`quotes`, post id to post id: X
+    /// sends the post a post quotes, and of the one that one quotes its id)
+    /// and what asking for a post gives in place of it (`details`, post id to
+    /// "gone", "broken" or "no account"); `calls` reports what the bridge
+    /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
+    /// response has X's rate-limit headers and uses one request of it; a page
+    /// that is "nothing" is a response without posts, which twscrape does not
+    /// pass on.
+    const TWSCRAPE_STUB: &str = r#"
+import json
+from datetime import datetime, timedelta, timezone
+
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "limit": None}
+CALLS = []
+
+class NoAccountError(Exception):
+    pass
+
+def headers():
+    """A response's headers: X's rate limit after it, if the script has one."""
+    limit = SCRIPT["limit"]
+    if not limit:
+        return {}
+    limit["remaining"] -= 1
+    return {f"x-rate-limit-{name}": str(value) for name, value in limit.items()}
+
+async def heard(queue, response):
+    """`response` as twscrape gets it: every one comes through `QueueClient.get`."""
+    client = object.__new__(QueueClient)
+    client.queue, client.response = queue, response
+    return await client.get(None)
+
+class User:
+    def __init__(self, id, picture=""):
+        self.id_str = str(id)
+        self.profileImageUrl = picture
+
+    def dict(self):
+        return {"id_str": self.id_str, "username": f"user{self.id_str}", "profileImageUrl": self.profileImageUrl}
+
+class Tweet:
+    def __init__(self, id, quoted=False):
+        self.id = id
+        author = SCRIPT["authors"].get(str(id))
+        self.user = User(author, f"https://pbs.twimg.com/{author}.jpg") if author else None
+        reply = SCRIPT["replies"].get(str(id))
+        # X names a user as replied to on a post that starts with their handle.
+        to = reply or SCRIPT["mentions"].get(str(id))
+        self.inReplyToUser = User(to) if to else None
+        self.inReplyToTweetIdStr = "1" if reply else None
+        self.retweetedTweet = None
+        quote = SCRIPT["quotes"].get(str(id))
+        self.quotedTweetIdStr = str(quote) if quote else None
+        # X sends the post a post quotes, but not the one that one quotes.
+        self.quotedTweet = Tweet(quote, quoted=True) if quote and not quoted else None
+
+    def dict(self):
+        date = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
+        reply = self.inReplyToUser.dict() if self.inReplyToUser else None
+        quote = self.quotedTweet.dict() if self.quotedTweet else None
+        return {"id": self.id, "id_str": str(self.id), "date": date, "rawContent": f"post {self.id}", "inReplyToUser": reply, "inReplyToTweetIdStr": self.inReplyToTweetIdStr, "quotedTweetIdStr": self.quotedTweetIdStr, "quotedTweet": quote, "retweetedTweet": None}
+
+class Page:
+    """A page of a timeline: its posts, and the ads among them as X marks them."""
+    def __init__(self, entries):
+        self.entries = entries
+        self.headers = headers()
+
+    def ids(self):
+        return [entry["ad"] if isinstance(entry, dict) else entry for entry in self.entries]
+
+    def json(self):
+        ads = [entry["ad"] for entry in self.entries if isinstance(entry, dict)]
+        content = lambda id: {"itemContent": {
+            "promotedMetadata": {},
+            "tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": {"rest_id": str(id)}}},
+        }}
+        return {"entries": [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads]}
+
+def parse_tweets(page):
+    # twscrape yields ads like any other post.
+    return [Tweet(id) for id in page.ids()]
+
+class Account:
+    def __init__(self, active=True, lock_seconds=None, error_msg=None, queue="SearchTimeline"):
+        self.active = active
+        self.error_msg = error_msg
+        self.locks = {}
+        if lock_seconds is not None:
+            until = datetime.now(timezone.utc) + timedelta(seconds=lock_seconds)
+            self.locks[queue] = until
+
+class Response:
+    def __init__(self, trends):
+        self.trends = trends
+        self.headers = headers()
+
+    def json(self):
+        return {"trends": self.trends}
+
+def to_old_rep(obj):
+    return {"trends": {trend["name"]: trend for trend in obj["trends"]}}
+
+class PlaceResponse:
+    def __init__(self):
+        self.headers = headers()
+
+    def json(self):
+        return [{"trends": SCRIPT["place"], "locations": [{"name": "London", "woeid": 44418}]}]
+
+class QueueClient:
+    response = None
+
+    def __init__(self, pool, queue, debug=False, proxy=None):
+        self.queue = queue
+        CALLS.append({"queue": queue})
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, params=None):
+        if self.response is not None:
+            return self.response
+        CALLS.append({"get": url, "params": params})
+        if SCRIPT["place"] == "no account":
+            raise NoAccountError("No account available for queue TrendsPlace")
+        return PlaceResponse()
+
+class Pool:
+    async def add_account_cookies(self, username, cookies):
+        if "auth_token" not in cookies:
+            raise ValueError("Cookies must include auth_token and ct0")
+        CALLS.append({"account": username, "cookies": cookies})
+
+    async def get_all(self):
+        return [Account(**account) for account in SCRIPT["accounts"]]
+
+class API:
+    def __init__(self, db, **options):
+        CALLS.append({"db": db, "options": options})
+        self.pool = Pool()
+        self.debug = False
+        self.proxy = None
+
+    async def user_by_id(self, uid):
+        CALLS.append({"user_by_id": uid})
+        picture = SCRIPT["profiles"].get(str(uid))
+        if picture == "no account":
+            raise NoAccountError("No account available for queue UserByRestId")
+        return User(uid, picture) if picture else None
+
+    async def tweet_details(self, twid):
+        CALLS.append({"tweet_details": twid})
+        outcome = SCRIPT["details"].get(str(twid))
+        if outcome == "no account":
+            raise NoAccountError("No account available for queue TweetDetail")
+        if outcome == "broken":
+            raise KeyError("rest_id")
+        return None if outcome == "gone" else Tweet(twid)
+
+    async def _gql_items(self, op, kv, ft=None, limit=-1, cursor_type="Bottom", toggles=None):
+        CALLS.append({"op": op, "kv": kv, "toggles": toggles})
+        queue = op.split("/")[-1]
+        for page in SCRIPT["pages"]:
+            if page == "no account":
+                raise NoAccountError("No account available for queue SearchTimeline")
+            if page == "nothing":
+                await heard(queue, Page([]))
+                continue
+            CALLS.append({"page": page})
+            yield await heard(queue, Page(page))
+
+    async def trends_raw(self, trend_id, limit=-1, kv=None):
+        CALLS.append({"trends": trend_id})
+        try:
+            for page in SCRIPT["trends"]:
+                if page == "no account":
+                    raise NoAccountError("No account available for queue GenericTimelineById")
+                yield await heard("GenericTimelineById", Response(page))
+        finally:
+            CALLS.append({"closed": trend_id})
+
+async def script(args):
+    SCRIPT.update(json.loads(args))
+    CALLS.clear()
+    return "{}"
+
+async def calls(args):
+    return json.dumps(CALLS)
+"#;
+
+    /// Runs `bridge.py` against the stub: the real twscrape is never imported
+    /// in this test process, and nothing reaches X.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_bridge_drives_twscrape() {
+        const WAIT: Duration = Duration::from_secs(10);
+        let (runtime, stub, bridge) = tokio::task::spawn_blocking(|| {
+            let runtime = PyRuntime::global(&[]).unwrap();
+            let stub = runtime
+                .load("twscrape", "twscrape_stub.py", TWSCRAPE_STUB)
+                .unwrap();
+            runtime
+                .load(
+                    "twscrape.models",
+                    "twscrape_models_stub.py",
+                    "from twscrape import parse_tweets",
+                )
+                .unwrap();
+            runtime
+                .load(
+                    "twscrape.api",
+                    "twscrape_api_stub.py",
+                    "OP_SearchTimeline = 'op/SearchTimeline'",
+                )
+                .unwrap();
+            runtime
+                .load(
+                    "twscrape.utils",
+                    "twscrape_utils_stub.py",
+                    "from twscrape import to_old_rep",
+                )
+                .unwrap();
+            runtime
+                .load(
+                    "twscrape.queue_client",
+                    "twscrape_queue_client_stub.py",
+                    "from twscrape import QueueClient",
+                )
+                .unwrap();
+            let bridge = runtime
+                .load("overlord_x_bridge_test", "bridge.py", BRIDGE)
+                .unwrap();
+            (runtime, stub, bridge)
+        })
+        .await
+        .unwrap();
+
+        let script = async |script: Value| {
+            runtime
+                .call(&stub, "script", script.to_string(), WAIT)
+                .await
+                .unwrap();
+        };
+        let calls = async || -> Value {
+            let calls = runtime
+                .call(&stub, "calls", String::new(), WAIT)
+                .await
+                .unwrap();
+            serde_json::from_str(&calls).unwrap()
+        };
+        let search = async |max_pages: u32, since_id: Option<u64>| {
+            let request = SearchRequest {
+                query: "rust lang:en".into(),
+                product: Product::Top,
+                max_pages,
+                since_id,
+            };
+            let reply = runtime
+                .call(
+                    &bridge,
+                    "search",
+                    serde_json::to_string(&request).unwrap(),
+                    WAIT,
+                )
+                .await
+                .unwrap();
+            parse_search_reply(&reply)
+        };
+        let ids = |outcome: anyhow::Result<SearchOutcome>| -> Vec<u64> {
+            let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
+                panic!("expected tweets");
+            };
+            let mut ids: Vec<u64> = tweets
+                .iter()
+                .map(|tweet| tweet.id.parse().unwrap())
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
+
+        // Cookies twscrape refuses fail the start, without echoing them.
+        let init = |cookies: &str| json!({ "db": "accounts.db", "cookies": cookies }).to_string();
+        let err = runtime
+            .call(&bridge, "init", init("nonsense"), WAIT)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "ValueError: Cookies must include auth_token and ct0"
+        );
+
+        script(json!({})).await;
+        runtime
+            .call(&bridge, "init", init("auth_token=a; ct0=b"), WAIT)
+            .await
+            .unwrap();
+        assert_eq!(
+            calls().await,
+            json!([
+                {"db": "accounts.db", "options": {
+                    "raise_when_no_account": true, "wait_timeout": 10, "wait_interval": 1
+                }},
+                {"account": "overlord", "cookies": "auth_token=a; ct0=b"}
+            ])
+        );
+
+        // Stops at the page limit: the third page is never asked for.
+        script(json!({ "pages": [[5, 4], [3, 2], [1]] })).await;
+        let SearchOutcome::Tweets(tweets) = search(2, None).await.unwrap() else {
+            panic!("expected tweets");
+        };
+        assert_eq!(tweets.len(), 4);
+        // Dates arrive as ISO 8601.
+        assert_eq!(
+            tweets[0].date.unwrap().to_rfc3339(),
+            "2026-12-01T10:30:00+00:00"
+        );
+        assert_eq!(tweets[0].raw_content, "post 5");
+        assert_eq!(
+            calls().await,
+            json!([
+                {
+                    "op": "op/SearchTimeline",
+                    "kv": {
+                        "rawQuery": "rust lang:en", "count": 20, "product": "Top",
+                        "querySource": "typed_query"
+                    },
+                    // Articles come with their text.
+                    "toggles": {"withArticleRichContentState": true, "withArticlePlainText": false}
+                },
+                {"page": [5, 4]},
+                {"page": [3, 2]}
+            ])
+        );
+
+        // Stops after the page that reaches a post already seen.
+        script(json!({ "pages": [[9, 8], [7, 6], [5, 4], [3]] })).await;
+        assert_eq!(ids(search(5, Some(6)).await), [6, 7, 8, 9]);
+        // The newest page is read in full even when it holds nothing new.
+        assert_eq!(ids(search(5, Some(9)).await), [8, 9]);
+
+        // Stops at a page with nothing new (X repeating itself).
+        script(json!({ "pages": [[2, 1], [2, 1], [0]] })).await;
+        assert_eq!(ids(search(5, None).await), [1, 2]);
+        // No results at all.
+        script(json!({ "pages": [] })).await;
+        assert_eq!(ids(search(5, None).await), [] as [u64; 0]);
+
+        // The pictures of the people posts reply to, by post id.
+        let reply_pictures = |outcome: anyhow::Result<SearchOutcome>| -> Value {
+            let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
+                panic!("expected tweets");
+            };
+            tweets
+                .iter()
+                .filter_map(|tweet| {
+                    let profile = tweet.in_reply_to_user.as_ref()?.profile.as_ref()?;
+                    Some((tweet.id.clone(), json!(profile.profile_image_url)))
+                })
+                .collect()
+        };
+        let lookups = async || -> Vec<Value> {
+            let calls = calls().await;
+            let calls = calls.as_array().unwrap();
+            calls
+                .iter()
+                .filter_map(|call| call.get("user_by_id").cloned())
+                .collect()
+        };
+        // One replied to wrote a post read; the other is asked for.
+        script(json!({
+            "pages": [[3, 2, 1]],
+            "authors": {"1": 50},
+            "replies": {"2": 50, "3": 60},
+            "profiles": {"60": "https://pbs.twimg.com/60.jpg"}
+        }))
+        .await;
+        assert_eq!(
+            reply_pictures(search(1, None).await),
+            json!({"2": "https://pbs.twimg.com/50.jpg", "3": "https://pbs.twimg.com/60.jpg"})
+        );
+        assert_eq!(lookups().await, [json!(60)]);
+        // Both are remembered.
+        script(json!({ "authors": {} })).await;
+        assert_eq!(
+            reply_pictures(search(1, None).await)
+                .as_object()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(lookups().await, [] as [Value; 0]);
+
+        // An account X does not show is not asked for again.
+        script(json!({ "replies": {"2": 70}, "profiles": {} })).await;
+        assert_eq!(reply_pictures(search(1, None).await), json!({}));
+        assert_eq!(lookups().await, [json!(70)]);
+        script(json!({})).await;
+        search(1, None).await.unwrap();
+        assert_eq!(lookups().await, [] as [Value; 0]);
+
+        // X's limit on profiles stops the lookups, not the search.
+        script(json!({
+            "replies": {"3": 80, "2": 81, "1": 82},
+            "profiles": {"80": "no account", "81": "https://pbs.twimg.com/81.jpg"}
+        }))
+        .await;
+        assert_eq!(ids(search(1, None).await), [1, 2, 3]);
+        assert_eq!(lookups().await, [json!(80)]);
+
+        // At most 20 lookups a search; the next one goes on.
+        let page: Vec<u64> = (100..130).collect();
+        let replies: serde_json::Map<String, Value> = page
+            .iter()
+            .map(|id| (id.to_string(), json!(id + 1000)))
+            .collect();
+        script(json!({ "pages": [page], "replies": replies, "profiles": {} })).await;
+        search(1, None).await.unwrap();
+        assert_eq!(lookups().await.len(), 20);
+        script(json!({})).await;
+        search(1, None).await.unwrap();
+        assert_eq!(lookups().await.len(), 10);
+        script(json!({ "replies": {} })).await;
+
+        // A post that starts with a mention replies to nobody: no lookup.
+        script(json!({ "pages": [[1]], "mentions": {"1": 90} })).await;
+        assert_eq!(reply_pictures(search(1, None).await), json!({}));
+        assert_eq!(lookups().await, [] as [Value; 0]);
+        script(json!({ "mentions": {} })).await;
+
+        // The post a quoted post quotes in turn, by the id of the post read.
+        let nested = |outcome: anyhow::Result<SearchOutcome>| -> Value {
+            let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
+                panic!("expected tweets");
+            };
+            tweets
+                .iter()
+                .filter_map(|tweet| {
+                    let nested = tweet.quoted_tweet.as_ref()?.quoted_tweet.as_ref()?;
+                    // Whatever it quotes itself is left behind.
+                    assert_eq!(nested.quoted_tweet, None);
+                    Some((tweet.id.clone(), json!(nested.raw_content)))
+                })
+                .collect()
+        };
+        let details = async || -> Vec<Value> {
+            let calls = calls().await;
+            let calls = calls.as_array().unwrap();
+            calls
+                .iter()
+                .filter_map(|call| call.get("tweet_details").cloned())
+                .collect()
+        };
+        // X sends only its id: one is asked for (and quotes a post itself),
+        // one is a post read, and one quoted post quotes nothing.
+        script(json!({
+            "pages": [[3, 2, 1]],
+            "quotes": {"3": 30, "30": 300, "300": 3000, "2": 20, "20": 1, "1": 10}
+        }))
+        .await;
+        assert_eq!(
+            nested(search(1, None).await),
+            json!({"3": "post 300", "2": "post 1"})
+        );
+        assert_eq!(details().await, [json!(300)]);
+        // It is remembered.
+        script(json!({})).await;
+        assert_eq!(
+            nested(search(1, None).await),
+            json!({"3": "post 300", "2": "post 1"})
+        );
+        assert_eq!(details().await, [] as [Value; 0]);
+
+        // One X does not show, or twscrape cannot read, is left out and not
+        // asked for again; the next one still is.
+        script(json!({
+            "quotes": {"3": 31, "31": 301, "2": 21, "21": 302, "1": 11, "11": 303},
+            "details": {"301": "gone", "302": "broken"}
+        }))
+        .await;
+        assert_eq!(nested(search(1, None).await), json!({"1": "post 303"}));
+        assert_eq!(details().await, [json!(301), json!(302), json!(303)]);
+        script(json!({})).await;
+        assert_eq!(nested(search(1, None).await), json!({"1": "post 303"}));
+        assert_eq!(details().await, [] as [Value; 0]);
+
+        // X's limit on posts stops the lookups, not the search.
+        script(json!({
+            "quotes": {"3": 32, "32": 304, "2": 22, "22": 305},
+            "details": {"304": "no account"}
+        }))
+        .await;
+        assert_eq!(ids(search(1, None).await), [1, 2, 3]);
+        assert_eq!(details().await, [json!(304)]);
+
+        // At most 10 lookups a search; the next one goes on.
+        let page: Vec<u64> = (100..115).collect();
+        let quotes: serde_json::Map<String, Value> = page
+            .iter()
+            .flat_map(|id| {
+                [
+                    (id.to_string(), json!(id + 1000)),
+                    ((id + 1000).to_string(), json!(id + 2000)),
+                ]
+            })
+            .collect();
+        script(json!({ "pages": [page], "quotes": quotes, "details": {} })).await;
+        search(1, None).await.unwrap();
+        assert_eq!(details().await.len(), 10);
+        script(json!({})).await;
+        assert_eq!(nested(search(1, None).await).as_object().unwrap().len(), 15);
+        assert_eq!(details().await.len(), 5);
+        script(json!({ "quotes": {} })).await;
+
+        // The reply has X's rate limit on searches as its last response told
+        // it: none until one does.
+        let budget = async || -> Option<Budget> {
+            let request = SearchRequest {
+                query: "rust".into(),
+                product: Product::Latest,
+                max_pages: 2,
+                since_id: None,
+            };
+            let request = serde_json::to_string(&request).unwrap();
+            let reply = runtime
+                .call(&bridge, "search", request, WAIT)
+                .await
+                .unwrap();
+            read_search_reply(&reply).unwrap().1
+        };
+        let left = |remaining: u32| {
+            Some(Budget {
+                limit: 50,
+                remaining,
+                reset_at: chrono::DateTime::from_timestamp(1_800_000_900, 0).unwrap(),
+            })
+        };
+        script(json!({ "pages": [[9, 8], [7, 6], [5, 4]] })).await;
+        assert_eq!(budget().await, None);
+        // Two pages are two requests.
+        script(json!({ "limit": {"limit": 50, "remaining": 40, "reset": 1_800_000_900} })).await;
+        assert_eq!(budget().await, left(38));
+        // A response without posts counts too, though twscrape passes none on.
+        script(json!({ "pages": ["nothing", "nothing"] })).await;
+        assert_eq!(budget().await, left(36));
+        // One without the headers leaves the budget as it was.
+        script(json!({ "pages": [[1]], "limit": null })).await;
+        assert_eq!(budget().await, left(36));
+        // The limit met after a page: nothing is left.
+        script(json!({ "pages": [[9, 8], "no account"] })).await;
+        assert_eq!(budget().await, left(0));
+
+        let home = async |timeline: HomeTimeline, max_pages: u32, since_id: Option<u64>| {
+            let request = HomeRequest {
+                timeline,
+                max_pages,
+                since_id,
+            };
+            let reply = runtime
+                .call(
+                    &bridge,
+                    "home",
+                    serde_json::to_string(&request).unwrap(),
+                    WAIT,
+                )
+                .await
+                .unwrap();
+            parse_search_reply(&reply)
+        };
+        // Following, newest first: read back to a post already seen, as a
+        // search is, without ads.
+        script(json!({ "pages": [[9, 8], [7, 6], [5, 4]] })).await;
+        assert_eq!(
+            ids(home(HomeTimeline::Following, 5, Some(7)).await),
+            [6, 7, 8, 9]
+        );
+        let toggles = json!({"withArticleRichContentState": true, "withArticlePlainText": false});
+        assert_eq!(
+            calls().await,
+            json!([
+                {
+                    "op": "OU8f68yfaJlbpTNIeZc33Q/HomeLatestTimeline",
+                    "kv": {
+                        "count": 20, "enableRanking": false,
+                        "includePromotedContent": false, "requestContext": "launch"
+                    },
+                    "toggles": toggles
+                },
+                {"page": [9, 8]},
+                {"page": [7, 6]}
+            ])
+        );
+        // Ads are left out, and an old one does not stop the reading early.
+        script(json!({ "pages": [[9, {"ad": 3}, 8], [7, 6], [5, 4]] })).await;
+        assert_eq!(
+            ids(home(HomeTimeline::Following, 5, Some(7)).await),
+            [6, 7, 8, 9]
+        );
+        script(json!({ "pages": [[9, 8], [7, 6], [5, 4]] })).await;
+        // Following, ranked by X.
+        script(json!({})).await;
+        assert_eq!(ids(home(HomeTimeline::Popular, 1, None).await), [8, 9]);
+        assert_eq!(
+            calls().await[0],
+            json!({
+                "op": "OU8f68yfaJlbpTNIeZc33Q/HomeLatestTimeline",
+                "kv": {
+                    "count": 20, "enableRanking": true,
+                    "includePromotedContent": false, "requestContext": "launch"
+                },
+                "toggles": toggles
+            })
+        );
+        // For You is a timeline of its own.
+        script(json!({})).await;
+        assert_eq!(ids(home(HomeTimeline::ForYou, 1, None).await), [8, 9]);
+        assert_eq!(
+            calls().await[0],
+            json!({
+                "op": "x_pyAlrvLS_gpSMHQGEoLQ/HomeTimeline",
+                "kv": {
+                    "count": 20, "includePromotedContent": false,
+                    "requestContext": "launch", "withCommunity": true
+                },
+                "toggles": toggles
+            })
+        );
+        // Rate limited: how long for comes from the lock on its own queue.
+        script(json!({
+            "pages": ["no account"],
+            "accounts": [
+                { "active": true, "lock_seconds": 900 },
+                { "active": true, "lock_seconds": 240, "queue": "HomeLatestTimeline" }
+            ]
+        }))
+        .await;
+        let SearchOutcome::RateLimited { retry_after } =
+            home(HomeTimeline::Following, 3, None).await.unwrap()
+        else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((230..=240).contains(&wait), "{wait}");
+
+        // The account is rate limited: how long for comes from its lock.
+        script(json!({
+            "pages": ["no account"],
+            "accounts": [{ "active": true, "lock_seconds": 600 }]
+        }))
+        .await;
+        let SearchOutcome::RateLimited { retry_after } = search(3, None).await.unwrap() else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((590..=600).contains(&wait), "{wait}");
+
+        // Pages read before the limit hit are kept.
+        script(json!({ "pages": [[9, 8], "no account"] })).await;
+        assert_eq!(ids(search(3, None).await), [8, 9]);
+
+        // X rejected the session: twscrape deactivated the account.
+        script(json!({
+            "pages": ["no account"],
+            "accounts": [{ "active": false, "error_msg": "(32) Could not authenticate you" }]
+        }))
+        .await;
+        let err = search(3, None).await.unwrap_err();
+        assert!(
+            err.to_string().contains("(32) Could not authenticate you"),
+            "{err}"
+        );
+
+        let trends_at = async |category: TrendCategory, place: Option<u32>| {
+            let request = TrendsRequest { category, place };
+            let reply = runtime
+                .call(
+                    &bridge,
+                    "trends",
+                    serde_json::to_string(&request).unwrap(),
+                    WAIT,
+                )
+                .await
+                .unwrap();
+            parse_trends_reply(&reply)
+        };
+        let trends = async |category: TrendCategory| trends_at(category, None).await;
+        let trend = |name: &str, rank: u32| json!({ "name": name, "rank": rank.to_string() });
+
+        // One page is the whole list, in X's order; the rest is never read.
+        script(json!({
+            "trends": [[trend("b", 1), trend("a", 2)], [trend("c", 3)]],
+            "accounts": [{ "active": true }]
+        }))
+        .await;
+        let TrendsOutcome::Trends(found) = trends(TrendCategory::News).await.unwrap() else {
+            panic!("expected trends");
+        };
+        assert_eq!(
+            found.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert_eq!(
+            calls().await,
+            json!([{"trends": "news"}, {"closed": "news"}])
+        );
+        // "For you" is the timeline twscrape does not name.
+        script(json!({})).await;
+        trends(TrendCategory::ForYou).await.unwrap();
+        assert_eq!(
+            calls().await,
+            json!([
+                {"trends": "VGltZWxpbmU6DAC2CwABAAAAB2Zvcl95b3UAAA=="},
+                {"closed": "VGltZWxpbmU6DAC2CwABAAAAB2Zvcl95b3UAAA=="}
+            ])
+        );
+
+        // A place's trends come from the endpoint for places, not a tab.
+        script(
+            json!({ "place": [{"name": "#CRYMUN", "tweet_volume": 11040}, {"name": "Palace"}] }),
+        )
+        .await;
+        let TrendsOutcome::Trends(found) = trends_at(TrendCategory::Trending, Some(44418))
+            .await
+            .unwrap()
+        else {
+            panic!("expected trends");
+        };
+        assert_eq!(
+            found
+                .iter()
+                .map(|t| (t.name.as_str(), t.tweet_volume))
+                .collect::<Vec<_>>(),
+            [("#CRYMUN", Some(11040)), ("Palace", None)]
+        );
+        assert_eq!(
+            calls().await,
+            json!([
+                {"queue": "TrendsPlace"},
+                {"get": "https://x.com/i/api/1.1/trends/place.json", "params": {"id": "44418"}}
+            ])
+        );
+        // Rate limited, from the lock on the places' queue.
+        script(json!({
+            "place": "no account",
+            "accounts": [{ "active": true, "lock_seconds": 120, "queue": "TrendsPlace" }]
+        }))
+        .await;
+        let TrendsOutcome::RateLimited { retry_after } =
+            trends_at(TrendCategory::Trending, Some(44418))
+                .await
+                .unwrap()
+        else {
+            panic!("expected a rate limit");
+        };
+        assert!(retry_after.unwrap().as_secs() <= 120);
+        script(json!({ "place": [], "accounts": [{ "active": true }] })).await;
+
+        // The reply has the budget of the queue asked: the tabs', or the
+        // places'.
+        let budget = async |place: Option<u32>| -> Option<u32> {
+            let request = TrendsRequest {
+                category: TrendCategory::Trending,
+                place,
+            };
+            let request = serde_json::to_string(&request).unwrap();
+            let reply = runtime
+                .call(&bridge, "trends", request, WAIT)
+                .await
+                .unwrap();
+            let budget = read_trends_reply(&reply).unwrap().1?;
+            Some(budget.remaining)
+        };
+        script(json!({ "trends": [[trend("a", 1)]] })).await;
+        assert_eq!(budget(None).await, None);
+        assert_eq!(budget(Some(44418)).await, None);
+        script(json!({ "limit": {"limit": 75, "remaining": 75, "reset": 1_800_000_900} })).await;
+        assert_eq!(budget(None).await, Some(74));
+        assert_eq!(budget(Some(44418)).await, Some(73));
+        assert_eq!(budget(None).await, Some(72));
+        script(json!({ "limit": null })).await;
+        assert_eq!(budget(Some(44418)).await, Some(73));
+
+        // No page at all.
+        script(json!({ "trends": [] })).await;
+        assert_eq!(
+            trends(TrendCategory::Trending).await.unwrap(),
+            TrendsOutcome::Trends(Vec::new())
+        );
+
+        // Rate limited: how long for comes from the lock on the trends' queue.
+        script(json!({
+            "trends": ["no account"],
+            "accounts": [
+                { "active": true, "lock_seconds": 300, "queue": "GenericTimelineById" },
+                { "active": true, "lock_seconds": 900 }
+            ]
+        }))
+        .await;
+        let TrendsOutcome::RateLimited { retry_after } =
+            trends(TrendCategory::Trending).await.unwrap()
+        else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((290..=300).contains(&wait), "{wait}");
+
+        // A rejected session fails it.
+        script(json!({ "accounts": [{ "active": false, "error_msg": "gone" }] })).await;
+        assert!(trends(TrendCategory::Trending).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_accounts_directory_is_made_anew() {
+        let dir = std::env::temp_dir().join(format!("overlord-x-unit-{}", std::process::id()));
+        // What an earlier run, or someone else, left there.
+        tokio::fs::create_dir_all(dir.join("nested")).await.unwrap();
+        tokio::fs::write(dir.join("accounts.db"), "stale")
+            .await
+            .unwrap();
+        tokio::fs::write(dir.join("nested").join("file"), "stale")
+            .await
+            .unwrap();
+
+        prepare_dir(&dir).await.unwrap();
+        let mut entries = tokio::fs::read_dir(&dir).await.unwrap();
+        assert!(entries.next_entry().await.unwrap().is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "{mode:o}");
+        }
+
+        // Again, with nothing to delete but the directory itself.
+        prepare_dir(&dir).await.unwrap();
+        tokio::fs::remove_dir(&dir).await.unwrap();
+        // And with nothing there at all.
+        prepare_dir(&dir).await.unwrap();
+        tokio::fs::remove_dir(&dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn without_cookies_nothing_starts() {
+        let api = TwscrapeApi::new(None, Vec::new());
+        let request = SearchRequest {
+            query: "rust".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        };
+        let err = api.search(&request).await.unwrap_err();
+        assert!(err.to_string().starts_with("X_COOKIES is not set"), "{err}");
+    }
+}

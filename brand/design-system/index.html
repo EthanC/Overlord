@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>Overlord · design system</title>
+<!--
+	A view of brand/design-system.md, section 1: the three themes drawn from its role table, the
+	seven type styles, and the frame's devices. Static mock-ups, not the app: plain CSS with the
+	variable names `web/src/app.css` would hold, no Tailwind. Contrast figures are computed on the
+	page from the colours it draws (WCAG 2.1). Fonts load from jsDelivr's Fontsource mirror; posts
+	and people are made up. The page is built by the script at its end.
+-->
+<style>
+	@font-face { font-family: 'Inter Variable'; src: url(https://cdn.jsdelivr.net/fontsource/fonts/inter:vf@latest/latin-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+	@font-face { font-family: 'JetBrains Mono Variable'; src: url(https://cdn.jsdelivr.net/fontsource/fonts/jetbrains-mono:vf@latest/latin-wght-normal.woff2) format('woff2'); font-weight: 100 800; }
+
+	/* ---- Base: the neutral scale, once ---- */
+	:root {
+		--n-0: #000000; --n-50: #090a0c; --n-100: #121416; --n-200: #1c1e22; --n-300: #282c30;
+		--n-400: #3c4046; --n-500: #585e66; --n-600: #6e747c; --n-700: #878d94;
+		--n-800: #a0a5ac; --n-900: #dbdee2; --n-950: #eef0f3; --n-1000: #ffffff;
+
+		--font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+		--font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+		--radius: 0.625rem;
+		--widget-radius: calc(var(--radius) - 2px);
+		--motion-instant: 80ms; --motion-slow: 500ms; --motion-tally: 4000ms;
+	}
+
+	/* ---- Roles: one block a theme (design-system.md, section 1) ---- */
+	.obsidian {
+		--background: var(--n-0); --card: var(--n-0); --sidebar: var(--n-0); --popover: var(--n-100);
+		--foreground: var(--n-950); --muted-foreground: var(--n-800); --dim-foreground: var(--n-700);
+		--muted: var(--n-200); --secondary: var(--n-200); --accent: var(--n-300);
+		--border: var(--n-300); --input: var(--n-600); --ring: var(--n-600);
+		--primary: var(--n-900); --primary-foreground: var(--n-100);
+		--tick: #d6ab32; --signal: #ffb000; --success: #00c950; --destructive: #ff6467; --info: #51a2ff;
+	}
+	.dark {
+		--background: var(--n-50); --card: var(--n-100); --sidebar: var(--n-100); --popover: var(--n-200);
+		--foreground: var(--n-950); --muted-foreground: var(--n-800); --dim-foreground: var(--n-700);
+		--muted: var(--n-300); --secondary: var(--n-300); --accent: var(--n-400);
+		--border: var(--n-400); --input: var(--n-600); --ring: var(--n-700);
+		--primary: var(--n-900); --primary-foreground: var(--n-100);
+		--tick: #d6ab32; --signal: #ffb000; --success: #00c950; --destructive: #ff6467; --info: #51a2ff;
+	}
+	.light {
+		--background: #f9fafb; --card: var(--n-1000); --sidebar: var(--n-1000); --popover: var(--n-1000);
+		--foreground: var(--n-100); --muted-foreground: var(--n-500); --dim-foreground: var(--n-600);
+		--muted: var(--n-950); --secondary: var(--n-950); --accent: var(--n-950);
+		--border: var(--n-900); --input: var(--n-700); --ring: var(--n-600);
+		--primary: var(--n-100); --primary-foreground: var(--n-950);
+		--tick: #b58b22; --signal: #9b6500; --success: #16a34a; --destructive: #e7000b; --info: #155dfc;
+	}
+
+	/* ---- The four composite type styles ---- */
+	.type-title { font: 600 0.6875rem / 1rem var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
+	.type-report { font: 400 0.75rem / 1.125rem var(--font-mono); }
+	.type-figure { font: 400 0.6875rem / 1rem var(--font-mono); font-variant-numeric: tabular-nums; }
+	.type-label { font: 500 0.625rem / 0.75rem var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+	code, .type-report, .type-figure, .type-label { font-variant-ligatures: none; }
+
+	/* ---- The sheet itself (always on Obsidian) ---- */
+	* { box-sizing: border-box; }
+	body { margin: 0; padding: 32px; width: 1640px; background: var(--n-50); color: var(--n-950); font: 14px/20px var(--font-sans); -webkit-font-smoothing: antialiased; }
+	.top { display: flex; align-items: center; gap: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--n-300); }
+	.top img { height: 40px; }
+	.top p { margin: 0; color: var(--n-700); font: 400 11px/1.6 var(--font-mono); }
+	.top p b { color: var(--n-950); font-weight: 500; }
+	.eyebrow { margin: 44px 0 12px; font: 600 11px/1 var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--n-700); }
+	.eyebrow b { color: var(--n-950); }
+	.note { color: var(--n-700); font: 400 11px/1.5 var(--font-mono); max-width: 130ch; margin: -4px 0 12px; }
+	.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+	.plate { border: 1px solid var(--n-300); background: #000; padding: 16px; }
+
+	/* ---- A theme's column: everything inside reads roles only ---- */
+	.theme { background: var(--background); color: var(--foreground); border: 1px solid var(--n-300); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+	.theme > h3 { margin: 4px 4px 0; display: flex; justify-content: space-between; color: var(--dim-foreground); }
+	.theme > h3 b { color: var(--foreground); font-weight: inherit; }
+
+	/* The frame: hairline, corner ticks, title, live light. */
+	.w { position: relative; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: var(--widget-radius); }
+	.w::before, .w::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; }
+	/* Ticks: the frame's own corner, 10 px a side, shown through a mask of four squares. */
+	.w::before {
+		border: 1px solid var(--tick);
+		mask: linear-gradient(#000 0 0) top left / 10px 10px no-repeat, linear-gradient(#000 0 0) top right / 10px 10px no-repeat,
+			linear-gradient(#000 0 0) bottom left / 10px 10px no-repeat, linear-gradient(#000 0 0) bottom right / 10px 10px no-repeat;
+	}
+	/* The tally: one overlay whose opacity would animate. Drawn here at its hold. */
+	.w::after { border: 1px solid var(--signal); border-top-width: 2px; opacity: 0;
+		background: linear-gradient(color-mix(in oklab, var(--signal) 9%, transparent), transparent 40px) no-repeat; }
+	.w.lit::after { opacity: 1; }
+	.h { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); }
+	.h .type-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.h .acts { margin-left: auto; display: flex; gap: 2px; color: var(--muted-foreground); }
+	.h .acts span { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; }
+	.h .acts span.hover { background: var(--accent); color: var(--foreground); }
+	svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+	svg.i.s { width: 14px; height: 14px; }
+	.h > svg.i { color: var(--muted-foreground); }
+	.light-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+	.light-dot.live { background: var(--success); }
+	.light-dot.stall { background: var(--signal); }
+	.light-dot.fail { background: var(--destructive); }
+	.light-dot.idle { border: 1px solid var(--ring); }
+
+	/* A post: content. It keeps its own colours. */
+	.post { display: flex; gap: 12px; padding: 12px 16px; }
+	.post + .post { border-top: 1px solid var(--border); }
+	.av { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff; font: 600 13px/1 var(--font-sans); }
+	.post .c { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+	.post .by { display: flex; align-items: baseline; gap: 6px; }
+	.post .by b { font-weight: 600; }
+	.post .by .hd { color: var(--muted-foreground); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.post .by .type-figure { margin-left: auto; color: var(--dim-foreground); }
+	.post .by svg { width: 14px; height: 14px; align-self: center; color: var(--info); fill: currentColor; stroke: var(--card); stroke-width: 2; }
+	.post p { margin: 0; }
+	.post code { font: 0.875em var(--font-mono); background: var(--muted); padding: 1px 4px; border-radius: 4px; }
+	.metrics { display: flex; gap: 16px; color: var(--muted-foreground); margin-top: 2px; }
+	.metrics span { display: inline-flex; align-items: center; gap: 4px; color: var(--dim-foreground); }
+	.metrics svg { color: var(--muted-foreground); }
+
+	/* A report: what the machine says in a widget's body. */
+	.report { margin: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+	.report p { margin: 0; }
+	.report.error { border: 1px solid var(--destructive); border-radius: 6px; }
+	.report.error .type-label { color: var(--destructive); }
+	.report .type-label { color: var(--dim-foreground); }
+
+	/* Controls, on the widget and on a menu. */
+	.controls { display: grid; grid-template-columns: 1fr 168px; gap: 8px; }
+	.panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--widget-radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+	.panel label { font: 500 12px/16px var(--font-sans); }
+	.panel small { font: 400 12px/16px var(--font-sans); color: var(--muted-foreground); }
+	.input { height: 32px; border: 1px solid var(--input); border-radius: 8px; padding: 0 10px; display: flex; align-items: center; background: transparent; }
+	.input.focus { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+	.btns { display: flex; gap: 6px; }
+	.btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent; display: inline-flex; align-items: center; font: 500 14px/1 var(--font-sans); }
+	.btn.primary { background: var(--primary); color: var(--primary-foreground); }
+	.btn.outline { border-color: var(--border); }
+	.btn.danger { background: color-mix(in oklab, var(--destructive) 15%, transparent); color: var(--destructive); }
+	.menu { background: var(--popover); border: 1px solid var(--border); border-radius: 8px; padding: 4px; align-self: start; }
+	.menu div { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; }
+	.menu div.on { background: var(--accent); }
+	.menu svg { color: var(--muted-foreground); }
+	.menu .input { height: 28px; margin: 2px 2px 6px; padding: 0 8px; color: var(--muted-foreground); }
+
+	/* The role table. */
+	.roles { display: grid; grid-template-columns: 20px 9.5rem 5rem 1fr; gap: 3px 8px; align-items: center; padding: 8px 4px 4px; }
+	.roles i { width: 20px; height: 12px; outline: 1px solid color-mix(in oklab, var(--foreground) 22%, transparent); }
+	.roles span { color: var(--dim-foreground); }
+	.roles span.r { color: var(--foreground); }
+	.roles span.low { color: var(--destructive); }
+	.roles .hd { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; border-bottom: 1px solid var(--border); padding-bottom: 3px; }
+
+	/* Type specimens and devices. */
+	.types { display: grid; grid-template-columns: 7rem 15rem 1fr 22rem; gap: 14px 20px; align-items: baseline; }
+	.types > span { color: var(--dim-foreground); }
+	.devs { display: flex; gap: 8px; }
+	.devs .plate { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+	.devs .plate > span { margin-top: auto; }
+	.big { display: flex; align-items: center; gap: 28px; }
+	.zoom { width: 132px; height: 96px; overflow: hidden; border: 1px solid var(--n-300); position: relative; flex: none; }
+	.zoom > div { transform: scale(6); transform-origin: 0 0; padding: 4px; width: 200px; }
+	.phases { display: flex; height: 18px; }
+	.phases i { background: var(--signal); }
+</style>
+
+<div class="top obsidian">
+	<img src="../identity/logo/lockup-horizontal.svg" alt="Overlord" />
+	<p><b>Design system 0.2</b> · a view of brand/design-system.md · 2026-12-14<br />Mock-ups drawn from the document's token blocks. Not the app: of what is drawn here, only the colours are applied to it.</p>
+</div>
+
+<p class="eyebrow"><b>01 Roles</b> · three themes from one neutral scale</p>
+<p class="note">Each column sets the same role variables to different steps of the scale; everything inside it names roles only. Figures are contrast against the wall / a widget / a menu, computed here. Red figures are under their floor: 4.5 for text, 3 for a boundary or a graphic.</p>
+<div class="themes" id="themes"></div>
+
+<p class="eyebrow"><b>02 Type</b> · seven styles, four of them composites</p>
+<div class="plate obsidian"><div class="types" id="types"></div></div>
+
+<p class="eyebrow"><b>03 The frame</b> · ticks, the live light, the tally</p>
+<div class="devs obsidian" id="devs"></div>
+
+<script>
+	const icon = (d, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24">${d}</svg>`;
+	const I = {
+		rss: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+		list: '<path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"/>',
+		bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+		settings: '<path d="M14 17H5M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+		trash: '<path d="M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+		reply: '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>',
+		repeat: '<path d="m2 9 3-3 3 3"/><path d="M13 18H7a2 2 0 0 1-2-2V6"/><path d="m22 15-3 3-3-3"/><path d="M11 6h6a2 2 0 0 1 2 2v10"/>',
+		heart: '<path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/>',
+		check: '<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4" fill="none"/>',
+		plus: '<path d="M5 12h14M12 5v14"/>'
+	};
+	const post = (n, h, hue, t, text, m, badge) => `<div class="post"><div class="av" style="background: oklch(0.55 0.13 ${hue})">${n.split(' ').map((w) => w[0]).join('')}</div><div class="c">
+		<div class="by"><b>${n}</b>${badge ? `<svg viewBox="0 0 24 24">${I.check}</svg>` : ''}<span class="hd">@${h}</span><span class="type-figure">${t}</span></div>
+		<p>${text}</p>
+		<div class="metrics">${[['reply', m[0]], ['repeat', m[1]], ['heart', m[2]]].map(([k, v]) => `<span class="type-figure">${icon(I[k], 's')}${v}</span>`).join('')}</div></div></div>`;
+	const frame = (ic, title, light, body, lit = false, hover = false) => `<div class="w${lit ? ' lit' : ''}"><div class="h">${icon(I[ic])}<span class="type-title">${title}</span><i class="light-dot ${light}"></i>
+		<span class="acts"><span>${icon(I.bell)}</span><span class="${hover ? 'hover' : ''}">${icon(I.settings)}</span><span>${icon(I.trash)}</span></span></div>${body}</div>`;
+
+	const ROLES = [
+		['--background', 'The wall', 'surface'], ['--card', 'Widgets, sidebar', 'surface'], ['--popover', 'Menus', 'surface'],
+		['--foreground', 'Text', 4.5], ['--muted-foreground', 'Secondary text', 4.5], ['--dim-foreground', 'Figures', 4.5],
+		['--muted', 'Fills', 'surface'], ['--accent', 'Hover', 'surface'], ['--border', 'Hairlines', 'line'],
+		['--input', 'Control boundary', 3], ['--ring', 'Focus ring', 3], ['--primary', 'Filled button', 'surface'],
+		['--tick', 'Corner ticks', 3], ['--success', 'Live', 3], ['--signal', 'Stalled, arrival', 3], ['--destructive', 'Failing', 4.5]
+	];
+	const STEP = { '#f9fafb': '#f9fafb', '#d6ab32': 'gold-400', '#b58b22': 'gold-500', '#ffb000': '#ffb000', '#9b6500': '#9b6500', '#ff6467': 'shadcn', '#e7000b': 'shadcn', '#00c950': 'shadcn', '#16a34a': 'shadcn' };
+	const rgb = (css) => css.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+	const lum = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+	const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+	const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+	/** The neutral scale's steps by their value, read from the variables above. */
+	const NEUTRAL = Object.fromEntries(['0', '50', '100', '200', '300', '400', '500', '600', '700', '800', '900', '950', '1000'].map((s) => [getComputedStyle(document.documentElement).getPropertyValue(`--n-${s}`).trim().toLowerCase(), `n-${s}`]));
+
+	const THEMES = [['obsidian', 'Obsidian', 'home'], ['dark', 'System, dark', 'one step up'], ['light', 'System, light', 'working, neutral']];
+	const themes = document.getElementById('themes');
+	for (const [cls, name, sub] of THEMES) {
+		const el = document.createElement('section');
+		el.className = `theme ${cls}`;
+		el.innerHTML = `<h3 class="type-label"><b>${name}</b><span>${sub}</span></h3>
+			${frame('rss', 'Community', 'live', post('Ada Byte', 'adabyte', 265, '2m', 'Patch notes are up. The <code>ranked</code> queue fix made it in.', ['48', '212', '1.9K'], true) + post('Lin Okafor', 'linokafor', 150, '14m', 'Servers back in every region. Queue times look normal again.', ['7', '31', '406']), true)}
+			${frame('rss', 'Mentions', 'fail', `<div class="report error"><span class="type-label">Error · 14:02:31</span><p class="type-report">The X account cookies defined in configuration have expired.</p></div>` + post('Sam Reyes', 'samreyes', 30, '1h', 'Anyone else seeing the new loadout screen?', ['3', '2', '57']))}
+			${frame('list', 'Trending', 'idle', `<div class="report"><p class="type-report">No posts available.</p></div>`, false, true)}
+			<div class="controls"><div class="panel"><label>Refresh interval</label><div class="input">120</div><div class="input focus">Focused</div><small>Help text, in muted-foreground.</small>
+				<div class="btns"><span class="btn primary">Save</span><span class="btn outline">Cancel</span><span class="btn danger">Remove</span></div></div>
+				<div class="menu"><div class="input">Search icons</div><div>${icon(I.rss)}Feed</div><div class="on">${icon(I.list)}List</div><div>${icon(I.plus)}Add widget</div></div></div>
+			<div class="roles type-figure"><div class="hd"><span></span><span>role</span><span>value</span><span>wall / widget / menu</span></div></div>`;
+		themes.append(el);
+		const probe = document.createElement('i');
+		el.append(probe);
+		const colour = (v) => { probe.style.color = `var(${v})`; return rgb(getComputedStyle(probe).color); };
+		const surfaces = ['--background', '--card', '--popover'].map(colour);
+		const table = el.querySelector('.roles');
+		for (const [v, use, floor] of ROLES) {
+			const c = colour(v);
+			const step = NEUTRAL[hex(c)] ?? STEP[hex(c)] ?? hex(c);
+			const figs = floor === 'surface' ? use : surfaces.map((s) => { const r = ratio(c, s); return `<span class="${typeof floor === 'number' && r < floor ? 'low' : ''}">${r.toFixed(2)}</span>`; }).join(' / ');
+			table.insertAdjacentHTML('beforeend', `<i style="background: var(${v})"></i><span class="r">${v}</span><span>${step}</span><span>${figs}</span>`);
+		}
+		probe.remove();
+	}
+
+	document.getElementById('types').innerHTML = [
+		['text-body', 'body (text-sm)', '<span>Patch notes are up. The ranked queue fix made it in.</span>', 'Inter 14 / 20, 400'],
+		['text-name', 'font-semibold', '<span style="font-weight: 600">Ada Byte</span>', 'Inter 14 / 20, 600'],
+		['text-meta', 'text-xs text-muted-foreground', '<span style="font: 400 12px/16px var(--font-sans); color: var(--muted-foreground)">@adabyte · Stories from a Hacker News list.</span>', 'Inter 12 / 16, 400'],
+		['text-title', 'type-title', '<span class="type-title">Community</span>', 'Inter 11 / 16, 600, capitals, +0.12 em'],
+		['text-report', 'type-report', '<span class="type-report">Encountered a rate-limit from X, expected to reset in 10 minutes.</span>', 'JetBrains Mono 12 / 18, 400'],
+		['text-figure', 'type-figure text-dim-foreground', '<span class="type-figure" style="color: var(--dim-foreground)">2m · 1.9K · 14:02:31 · 0123456789 · -> >=</span>', 'JetBrains Mono 11 / 16, 400, tabular'],
+		['text-label', 'type-label', '<span class="type-label" style="color: var(--dim-foreground)">Error · 14:02:31</span>', 'JetBrains Mono 10 / 12, 500, capitals, +0.04 em']
+	].map(([t, c, s, d]) => `<span class="type-figure">${t}</span><span class="type-figure" style="color: var(--foreground)">${c}</span>${s}<span class="type-figure">${d}</span>`).join('');
+
+	const corner = (lit) => `<div class="zoom"><div><div class="w${lit ? ' lit' : ''}" style="height: 60px"><div class="h" style="border: 0"></div></div></div></div>`;
+	document.getElementById('devs').innerHTML = `
+		<div class="plate"><div class="big">${corner(false)}${corner(true)}</div><span class="type-figure" style="color: var(--dim-foreground)">Corner tick, 6x: the frame's own corner, 10 px a side, 1 px, on --widget-radius. One pseudo-element, masked to the corners. Right: the tally's overlay over it.</span></div>
+		<div class="plate"><div class="big" style="gap: 24px; align-items: flex-start">${[['live', 'Live', 'A disc, success'], ['stall', 'Stalled', 'A disc, signal, and the cause stated'], ['idle', 'Idle, starting', 'A ring, ring'], ['fail', 'Failing', 'A disc, destructive, and the error stated']].map(([c, t, d]) => `<div style="display: flex; flex-direction: column; gap: 12px; flex: 1"><div class="big" style="gap: 14px; height: 32px"><i class="light-dot ${c}"></i><i class="light-dot ${c}" style="transform: scale(5); margin: 0 14px"></i></div><span class="type-figure" style="color: var(--dim-foreground)"><b style="color: var(--foreground); font-weight: 500">${t}</b><br />${d}</span></div>`).join('')}</div><span class="type-figure" style="color: var(--dim-foreground)">The live light, 6 px, at size and 5x. Steady.</span></div>
+		<div class="plate"><div class="phases"><i style="width: 2%; opacity: 0.5"></i><i style="width: 30%"></i><i style="width: 68%; background: linear-gradient(to right, var(--signal), transparent)"></i></div><span class="type-figure" style="color: var(--dim-foreground)">The tally: on 80 ms (--motion-instant), hold 1200 ms, decay 2720 ms. 4000 ms in all (--motion-tally). Opacity only.</span></div>`;
+</script>
+</html>

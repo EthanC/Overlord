@@ -1,0 +1,29 @@
+services:
+  overlord:
+    container_name: overlord
+    image: ghcr.io/ethanc/overlord:latest
+    user: 1000:1000
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: .env
+    depends_on:
+      overlord-db:
+        condition: service_healthy
+    ports:
+      - 3333:8080
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+  overlord-db:
+    container_name: overlord-db
+    image: postgres:19-alpine
+    env_file: .env
+    volumes:
+      - ./data/postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped

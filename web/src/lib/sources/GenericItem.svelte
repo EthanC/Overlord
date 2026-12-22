@@ -1,0 +1,119 @@
+<!-- Fallback renderer for sources without their own item component. -->
+<script lang="ts">
+	import EmojiText from '#lib/emoji/EmojiText.svelte';
+	import type { JsonValue } from '#lib/api/types.ts';
+	import Gallery from './kit/Gallery.svelte';
+	import { payloadMedia } from './kit/gallery';
+	import { httpUrl, postLink } from './kit/link';
+	import LinkPreview from './kit/LinkPreview.svelte';
+	import { payloadLinkPreview } from './kit/link-preview';
+	import Note from './kit/Note.svelte';
+	import { payloadNote } from './kit/note';
+	import { payloadPoll } from './kit/poll';
+	import PollResults from './kit/PollResults.svelte';
+	import PostContext from './kit/PostContext.svelte';
+	import { feedUser, postContexts } from './kit/post-context';
+	import QuotedPost from './kit/QuotedPost.svelte';
+	import { payloadQuote } from './kit/quote';
+	import RichText from './kit/RichText.svelte';
+	import { payloadText } from './kit/rich-text';
+	import Timestamp from './kit/Timestamp.svelte';
+	import type { SourceItemProps } from './types';
+
+	let { item, payload }: SourceItemProps<JsonValue> = $props();
+
+	const record = $derived(
+		payload && typeof payload === 'object' && !Array.isArray(payload)
+			? (payload as Record<string, JsonValue>)
+			: {}
+	);
+	const pick = (...keys: string[]) => {
+		for (const key of keys) {
+			const value = record[key];
+			if (typeof value === 'string' && value.trim()) return value;
+		}
+		return undefined;
+	};
+	const title = $derived(pick('title', 'name', 'headline'));
+	/** Plain or formatted (a `FeedText`, `server/src/sources/rich_text.rs`). */
+	const body = $derived(payloadText(record, ['body', 'text', 'content', 'summary', 'description']));
+	/** The item's page: its title, its timestamp and the item (outside its links and controls) open it. */
+	const safeUrl = $derived(httpUrl(pick('url', 'link', 'href')));
+	/**
+	 * A `media` field of `FeedMedia`s (`server/src/sources/media.rs`), or an `images` field of
+	 * `FeedImage`s, shows as a gallery.
+	 */
+	const media = $derived(payloadMedia(record));
+	/** A `note` field (a `FeedNote`, `server/src/sources/note.rs`) shows below the item. */
+	const note = $derived(payloadNote(record));
+	/**
+	 * `repost` and `reply` fields (a `FeedRepost` and a `FeedReply`,
+	 * `server/src/sources/post_context.rs`) show above the item.
+	 */
+	const contexts = $derived(postContexts(record));
+	/** A `quote` field (a `FeedQuote`, `server/src/sources/quote.rs`) shows inside the item. */
+	const quote = $derived(payloadQuote(record));
+	/**
+	 * A `link_preview` field (a `FeedLinkPreview`, `server/src/sources/link_preview.rs`) shows
+	 * inside the item, below its text and gallery.
+	 */
+	const linkPreview = $derived(payloadLinkPreview(record));
+	/**
+	 * A `poll` field (a `FeedPoll`, `server/src/sources/poll.rs`) shows its results inside the
+	 * item, below its text and gallery.
+	 */
+	const poll = $derived(payloadPoll(record));
+</script>
+
+<div
+	class={['flex flex-col gap-1 px-4 py-3', safeUrl && 'cursor-pointer']}
+	{@attach postLink(safeUrl)}
+>
+	{#if contexts.length > 0}
+		<div class="mb-1 flex flex-col">
+			{#each contexts as context (context.kind)}
+				<PostContext {context} />
+			{/each}
+		</div>
+	{/if}
+	<div class="flex items-baseline gap-2">
+		{#if title}
+			<p class="min-w-0 flex-1 truncate font-medium">
+				{#if safeUrl}
+					<a href={safeUrl} target="_blank" rel="noopener noreferrer" class="hover:underline">
+						<EmojiText text={title} />
+					</a>
+				{:else}
+					<EmojiText text={title} />
+				{/if}
+			</p>
+		{:else}
+			<p class="min-w-0 flex-1 truncate text-xs text-dim-foreground">{item.external_id}</p>
+		{/if}
+		<Timestamp iso={item.published_at} href={safeUrl} />
+	</div>
+	{#if body.length > 0}
+		<RichText blocks={body} class="break-words text-foreground/90" />
+	{/if}
+	{#if media.length > 0}
+		<Gallery {media} postUrl={safeUrl} class="mt-1" />
+	{:else if body.length === 0 && !title && !note && !quote && !linkPreview && !poll}
+		<pre class="overflow-hidden text-xs text-muted-foreground">{JSON.stringify(
+				payload,
+				null,
+				2
+			).slice(0, 400)}</pre>
+	{/if}
+	{#if poll}
+		<PollResults {poll} class="mt-1" />
+	{/if}
+	{#if linkPreview}
+		<LinkPreview preview={linkPreview} class="mt-1" />
+	{/if}
+	{#if quote}
+		<QuotedPost {quote} postAuthor={feedUser(record.author)} class="mt-1" />
+	{/if}
+	{#if note}
+		<Note {note} class="mt-1" />
+	{/if}
+</div>

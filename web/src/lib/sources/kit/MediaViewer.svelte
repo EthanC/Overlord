@@ -1,0 +1,582 @@
+<!--
+	The media viewer (lightbox) for `mediaViewer`'s gallery, over the whole screen: the picture or
+	video as large as the screen allows (pictures: click or wheel to zoom, drag to pan,
+	`ZoomableImage`; videos: click to play and pause, `ViewerVideo`; animated images play, paused
+	under reduced motion, with a play/pause button in the panel), previous and next at the
+	screen's sides, and a floating panel at the bottom centre with a video's playback controls,
+	the item's description and the gallery's thumbnails, and Download, Copy link (to the post the
+	gallery belongs to, when it has one) and Close at the top right, plus Save frame (the frame
+	shown, as a PNG) for a video or an animated image.
+	Arrow keys, Home/End and swipes change the item; Escape or a click beside it closes the viewer.
+	For a video or an animated image, Space or K plays and pauses; for a video, J and L skip back and on, < and > change the speed
+	(`SpeedMenu`, kept from one video to the next), M mutes (unless it has no sound) and F toggles full screen, and while it
+	plays the controls fade out until the pointer moves. Mounted by the page
+	while open; loaded on demand.
+-->
+<script lang="ts">
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import Check from '@lucide/svelte/icons/check';
+	import Camera from '@lucide/svelte/icons/camera';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Download from '@lucide/svelte/icons/download';
+	import Pause from '@lucide/svelte/icons/pause';
+	import ImageOff from '@lucide/svelte/icons/image-off';
+	import Link from '@lucide/svelte/icons/link';
+	import Maximize from '@lucide/svelte/icons/maximize';
+	import Minimize from '@lucide/svelte/icons/minimize';
+	import Play from '@lucide/svelte/icons/play';
+	import X from '@lucide/svelte/icons/x';
+	import { on } from 'svelte/events';
+
+	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import EmojiText from '#lib/emoji/EmojiText.svelte';
+	import { toasts } from '#lib/toasts.ts';
+	import { cn } from '#lib/utils.ts';
+	import type { IconComponent } from '#lib/widgets/types.ts';
+	import AnimatedImage from './AnimatedImage.svelte';
+	import { copyText } from './clipboard';
+	import { AnimationPlayback } from './animation.svelte.ts';
+	import { downloadMedia, imageFrameName, saveBlob, saveFrame } from './download';
+	import { animationBadge, tileLabel } from './gallery';
+	import SpeedMenu from './SpeedMenu.svelte';
+	import { pauseAll, SKIP_SECONDS, stepRate, type VideoPlayer } from './video.svelte.ts';
+	import VideoControls from './VideoControls.svelte';
+	import ViewerVideo from './ViewerVideo.svelte';
+	import { mediaViewer } from './viewer.svelte.ts';
+	import ZoomableImage from './ZoomableImage.svelte';
+
+	/**
+	 * Space, in pixels, kept free at the screen's sides for the previous/next buttons. Below
+	 * `NARROW_PX` (phones) the item takes the width and the buttons float over it.
+	 */
+	const ARROW_GUTTER_PX = 72;
+	const NARROW_PX = 640;
+	/** Space, in pixels, kept free around the item otherwise. */
+	const EDGE_PX = 16;
+	/** How long the pointer rests before a playing video's controls fade, in milliseconds. */
+	const IDLE_MS = 2500;
+	/** How long Copy link shows a check mark after copying, in milliseconds. */
+	const COPIED_MS = 2000;
+
+	// The viewer takes over from any video playing inline.
+	pauseAll();
+
+	const media = $derived(mediaViewer.media);
+	const count = $derived(media.length);
+	const index = $derived(mediaViewer.index);
+	const item = $derived(media[index]);
+	const noun = $derived(item?.type === 'video' ? 'video' : 'image');
+	/** "GIF" and the like for an animated image; `undefined` otherwise. */
+	const badge = $derived(item?.type === 'image' ? animationBadge(item) : undefined);
+
+	/** Which animated images play, while the viewer is open. */
+	const animations = new AnimationPlayback();
+	const animationPlaying = $derived(!!item && !!badge && animations.playing(item.url));
+
+	function toggleAnimation() {
+		if (item && badge) animations.toggle(item.url);
+	}
+
+	let innerWidth = $state(0);
+	let innerHeight = $state(0);
+	const viewport = $derived({ width: innerWidth, height: innerHeight });
+	const area = $derived({
+		width: Math.max(
+			0,
+			innerWidth - 2 * (count > 1 && innerWidth >= NARROW_PX ? ARROW_GUTTER_PX : EDGE_PX)
+		),
+		height: Math.max(0, innerHeight - 2 * EDGE_PX)
+	});
+
+	/** The shown video's player, once it has one. */
+	let shownPlayer = $state.raw<{ url: string; player: VideoPlayer } | null>(null);
+	const player = $derived(
+		item?.type === 'video' && shownPlayer?.url === item.url ? shownPlayer.player : null
+	);
+
+	/** Whether the picture or video is zoomed in. */
+	let zoomed = $state(false);
+	/** Whether the pointer and keyboard have rested a while. */
+	let idle = $state(false);
+	/** Whether a video plays on while the pointer and keyboard rest: the pointer hides too. */
+	const idlePlaying = $derived(idle && !!player && !player.paused);
+	/** Everything but Close makes way for a zoomed picture or video, or a playing video once idle. */
+	const immersive = $derived(zoomed || idlePlaying);
+	/** Fades out what makes way; `data-chrome` marks it for focus and the idle check. */
+	const chromeHidden = $derived(
+		cn(
+			'transition-[opacity,visibility] duration-200',
+			immersive && 'pointer-events-none invisible opacity-0'
+		)
+	);
+
+	let content = $state<HTMLElement | null>(null);
+
+	// A control that hides would take the keyboard focus with it: the viewer keeps it.
+	$effect(() => {
+		if (!immersive || !content) return;
+		const active = document.activeElement;
+		if (active instanceof HTMLElement && active.closest('[data-chrome]')) content.focus();
+	});
+
+	/** Thumbnails that failed to load. */
+	let failed = $state<Record<string, true>>({});
+
+	/** Restarts the idle countdown. It does not run out over the controls or while one has keyboard focus. */
+	function idleTracking(element: HTMLElement) {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let overChrome = false;
+		const rest = () => {
+			const active = document.activeElement;
+			const keyboardInChrome =
+				active instanceof HTMLElement &&
+				!!active.closest('[data-chrome]') &&
+				active.matches(':focus-visible');
+			// An open menu (the speed's) keeps the controls up.
+			const menuOpen = !!element.querySelector('[data-flyout]');
+			if (overChrome || keyboardInChrome || menuOpen) wake();
+			else idle = true;
+		};
+		const wake = () => {
+			idle = false;
+			clearTimeout(timer);
+			timer = setTimeout(rest, IDLE_MS);
+		};
+		const offs = [
+			on(element, 'pointermove', (event) => {
+				overChrome = event.target instanceof Element && !!event.target.closest('[data-chrome]');
+				wake();
+			}),
+			on(element, 'pointerdown', wake),
+			on(element, 'keydown', wake),
+			on(element, 'pointerleave', () => (overChrome = false))
+		];
+		wake();
+		return () => {
+			clearTimeout(timer);
+			offs.forEach((off) => off());
+		};
+	}
+
+	let fullscreen = $state(false);
+	const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled;
+
+	$effect(() => {
+		const off = on(document, 'fullscreenchange', () => {
+			fullscreen = !!content && document.fullscreenElement === content;
+		});
+		return () => {
+			off();
+			// Closing the viewer leaves full screen too.
+			if (document.fullscreenElement && document.fullscreenElement === content) {
+				void document.exitFullscreen().catch(() => {});
+			}
+		};
+	});
+
+	function toggleFullscreen() {
+		if (!content || !canFullscreen) return;
+		if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+		else void content.requestFullscreen().catch(() => {});
+	}
+
+	/** Sets the speed of the video shown, and of the ones shown after it. */
+	function setRate(rate: number) {
+		mediaViewer.rate = rate;
+		player?.setRate(rate);
+	}
+
+	/** Whether `target` handles Space itself (a button, a slider, a field). */
+	const handlesSpace = (target: EventTarget | null) =>
+		target instanceof Element &&
+		!!target.closest('button, a, input, textarea, select, [role="slider"]');
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+		// Keys in a menu (the speed's) are the menu's.
+		if (event.target instanceof Element && event.target.closest('[data-flyout]')) return;
+		const animationKeys: Record<string, () => void> = badge
+			? {
+					k: toggleAnimation,
+					...(handlesSpace(event.target) ? {} : { ' ': toggleAnimation })
+				}
+			: {};
+		const videoKeys: Record<string, () => void> = player
+			? {
+					k: () => player.toggle(),
+					j: () => player.skip(-SKIP_SECONDS),
+					l: () => player.skip(SKIP_SECONDS),
+					',': () => player.stepFrame(-1, event.repeat),
+					'.': () => player.stepFrame(1, event.repeat),
+					m: () => player.toggleMuted(),
+					f: toggleFullscreen,
+					'<': () => setRate(stepRate(mediaViewer.rate, -1)),
+					'>': () => setRate(stepRate(mediaViewer.rate, 1)),
+					...(handlesSpace(event.target) ? {} : { ' ': () => player.toggle() })
+				}
+			: {};
+		const moves: Record<string, () => void> =
+			count > 1
+				? {
+						ArrowLeft: () => mediaViewer.step(-1),
+						ArrowRight: () => mediaViewer.step(1),
+						Home: () => mediaViewer.go(0),
+						End: () => mediaViewer.go(count - 1)
+					}
+				: {};
+		const action =
+			videoKeys[event.key.toLowerCase()] ??
+			videoKeys[event.key] ??
+			animationKeys[event.key.toLowerCase()] ??
+			moves[event.key];
+		if (!action) return;
+		event.preventDefault();
+		action();
+	}
+
+	/**
+	 * Moves `delta` items on. A button that this disables would drop the focus out of the
+	 * viewer, so the viewer takes it.
+	 */
+	function stepBy(delta: 1 | -1) {
+		mediaViewer.step(delta);
+		if (!(delta < 0 ? mediaViewer.hasPrevious : mediaViewer.hasNext)) content?.focus();
+	}
+
+	const postUrl = $derived(mediaViewer.postUrl);
+	let copied = $state(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => () => clearTimeout(copiedTimer));
+
+	/** Copies the link to the post the gallery belongs to. */
+	async function copyLink() {
+		if (!postUrl) return;
+		if (!(await copyText(postUrl))) {
+			toasts.error('Could not copy the link.');
+			return;
+		}
+		copied = true;
+		clearTimeout(copiedTimer);
+		copiedTimer = setTimeout(() => (copied = false), COPIED_MS);
+	}
+
+	/** The shown picture's viewer, for an animated image's frame. */
+	let zoomable = $state<ReturnType<typeof ZoomableImage>>();
+	let savingFrame = $state(false);
+	/** Whether Save frame shows: for a video, or an animated image. */
+	const canSaveFrame = $derived(!!player || (item?.type === 'image' && !!badge));
+
+	/** Saves the frame the video or animated image shows as a PNG. */
+	async function saveShownFrame() {
+		if (savingFrame || !item) return;
+		const fallback = `${noun}-${index + 1}`;
+		savingFrame = true;
+		try {
+			if (player?.element) await saveFrame(player.element, fallback);
+			else if (zoomable) {
+				const { blob, frame } = await zoomable.capture();
+				saveBlob(blob, imageFrameName(item.url, fallback, frame));
+			}
+		} catch (error) {
+			toasts.error(`Could not save the frame: ${error instanceof Error ? error.message : error}`);
+		} finally {
+			savingFrame = false;
+		}
+	}
+
+	let downloading = $state(false);
+
+	/** Saves the item shown: the original file, under its own name. */
+	async function download() {
+		if (!item || downloading) return;
+		downloading = true;
+		try {
+			await downloadMedia(item.url, `${noun}-${index + 1}`);
+		} catch (error) {
+			toasts.error(
+				`Could not download the ${noun}: ${error instanceof Error ? error.message : error}`
+			);
+		} finally {
+			downloading = false;
+		}
+	}
+
+	/** Closes on a click on the backdrop itself (beside the item), as long as it began there. */
+	function closeOnBackdrop(element: HTMLElement) {
+		let pressed = false;
+		const offs = [
+			on(element, 'pointerdown', (event) => (pressed = event.target === element)),
+			on(element, 'click', (event) => {
+				if (pressed && event.target === element) mediaViewer.close();
+				pressed = false;
+			})
+		];
+		return () => offs.forEach((off) => off());
+	}
+
+	/** Scrolls the current thumbnail into view. */
+	function reveal(element: HTMLElement) {
+		element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+</script>
+
+<svelte:window bind:innerWidth bind:innerHeight />
+
+{#snippet control(
+	label: string,
+	onclick: () => void,
+	Icon: IconComponent,
+	className = '',
+	disabled = false,
+	hides = true
+)}
+	<SimpleTooltip content={label} {onclick} {disabled}>
+		{#snippet child({ props })}
+			<Button
+				{...props}
+				variant="secondary"
+				size="icon"
+				class={cn(
+					// A disabled button must still catch its clicks: with the Button's
+					// `pointer-events-none`, they would fall through to the backdrop and close the viewer.
+					'rounded-full shadow-md disabled:pointer-events-auto',
+					className,
+					hides && chromeHidden
+				)}
+				aria-label={label}
+				data-chrome={hides ? '' : undefined}
+				{disabled}
+			>
+				<Icon aria-hidden="true" />
+			</Button>
+		{/snippet}
+	</SimpleTooltip>
+{/snippet}
+
+<Dialog.Root bind:open={() => mediaViewer.open, (open) => !open && mediaViewer.close()}>
+	<Dialog.Content
+		bind:ref={content}
+		showCloseButton={false}
+		class={cn(
+			'top-0 left-0 block h-dvh w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none bg-background/90 p-0 ring-0 supports-backdrop-filter:backdrop-blur-md sm:max-w-none',
+			idlePlaying && 'cursor-none'
+		)}
+		onOpenAutoFocus={(event) => {
+			// Focus the viewer itself, not its first button.
+			event.preventDefault();
+			content?.focus();
+		}}
+		{onkeydown}
+		{@attach closeOnBackdrop}
+		{@attach idleTracking}
+	>
+		<span class="sr-only" aria-live="polite">{copied ? 'Link copied to the clipboard' : ''}</span>
+		<Dialog.Title class="sr-only">
+			{item ? tileLabel(index, count, item.type) : 'Media'}
+		</Dialog.Title>
+
+		{#if item?.type === 'video'}
+			{#key item.url}
+				<ViewerVideo
+					bind:zoomed
+					video={item}
+					{index}
+					{area}
+					{viewport}
+					hideCursor={idlePlaying}
+					onplayer={(player) => (shownPlayer = { url: item.url, player })}
+					onswipe={(direction) => mediaViewer.step(direction)}
+				/>
+			{/key}
+		{:else if item}
+			{#key item.url}
+				<ZoomableImage
+					bind:this={zoomable}
+					bind:zoomed
+					image={item}
+					playing={!badge || animationPlaying}
+					animated={!!badge}
+					{area}
+					{viewport}
+					onswipe={(direction) => mediaViewer.step(direction)}
+				/>
+			{/key}
+		{/if}
+
+		<!-- Top right: download, save frame (a video's or animated image's), copy link, close. While zoomed in (or a video plays on), only Close stays. -->
+		<div class="absolute top-3 right-3 flex gap-2">
+			{@render control('Download', download, Download, '', downloading || !item)}
+			{#if canSaveFrame}
+				{@render control('Save frame', saveShownFrame, Camera, '', savingFrame)}
+			{/if}
+			{#if postUrl}
+				{@render control(
+					copied ? 'Copied' : 'Copy link to post',
+					copyLink,
+					copied ? Check : Link,
+					copied ? 'text-success' : ''
+				)}
+			{/if}
+			{@render control('Close', () => mediaViewer.close(), X, '', false, false)}
+		</div>
+
+		{#if count > 1}
+			{@render control(
+				'Previous',
+				() => stepBy(-1),
+				ChevronLeft,
+				'absolute inset-y-0 left-2 my-auto size-11 sm:left-4',
+				!mediaViewer.hasPrevious
+			)}
+			{@render control(
+				'Next',
+				() => stepBy(1),
+				ChevronRight,
+				'absolute inset-y-0 right-2 my-auto size-11 sm:right-4',
+				!mediaViewer.hasNext
+			)}
+		{/if}
+
+		{#if item && (item.alt || count > 1 || item.type === 'video' || badge)}
+			<!-- Floating panel over the item: playback controls, description and thumbnails. Hidden while immersive. -->
+			<div
+				class={cn(
+					'absolute bottom-4 left-1/2 flex max-w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2 rounded-xl bg-popover/90 p-2 text-popover-foreground shadow-lg ring-1 ring-foreground/10 supports-backdrop-filter:backdrop-blur-md',
+					item.type === 'video' ? 'w-[min(42rem,calc(100%-2rem))]' : 'w-max',
+					chromeHidden
+				)}
+				data-chrome
+			>
+				{#if player}
+					<VideoControls {player}>
+						<SpeedMenu rate={player.rate} onchange={setRate} container={content} />
+						{#if canFullscreen}
+							{@const label = fullscreen ? 'Exit full screen' : 'Full screen'}
+							<SimpleTooltip content={label} onclick={toggleFullscreen}>
+								{#snippet child({ props })}
+									<Button
+										{...props}
+										variant="ghost"
+										size="icon"
+										class="shrink-0"
+										aria-label={label}
+									>
+										{#if fullscreen}
+											<Minimize aria-hidden="true" />
+										{:else}
+											<Maximize aria-hidden="true" />
+										{/if}
+									</Button>
+								{/snippet}
+							</SimpleTooltip>
+						{/if}
+					</VideoControls>
+				{:else if badge}
+					{@const label = animationPlaying ? 'Pause' : 'Play'}
+					<div class="flex items-center justify-center gap-2">
+						<SimpleTooltip content="{label} animation" onclick={toggleAnimation}>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									variant="ghost"
+									size="icon"
+									class="shrink-0"
+									aria-label="{label} animation"
+								>
+									{#if animationPlaying}
+										<Pause aria-hidden="true" />
+									{:else}
+										<Play aria-hidden="true" />
+									{/if}
+								</Button>
+							{/snippet}
+						</SimpleTooltip>
+						<span
+							class="rounded-sm bg-muted px-1.5 py-0.5 text-xs font-semibold tracking-wide text-muted-foreground"
+						>
+							{badge}
+						</span>
+					</div>
+				{/if}
+				{#if item.alt}
+					<Dialog.Description class="line-clamp-3 px-1 text-sm break-words">
+						<EmojiText text={item.alt} />
+					</Dialog.Description>
+				{/if}
+				{#if count > 1}
+					<!-- Centred; when the thumbnails overflow, they start at the left so all can be scrolled to. -->
+					<div
+						class="flex max-w-full justify-center-safe gap-1.5 overflow-x-auto p-1"
+						role="group"
+						aria-label="Gallery"
+					>
+						{#each media as thumb, i (i)}
+							{@const selected = i === index}
+							{@const still = thumb.type === 'video' ? thumb.poster : thumb.url}
+							{@const thumbBadge = thumb.type === 'image' ? animationBadge(thumb) : undefined}
+							<button
+								type="button"
+								class={cn(
+									'relative size-12 shrink-0 overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring',
+									selected
+										? 'ring-2 ring-primary ring-offset-2 ring-offset-popover'
+										: 'opacity-60 hover:opacity-100'
+								)}
+								aria-label={tileLabel(i, count, thumb.type, thumb.alt)}
+								aria-current={selected ? 'true' : undefined}
+								onclick={() => mediaViewer.go(i)}
+								{@attach selected && reveal}
+							>
+								{#if failed[thumb.url] || (still && failed[still])}
+									<ImageOff class="m-auto size-4 text-muted-foreground" aria-hidden="true" />
+								{:else if still}
+									<!-- Animated thumbnails stay still. -->
+									<AnimatedImage
+										src={still}
+										playing={!thumbBadge}
+										stillSide={96}
+										alt=""
+										loading="lazy"
+										decoding="async"
+										referrerpolicy="no-referrer"
+										draggable="false"
+										class="size-full object-cover"
+										onerror={() => (failed[still] = true)}
+									/>
+								{:else}
+									<!-- A video without a poster: its first frame. -->
+									<video
+										src={thumb.url}
+										preload="metadata"
+										muted
+										playsinline
+										class="size-full object-cover"
+										onerror={() => (failed[thumb.url] = true)}
+									></video>
+								{/if}
+								{#if thumb.type === 'video'}
+									<span
+										class="absolute right-0.5 bottom-0.5 flex size-4 items-center justify-center rounded-full bg-popover/85 text-popover-foreground"
+										aria-hidden="true"
+									>
+										<Play class="size-2.5 translate-x-px fill-current" />
+									</span>
+								{:else if thumbBadge}
+									<span
+										class="absolute right-0.5 bottom-0.5 rounded-sm bg-popover/85 px-0.5 text-[0.625rem] leading-tight font-semibold text-popover-foreground"
+										aria-hidden="true"
+									>
+										{thumbBadge}
+									</span>
+								{/if}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>

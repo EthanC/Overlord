@@ -1,0 +1,15 @@
+**/node_modules
+**/.git
+.claude
+.agents
+.env
+.env.*
+server/target
+server/.venv
+**/__pycache__
+web/.svelte-kit
+web/build
+web/.vite
+*.md
+!web/**/*.md
+data

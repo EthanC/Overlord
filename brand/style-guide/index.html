@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<title>Overlord · style guide</title>
+<!--
+	A view of brand/style-guide.md: its values as swatches and specimens, and its dos and
+	don'ts drawn. Static mock-ups, not the app. The tokens are the guide's values, written out
+	so the page stands alone. Cards labelled DON'T are drawn wrong on purpose. Fonts load from
+	jsDelivr's Fontsource mirror (Orbitron only for the card that shows its misuse); posts and
+	people are made up. The page is built by the script at its end.
+-->
+<style>
+	@font-face { font-family: Inter; src: url(https://cdn.jsdelivr.net/fontsource/fonts/inter:vf@latest/latin-wght-normal.woff2) format('woff2'); font-weight: 100 900; }
+	@font-face { font-family: 'JetBrains Mono'; src: url(https://cdn.jsdelivr.net/fontsource/fonts/jetbrains-mono:vf@latest/latin-wght-normal.woff2) format('woff2'); font-weight: 100 800; }
+	@font-face { font-family: Orbitron; src: url(https://cdn.jsdelivr.net/fontsource/fonts/orbitron:vf@latest/latin-wght-normal.woff2) format('woff2'); font-weight: 400 900; }
+
+	:root {
+		--n-0: #000000; --n-50: #090a0c; --n-100: #121416; --n-200: #1c1e22; --n-300: #282c30;
+		--n-400: #3c4046; --n-500: #585e66; --n-600: #6e747c; --n-700: #878d94; --n-800: #a0a5ac;
+		--n-900: #dbdee2; --n-950: #eef0f3;
+		--signal: #ffb000; --live: #00c950; --danger: #ff6467; --gold: #d6ab32;
+		--polished: linear-gradient(135deg, #6b4c0e 0%, #d6ab32 16%, #f7e8af 32%, #e7bf4a 44%, #906b17 60%, #d6ab32 78%, #f1d67b 91%, #b58b22 100%);
+		--bg: var(--n-0); --fg: var(--n-950); --fg-muted: var(--n-800); --fg-dim: var(--n-700);
+		--hairline: var(--n-300); --tick: var(--gold);
+		--sans: Inter, system-ui, sans-serif;
+		--mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+		--radius: 8px;
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; padding: 32px; width: 1640px; background: var(--n-50); color: var(--fg); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+	.mono { font-family: var(--mono); font-variant-ligatures: none; }
+	.top { display: flex; align-items: center; gap: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--hairline); }
+	.top img { height: 40px; }
+	.top p { margin: 0; color: var(--fg-dim); font: 400 11px/1.6 var(--mono); }
+	.top p b { color: var(--fg); font-weight: 500; }
+	.eyebrow { margin: 44px 0 12px; font: 600 11px/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-dim); }
+	.eyebrow b { color: var(--fg); font-weight: 600; }
+	.sub { margin: 24px 0 8px; font: 500 10px/1 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-dim); }
+	.note { color: var(--fg-dim); font: 400 11px/1.5 var(--mono); max-width: 120ch; margin: -4px 0 12px; }
+	.cols { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+	.plate { border: 1px solid var(--hairline); background: #000; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+	.plate > small, .cap { color: var(--fg-dim); font: 400 10px/1.5 var(--mono); margin-top: auto; }
+	.plate > small b, .cap b { color: var(--fg); font-weight: 500; }
+	.row { display: flex; align-items: flex-end; gap: 18px; }
+	.row > div { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--fg-dim); font: 400 10px/1 var(--mono); }
+	svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+	.space { outline: 1px dashed var(--n-500); display: grid; place-items: center; }
+	.white { background: #fff; color: #121416; }
+
+	/* ---- Do and don't cards ---- */
+	.dd { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+	.c { border: 1px solid var(--hairline); background: #000; display: flex; flex-direction: column; min-width: 0; }
+	.c .s { height: 176px; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 12px; overflow: hidden; position: relative; }
+	.c .s.fill { padding: 0; align-items: stretch; }
+	.c .s.fill > * { flex: 1; display: grid; place-items: center; }
+	.c .k { border-top: 1px solid var(--hairline); padding: 8px 10px 10px; font: 400 11px/1.45 var(--mono); color: var(--fg-muted); flex: 1; }
+	.c .k b { display: block; font-weight: 500; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg); margin-bottom: 3px; }
+	.c.no { border-color: color-mix(in oklab, var(--danger) 45%, var(--hairline)); }
+	.c.no .k { border-top-color: color-mix(in oklab, var(--danger) 45%, var(--hairline)); }
+	.c.no .k b { color: var(--danger); }
+
+	/* ---- Swatches ---- */
+	.chips { display: flex; }
+	.chip { flex: 1; min-width: 0; height: 64px; padding: 6px; display: flex; flex-direction: column; justify-content: flex-end; font: 400 9px/1.35 var(--mono); }
+	.chips.tall .chip { height: 96px; }
+	.legend { display: flex; font: 400 10px/1.4 var(--mono); color: var(--fg-dim); margin-top: 6px; }
+	.legend span { border-top: 1px solid var(--n-500); padding-top: 4px; margin-right: 2px; }
+	.roles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 20px; font: 400 10px/1.4 var(--mono); color: var(--fg-muted); }
+	.roles div { display: flex; align-items: center; gap: 8px; }
+	.roles i { width: 22px; height: 14px; flex: none; outline: 1px solid var(--n-400); }
+	.roles b { color: var(--fg); font-weight: 500; }
+
+	/* ---- Widget frame ---- */
+	.w { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--bg); border: 1px solid var(--hairline); border-radius: var(--radius); --t: 0; }
+	.w > .t { position: absolute; width: 10px; height: 10px; border: 0 solid color-mix(in oklab, var(--signal) calc(var(--t) * 100%), var(--tick)); pointer-events: none; }
+	.w > .t.tl { top: -1px; left: -1px; border-width: 1px 0 0 1px; border-top-left-radius: var(--radius); }
+	.w > .t.tr { top: -1px; right: -1px; border-width: 1px 1px 0 0; border-top-right-radius: var(--radius); }
+	.w > .t.bl { bottom: -1px; left: -1px; border-width: 0 0 1px 1px; border-bottom-left-radius: var(--radius); }
+	.w > .t.br { bottom: -1px; right: -1px; border-width: 0 1px 1px 0; border-bottom-right-radius: var(--radius); }
+	.w > header { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--hairline); color: var(--fg-muted); }
+	.w > header h2 { margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font: 600 11px/1 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; }
+	.live { width: 6px; height: 6px; border-radius: 50%; background: var(--live); flex: none; margin: 0 2px; }
+	.live.stall { background: var(--signal); }
+	.live.off { background: none; box-shadow: inset 0 0 0 1px var(--n-600); }
+	.live.err { background: var(--danger); }
+	.w > .body { flex: 1; min-height: 0; overflow: hidden; }
+	/* The tally, at strength --t (1 lit, 0 at rest). */
+	.w.tally { --t: 1; border-color: color-mix(in oklab, var(--signal) calc(var(--t) * 55%), var(--hairline)); }
+	.w.tally::before { content: ''; position: absolute; inset: -1px -1px auto; height: 2px; background: var(--signal); opacity: var(--t); border-radius: var(--radius) var(--radius) 0 0 / 2px 2px 0 0; }
+	.w.tally > header { background: linear-gradient(color-mix(in oklab, var(--signal) calc(var(--t) * 9%), transparent), transparent); }
+	.c .w { width: 100%; height: 100%; }
+
+	.post { display: flex; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--n-200); }
+	.av { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; font: 600 12px/1 var(--sans); color: #fff; }
+	.post .main { flex: 1; min-width: 0; }
+	.by { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+	.by b { font-weight: 600; flex: none; }
+	.by span { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; }
+	.by time { margin-left: auto; color: var(--fg-dim); font: 400 11px/1 var(--mono); font-variant-numeric: tabular-nums; }
+	.post p { margin: 2px 0 0; }
+	.metrics { display: flex; gap: 16px; margin-top: 6px; color: var(--fg-dim); font: 400 11px/1 var(--mono); font-variant-numeric: tabular-nums; }
+	.metrics span { display: flex; align-items: center; gap: 5px; }
+	.metrics svg.i { width: 14px; height: 14px; }
+	.report { margin: 10px; padding: 9px 11px; border: 1px solid var(--hairline); border-radius: 6px; font: 400 12px/1.5 var(--mono); font-variant-ligatures: none; color: var(--fg); }
+	.report small { display: block; color: var(--fg-dim); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 4px; }
+	.report.err { border-color: color-mix(in oklab, var(--danger) 45%, var(--hairline)); }
+	.report.err small { color: var(--danger); }
+	.light { --bg: #fff; --fg: #121416; --fg-muted: #535960; --fg-dim: #6e747c; --hairline: #dbdee2; --tick: #b58b22; --signal: #9b6500; --live: #16a34a; --n-200: #eef0f3; color: var(--fg); }
+	.mini { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; width: 100%; height: 100%; }
+	.mini .w { --radius: 4px; }
+	.mini .w > header { height: 18px; padding: 0 5px; gap: 4px; }
+	.mini .w > header h2 { font-size: 6px; }
+	.mini .w > .t { width: 5px; height: 5px; }
+	.mini .live { width: 3px; height: 3px; }
+	.mini .ln { height: 3px; margin: 6px 5px; background: var(--n-300); border-radius: 2px; }
+	.mini .ln.h { width: 55%; }
+	.mini .ph { height: 26px; margin: 6px 5px; border-radius: 3px; }
+
+	/* ---- Type specimens ---- */
+	.spec { display: grid; grid-template-columns: 110px 1fr 380px; gap: 0 20px; align-items: baseline; }
+	.spec > * { padding: 9px 0; border-bottom: 1px solid var(--n-200); }
+	.spec .tok { font: 500 10px/1.4 var(--mono); color: var(--fg); }
+	.spec .how { font: 400 10px/1.5 var(--mono); color: var(--fg-dim); }
+	.t-body { font: 400 14px/20px var(--sans); }
+	.t-name { font: 600 14px/20px var(--sans); }
+	.t-meta { font: 400 12px/16px var(--sans); color: var(--fg-muted); }
+	.t-title { font: 600 11px/16px var(--sans); letter-spacing: 0.12em; text-transform: uppercase; }
+	.t-report { font: 400 12px/18px var(--mono); font-variant-ligatures: none; }
+	.t-figure { font: 400 11px/16px var(--mono); font-variant-numeric: tabular-nums; color: var(--fg-dim); }
+	.t-label { font: 500 10px/12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-dim); }
+
+	/* ---- Devices ---- */
+	.anat { position: relative; width: 420px; height: 250px; padding: 22px; background-image: radial-gradient(circle, var(--n-300) 0.75px, transparent 1px); background-size: 24px 24px; }
+	.anat .w { height: 100%; }
+	.pin { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--n-900); color: #000; font: 600 9px/16px var(--mono); text-align: center; }
+	.key { margin: 0; padding: 0; list-style: none; font: 400 11px/1.5 var(--mono); color: var(--fg-muted); display: grid; gap: 7px; }
+	.key li { display: flex; gap: 10px; }
+	.key .pin { position: static; flex: none; margin-top: 1px; }
+	.key b { color: var(--fg); font-weight: 500; }
+	.zoom { width: 150px; height: 150px; position: relative; overflow: hidden; }
+	.zoom i { position: absolute; inset: 30px -200px -200px 30px; border: 8px solid var(--hairline); border-radius: 64px; }
+	.zoom b { position: absolute; top: 30px; left: 30px; width: 80px; height: 80px; border: 0 solid var(--tick); border-width: 8px 0 0 8px; border-top-left-radius: 64px; }
+	.big { width: 36px; height: 36px; border-radius: 50%; background: var(--live); }
+	.big.stall { background: var(--signal); }
+	.big.off { background: none; box-shadow: inset 0 0 0 6px var(--n-600); }
+	.big.err { background: var(--danger); }
+
+	/* ---- Motion and sound ---- */
+	.tl { display: flex; height: 26px; font: 500 10px/26px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: #000; }
+	.tl span { overflow: hidden; white-space: nowrap; text-indent: 8px; }
+	.axis { display: flex; justify-content: space-between; font: 400 10px/1 var(--mono); color: var(--fg-dim); margin-top: 6px; }
+	.axis.abs { display: block; position: relative; height: 10px; }
+	.axis.abs span { position: absolute; top: 0; }
+	.frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+	.frames .w { height: 78px; }
+	.frames small { display: block; margin-top: 6px; font: 400 10px/1.4 var(--mono); color: var(--fg-dim); }
+	.chime { position: relative; height: 54px; border-bottom: 1px solid var(--n-500); }
+	.chime i { position: absolute; bottom: 0; height: 48px; background: var(--n-900); clip-path: polygon(0 100%, 5% 0, 100% 100%); }
+
+	/* ---- Voice ---- */
+	.checks { margin: 0; padding: 0; list-style: none; counter-reset: c; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+	.checks li { counter-increment: c; border: 1px solid var(--hairline); background: #000; padding: 12px 14px; font: 400 12px/1.5 var(--mono); color: var(--fg-muted); }
+	.checks li::before { content: counter(c); display: block; color: var(--fg-dim); font-size: 10px; margin-bottom: 4px; }
+	.checks b { color: var(--fg); font-weight: 500; display: block; }
+	.pairs { display: grid; grid-template-columns: 1fr 1fr 300px; gap: 8px; margin-top: 8px; align-items: stretch; }
+	.pairs .report { margin: 0; background: #000; }
+	.pairs p { margin: 0; align-self: center; font: 400 11px/1.5 var(--mono); color: var(--fg-dim); }
+</style>
+<body></body>
+<script>
+	const MARK = '../identity/logo/';
+	const I = {
+		settings: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+		search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+		bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0M22 8c0-2.3-.8-4.3-2-6M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326M4 2C2.8 3.7 2 5.7 2 8"/>',
+		reply: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+		heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+		inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>'
+	};
+	const icon = (k, style = '') => `<svg class="i" style="${style}" viewBox="0 0 24 24">${I[k]}</svg>`;
+	const img = (file, size, style = '') => `<img src="${MARK}${file}" ${size} style="display:block;${style}" alt="" />`;
+
+	/* The mark, redrawn from identity/logo/mark.svg so that a card can draw it wrong. */
+	let n = 0;
+	const RING = ['M17.15,5.87A10.2 10.2 0 0 1 26.13,14.85', 'M26.13,17.15A10.2 10.2 0 0 1 17.15,26.13', 'M14.85,26.13A10.2 10.2 0 0 1 5.87,17.15', 'M5.87,14.85A10.2 10.2 0 0 1 14.85,5.87'];
+	const OUTER = ['M2.98,14.52A13.1 13.1 0 0 1 14.52,2.98', 'M14.52,29.02A13.1 13.1 0 0 1 2.98,17.48'];
+	const NEEDLES = 'M16 16.38L28.5 16.38L31.6 16.07L31.6 15.93L28.5 15.63L16 15.63ZM15.63 16L15.63 28.5L15.93 31.6L16.07 31.6L16.38 28.5L16.38 16ZM16 15.63L3.5 15.63L0.4 15.93L0.4 16.08L3.5 16.38L16 16.38ZM16.38 16L16.38 3.5L16.07 0.4L15.92 0.4L15.62 3.5L15.63 16Z';
+	function mark(size, o = {}) {
+		const id = 'ov' + n++;
+		const metal = o.metal || `url(#${id}m)`;
+		const light = o.light || '#FFB000';
+		const face = 'face' in o ? o.face : '#000';
+		const fine = o.fine !== false;
+		const arc = (d, w) => `<path d="${d}" fill="none" stroke="${metal}" stroke-width="${w}"/>`;
+		return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="${o.w || size}" height="${size}" ${o.w ? 'preserveAspectRatio="none"' : ''} style="display:block;flex:none;${o.style || ''}">
+			<defs><linearGradient id="${id}m" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="29" y2="29"><stop offset="0%" stop-color="#6B4C0E"/><stop offset="16%" stop-color="#D6AB32"/><stop offset="32%" stop-color="#F7E8AF"/><stop offset="44%" stop-color="#E7BF4A"/><stop offset="60%" stop-color="#906B17"/><stop offset="78%" stop-color="#D6AB32"/><stop offset="91%" stop-color="#F1D67B"/><stop offset="100%" stop-color="#B58B22"/></linearGradient>
+			<linearGradient id="${id}b" gradientUnits="userSpaceOnUse" x1="16" y1="16" x2="10.61" y2="5.87"><stop offset="0" stop-color="${light}" stop-opacity="0.95"/><stop offset="0.08" stop-color="${light}" stop-opacity="0.684"/><stop offset="0.2" stop-color="${light}" stop-opacity="0.437"/><stop offset="0.4" stop-color="${light}" stop-opacity="0.209"/><stop offset="0.65" stop-color="${light}" stop-opacity="0.076"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></linearGradient>
+			<radialGradient id="${id}c" gradientUnits="userSpaceOnUse" cx="16" cy="16" r="13"><stop offset="0" stop-color="#fff" stop-opacity=".25"/><stop offset=".55" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff"/></radialGradient>
+			<mask id="${id}d" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect width="32" height="32" fill="url(#${id}c)"/></mask></defs>
+			${face ? `<circle cx="16" cy="16" r="15.5" fill="${face}"/>` : ''}
+			${fine ? `<path d="${NEEDLES}" fill="${metal}"/><circle cx="16" cy="16" r="5.6" fill="none" stroke="${metal}" stroke-width="0.6" opacity="0.8"/>` : ''}
+			${RING.map((d) => arc(d, 1.6)).join('')}${fine ? OUTER.map((d) => arc(d, 0.75)).join('') : ''}
+			${(o.beams || [0]).map((deg, k) => `<g transform="rotate(${deg} 16 16)" opacity="${1 - k * 0.3}"><g mask="url(#${id}d)"><path d="M16 16L16,3A13 13 0 0 1 27.48,9.9Z" fill="url(#${id}b)"/></g><path d="M16 16L27.48,9.9" stroke="${light}" stroke-width="0.75"/></g>`).join('')}
+			<circle cx="16" cy="16" r="1.35" fill="${light}"/>${o.extra || ''}</svg>`;
+	}
+
+	const TICKS = '<i class="t tl"></i><i class="t tr"></i><i class="t bl"></i><i class="t br"></i>';
+	const W = (o) => `<article class="w ${o.cls || ''}" style="${o.style || ''}">${o.noticks ? '' : TICKS}<header style="${o.head || ''}">${icon(o.icon || 'search')}<h2 style="${o.h2 || ''}">${o.title}</h2>${o.nolight ? '' : `<i class="live ${o.light || ''}"></i>`}${o.extra || ''}</header><div class="body">${o.body || ''}</div>${o.foot || ''}</article>`;
+	const P = (o) => `<div class="post" style="${o.style || ''}"><div class="av" style="background:${o.bg || 'linear-gradient(135deg,#4b6bff,#8a4bff)'}">${o.av || 'AB'}</div><div class="main"><div class="by"><b>${o.name || 'Ada Byte'}</b><span>${o.handle || '@adabyte'}</span><time style="${o.fig || ''}">${o.time || '14:02:07'}</time></div><p style="${o.p || ''}">${o.text}</p>${o.m ? `<div class="metrics" style="${o.fig || ''}"><span>${icon('reply')}${o.m[0]}</span><span>${icon('heart')}${o.m[1]}</span></div>` : ''}</div></div>`;
+	const rep = (label, text, cls = '') => `<div class="report ${cls}"><small>${label}</small>${text}</div>`;
+	const card = (no, s, title, text, scls = '') => `<div class="c ${no ? 'no' : ''}"><div class="s ${scls}">${s}</div><div class="k"><b>${no ? 'Don&rsquo;t' : 'Do'} · ${title}</b>${text}</div></div>`;
+	const DO = (s, title, text, scls) => card(false, s, title, text, scls);
+	const NO = (s, title, text, scls) => card(true, s, title, text, scls);
+	const mini = (o = {}) => `<article class="w ${o.cls || ''}" style="${o.style || ''}">${TICKS}<header style="${o.head || ''}"><h2>${o.title || 'Feed'}</h2><i class="live ${o.light || ''}"></i></header><div class="body"><div class="ln"></div><div class="ln h"></div><div class="ph" style="background:${o.ph || 'linear-gradient(120deg,#123a5a,#5a2a6b 55%,#c4563a)'}"></div><div class="ln"></div><div class="ln h"></div><div class="ln"></div></div></article>`;
+	const chip = ([name, hex, sub], dark) => `<div class="chip" style="background:${hex};color:${dark ? '#000' : '#eef0f3'}"><b style="font-weight:500">${name}</b>${hex.toUpperCase()}<br>${sub}</div>`;
+
+	const NEUTRALS = [['n-0', '#000000', '1.00'], ['n-50', '#090A0C', '1.06'], ['n-100', '#121416', '1.14'], ['n-200', '#1C1E22', '1.26'], ['n-300', '#282C30', '1.49'], ['n-400', '#3C4046', '2.01'], ['n-500', '#585E66', '3.21'], ['n-600', '#6E747C', '4.45'], ['n-700', '#878D94', '6.27'], ['n-800', '#A0A5AC', '8.47'], ['n-900', '#DBDEE2', '15.56'], ['n-950', '#EEF0F3', '18.39'], ['n-1000', '#FFFFFF', '21.00']];
+	const GOLD = [['gold-50', '#FDF6D8', '19.35'], ['gold-100', '#F7E8AF', '17.12'], ['gold-200', '#F1D67B', '14.64'], ['gold-300', '#E7BF4A', '11.95'], ['gold-400', '#D6AB32', '9.73'], ['gold-500', '#B58B22', '6.68'], ['gold-600', '#906B17', '4.30'], ['gold-700', '#6B4C0E', '2.67'], ['gold-800', '#47310B', '1.71'], ['gold-900', '#251804', '1.21']];
+	const ROLES = [['--background, --card, --sidebar', 'n-0', '#000'], ['--popover', 'n-100', '#121416'], ['--foreground', 'n-950', '#eef0f3'], ['--muted-foreground', 'n-800', '#a0a5ac'], ['--dim-foreground (new)', 'n-700', '#878d94'], ['--muted, --secondary', 'n-200', '#1c1e22'], ['--accent, --border', 'n-300', '#282c30'], ['--input', 'n-600', '#6e747c'], ['--ring', 'n-600', '#6e747c'], ['--primary', 'n-900', '#dbdee2'], ['--tick (new)', 'gold-400', '#d6ab32'], ['--signal (new)', '#FFB000', '#ffb000']];
+
+	const INNER = ['top:-1px;left:-1px;border-width:1px 0 0 1px', 'top:-1px;right:-1px;border-width:1px 1px 0 0', 'bottom:-1px;left:-1px;border-width:0 0 1px 1px', 'bottom:-1px;right:-1px;border-width:0 1px 1px 0'].map((c) => `<i style="position:absolute;width:10px;height:10px;border:0 solid var(--gold);${c}"></i>`).join('');
+	const post1 = P({ text: 'Patch 1.08 is live on all platforms.', m: [3, 64] });
+	const post2 = P({ av: 'TS', bg: 'linear-gradient(135deg,#e84393,#6c5ce7)', name: 'Tam Sorel', handle: '@tamsorel', time: '14:00:12', text: 'Crash on the results screen again.', m: [7, 41] });
+
+	document.body.innerHTML = `
+	<div class="top">${img('lockup-horizontal.svg', 'height="40"')}<p><b>STYLE GUIDE · VERSION 0.2, DRAFT · 2026-12-14</b><br>A view of brand/style-guide.md, which is the reference. Static mock-ups, not the app: only the colours are applied yet.<br>Cards labelled DON&rsquo;T are drawn wrong on purpose. Posts and people are made up.</p></div>
+
+	<p class="eyebrow"><b>01 Logo</b> · one drawing at every size · gold is the metal, amber is the light · the face is always black</p>
+	<div class="cols">
+		<div class="plate" style="align-items:center"><div class="space" style="padding:40px">${img('mark.svg', 'width="160"')}</div><small><b>CLEAR SPACE, MARK</b> · a quarter of its width on every side</small></div>
+		<div class="plate" style="align-items:center;justify-content:center"><div class="space" style="padding:13px;margin:auto">${img('lockup-horizontal.svg', 'height="48"')}</div><small><b>CLEAR SPACE, LOCKUP</b> · the wordmark&rsquo;s capital height · minimum 24 px high</small></div>
+		<div class="plate" style="flex:1"><div class="row" style="margin:auto 0">${[16, 20, 24, 32, 48, 64, 96].map((s) => `<div>${img('mark.svg', `width="${s}"`)}${s}</div>`).join('')}</div><small><b>SIZES</b> · minimum 16 px · nothing removed, nothing added</small></div>
+		<div class="plate" style="flex:1"><div class="row" style="margin:auto 0;align-items:center">
+			<div>${img('mark.svg', 'width="64"')}mark.svg</div><div>${img('mark-flat.svg', 'width="64"')}mark-flat.svg</div><div>${img('mark-mono.svg', 'width="64"', 'filter:invert(.93)')}mark-mono.svg</div>
+			<div style="background:#fff;padding:10px;color:#121416">${img('mark.svg', 'width="64"')}on light</div><div style="background:#fff;padding:10px;color:#121416">${img('mark-mono.svg', 'width="64"')}mono, on light</div>
+			<div>${img('favicon.svg', 'width="32"')}favicon.svg</div><div>${img('app-icon.svg', 'width="64"', 'border-radius:14px;outline:1px solid var(--hairline)')}app-icon.svg</div></div>
+			<small><b>TREATMENTS</b> · full, flat gold, one colour · brand/identity/logo/</small></div>
+	</div>
+	<p class="sub">Dos and don&rsquo;ts</p>
+	<div class="dd">
+		${DO(`<div class="row">${[16, 24, 48, 96].map((s) => img('mark.svg', `width="${s}"`)).join('')}</div>`, 'One drawing', 'The same file from 16 px up.')}
+		${DO(`<div>${img('mark.svg', 'width="88"')}</div><div class="white">${img('mark.svg', 'width="88"')}</div>`, 'A black face', 'On every background. It is a screen.', 'fill')}
+		${DO(`<div>${img('lockup-horizontal.svg', 'height="30"')}</div>`, 'The lockup on dark', 'lockup-horizontal.svg. The wordmark near-white.', 'fill')}
+		${DO(`<div class="white">${img('lockup-horizontal-light.svg', 'height="30"')}</div>`, 'The lockup on light', 'lockup-horizontal-light.svg. The wordmark near-black.', 'fill')}
+		${DO(`<div>${img('mark-mono.svg', 'width="80"', 'filter:invert(.93)')}</div><div class="white">${img('mark-mono.svg', 'width="80"')}</div>`, 'One colour', 'mark-mono.svg where there are no tints.', 'fill')}
+		${DO(img('mark-flat.svg', 'width="104"'), 'Flat gold', 'mark-flat.svg where a gradient cannot be used.')}
+		${NO(`<div class="row" style="align-items:center">${mark(104, { fine: false })}${mark(24, { fine: false })}</div>`, 'Simplified', 'Parts removed for small sizes.')}
+		${NO(`<div class="white">${mark(104, { face: '#fff' })}</div>`, 'Face recoloured', 'Or dropped to fit a light page.', 'fill')}
+		${NO(mark(104, { metal: '#FFB000' }), 'Amber metal', 'The linework in the colour of the light.')}
+		${NO(mark(104, { light: '#51A2FF' }), 'Another light', 'The beam in any colour but amber.')}
+		${NO(mark(104, { style: 'filter:drop-shadow(0 0 10px #ffb000) drop-shadow(0 0 22px #ffb00088)' }), 'Glow', 'Glow, blur or shadow.')}
+		${NO(mark(84, { style: 'transform:rotate(60deg)' }) + mark(84, { style: 'transform:scaleX(-1)' }), 'Turned, mirrored', 'The beam points to two o&rsquo;clock.')}
+		${NO(mark(84, { w: 168 }), 'Stretched', 'Or squeezed.')}
+		${NO(mark(104, { beams: [0, -50, -100] }), 'Moving', 'A turning beam, a pulse, a spinner.')}
+		${NO(mark(104, { extra: '<circle cx="16" cy="16" r="3.2" fill="none" stroke="#FFB000" stroke-width="0.7"/>' }), 'A target', 'Anything in the centre but the point.')}
+		${NO(`<div style="background:linear-gradient(120deg,#123a5a,#5a2a6b 55%,#c4563a)">${img('mark.svg', 'width="96"')}</div>`, 'On a picture', 'Or in a post, or on a video.', 'fill')}
+		${NO(`<div style="display:grid;gap:8px">${img('lockup-horizontal.svg', 'height="30"')}<span style="margin-left:50px;font:500 9px/1 var(--mono);letter-spacing:.3em;color:var(--fg-muted)">OBSERVATION DECK</span></div>`, 'A tagline', 'No noun or line locked up with it.')}
+		${NO(`<div style="display:flex;align-items:center;gap:12px">${img('mark.svg', 'width="40"')}<span style="font:700 26px/1 var(--sans)">Overlord</span></div>`, 'Retyped', 'The wordmark is its outlines, in no other face.')}
+	</div>
+
+	<p class="eyebrow"><b>02 Colour</b> · black, one scale of cool greys, one metal, one light · red only while something is broken</p>
+	<div class="cols">
+		<div class="plate" style="width:330px"><div class="chips tall">${chip(['signal', '#FFB000', '11.46 on black'], true)}${chip(['signal-on-light', '#9B6500', '4.94 on white'])}</div>
+			<small><b>AMBER, THE LIGHT</b> · three uses: the mark&rsquo;s beam, a stalled feed&rsquo;s light, the tally. It means held up, and just arrived.</small></div>
+		<div class="plate" style="flex:1"><div class="chips">${GOLD.map((g, k) => chip(g, k < 6)).join('')}</div><div style="height:26px;background:var(--polished)"></div>
+			<small><b>GOLD, THE METAL</b> · two uses: the mark&rsquo;s linework (the gradient), corner ticks (flat gold-400; gold-500 on light). It means nothing and never changes. Figures: contrast on black.</small></div>
+		<div class="plate" style="width:330px"><div class="chips">${[['destructive', '#FF6467', '7.27'], ['warning', '#FE9A00', '9.84'], ['success', '#00C950', '9.47'], ['info', '#51A2FF', '7.96']].map((s) => chip(s, true)).join('')}</div>
+			<small><b>SEMANTIC</b> · shadcn&rsquo;s, not brand colours. destructive: a failing feed, a destructive action. success: a working feed&rsquo;s light. Otherwise, as the other two: inside posts only.</small></div>
+	</div>
+	<div class="cols" style="margin-top:8px">
+		<div class="plate" style="flex:1"><div><div class="chips">${NEUTRALS.map((g, k) => chip(g, k > 6)).join('')}</div>
+			<div class="legend"><span style="flex:6">surfaces and dividers: carry no information alone</span><span style="flex:1">graphics, 3.0</span><span style="flex:6">text, 4.5 and up</span></div></div>
+			<small><b>NEUTRALS</b> · hue 255, chroma at most 0.015 · figures: contrast on black</small></div>
+		<div class="plate" style="width:600px"><div class="roles">${ROLES.map(([v, t, h]) => `<div><i style="background:${h}"></i><span><b>${t}</b> ${v}</span></div>`).join('')}</div><small><b>ROLES, OBSIDIAN</b> · the home theme</small></div>
+	</div>
+	<p class="sub">Dos and don&rsquo;ts</p>
+	<div class="dd">
+		${DO(W({ title: 'Official accounts', body: post1 }), 'A live light', 'A steady green dot while the feed works.')}
+		${DO(W({ title: 'Official accounts', cls: 'tally', body: post1 }), 'The tally', 'A critical feed&rsquo;s frame, lit on arrival, then fading.')}
+		${DO(W({ title: 'Bug reports', light: 'err', body: rep('Error · 14:02:31', 'The X account cookies defined in configuration have expired.', 'err') }), 'Red for a failing feed', 'The light and the stated error. The frame stays grey.')}
+		${DO(`<div class="zoom"><i></i><b></b></div>`, 'Gold ticks', 'The frame&rsquo;s own corners, 10 px each way.')}
+		${DO(`<div class="light" style="background:#f9fafb;padding:10px">${W({ title: 'Official accounts', cls: 'tally', body: post1 })}</div>`, 'The darker amber on light', 'signal-on-light, 4.94 on white.', 'fill')}
+		${DO(`<div class="row" style="align-items:center;gap:26px"><div><i class="big"></i>LIVE</div><div><i class="big stall"></i>STALLED</div><div><i class="big off"></i>IDLE</div><div><i class="big err"></i>ERROR</div></div>`, 'A second sign', 'A disc, a ring, a stated cause. Never hue alone.')}
+		${NO(`<button style="border:0;border-radius:6px;padding:9px 18px;background:var(--signal);color:#000;font:500 13px/1 var(--sans)">Save</button><i style="width:34px;height:20px;border-radius:10px;background:var(--signal);display:block"></i>`, 'Amber controls', 'Not a button, a switch, a selection or a focus ring.')}
+		${NO(W({ title: 'Official accounts', body: P({ text: 'Patch 1.08 is live. Notes: <a style="color:var(--signal)">example.com/patch</a>', fig: 'color:var(--signal)', m: [3, 64] }) }), 'Amber text', 'Not a link, a figure or a label.')}
+		${NO(W({ title: 'Official accounts', extra: icon('bell', 'color:var(--signal)') + icon('settings', 'color:var(--gold)'), body: post1 }), 'Coloured icons', 'No icon is amber or gold. The bell&rsquo;s shape shows its mode.')}
+		${NO(`<div class="mini">${mini({ title: 'X', style: 'border-color:#1d9bf0', head: 'background:#1d9bf033' })}${mini({ title: 'Reddit', style: 'border-color:#ff4500', head: 'background:#ff450033' })}${mini({ title: 'GitHub', style: 'border-color:#8957e5', head: 'background:#8957e533' })}${mini({ title: 'Discord', style: 'border-color:#00c950', head: 'background:#00c95033' })}</div>`, 'A colour per source', 'Or per widget, or per dashboard.')}
+		${NO(W({ title: 'Bug reports', light: 'err', style: 'border-color:var(--danger)', body: post2 }), 'A red frame', 'A lit frame means an arrival, and only that.')}
+		${NO(`<div class="white" style="gap:10px;display:flex !important;flex-direction:column;justify-content:center;align-items:center"><i style="width:36px;height:36px;border-radius:50%;background:#ffb000;display:block"></i><span style="font:500 12px/1 var(--mono);color:#ffb000">#FFB000 · 1.83</span></div>`, 'Signal on white', 'Use signal-on-light.', 'fill')}
+	</div>
+
+	<p class="eyebrow"><b>03 Typography</b> · Inter for what people wrote · JetBrains Mono for what the machine reports · tracked capitals for the frame</p>
+	<div class="plate"><div class="spec">
+		<span class="tok">text-body</span><span class="t-body">Ranked queue times look much better tonight. Whatever changed, keep it.</span><span class="how">Inter 14 / 20, 400 · foreground · post text, list titles, form values</span>
+		<span class="tok">text-name</span><span class="t-name">Nova Vale</span><span class="how">Inter 14 / 20, 600 · foreground · author names</span>
+		<span class="tok">text-meta</span><span class="t-meta">@novavale · Gaming · Trending</span><span class="how">Inter 12 / 16, 400 · muted-foreground · handles, descriptions, help</span>
+		<span class="tok">text-title</span><span class="t-title">Official accounts</span><span class="how">Inter 11 / 16, 600, capitals, +0.12 em · widget titles, dashboard name</span>
+		<span class="tok">text-report</span><span class="t-report">Encountered a rate-limit from X, expected to reset in 10 minutes.</span><span class="how">JetBrains Mono 12 / 18, 400 · foreground · error and empty lines</span>
+		<span class="tok">text-figure</span><span class="t-figure">14:02:07 &nbsp; 212 &nbsp; 5.8K &nbsp; 806K</span><span class="how">JetBrains Mono 11 / 16, 400, tabular · dim-foreground · timestamps, counts</span>
+		<span class="tok">text-label</span><span class="t-label">Error · 14:02:31</span><span class="how">JetBrains Mono 10 / 12, 500, capitals, +0.04 em · the label over a report</span>
+		<span class="tok" style="border:0">wordmark</span><span style="border:0">${img('wordmark.svg', 'height="16"', 'filter:invert(.93)')}</span><span class="how" style="border:0">Orbitron 500, capitals, +0.26 em · outlines only · sets nothing else</span>
+	</div></div>
+	<p class="sub">Dos and don&rsquo;ts</p>
+	<div class="dd">
+		${DO(W({ title: 'Official accounts', body: P({ text: 'Maintenance begins at 14:00 UTC.', m: [212, '5.8K'] }) }), 'One face per speaker', 'Inter for the post. Mono for its time and counts.')}
+		${DO(`<div style="display:grid;gap:14px;justify-items:start"><span class="t-title">Official accounts</span><span class="t-title">Bug reports</span><span class="t-title">X Home · Following</span></div>`, 'Capitals as a look', 'By text-transform, at 10 and 11 px. The text stays as typed.')}
+		${DO(`<div style="width:100%">${rep('Error · 14:02:31', 'since_id -&gt; 0, pages &gt;= 5', 'err')}</div>`, 'Ligatures off', 'An error line shows the characters it holds.')}
+		${NO(W({ title: 'Official accounts', body: P({ text: 'Maintenance begins at 14:00 UTC.', p: 'font:400 12.5px/1.5 var(--mono)', fig: 'font:400 12px/1 var(--sans);font-variant-numeric:normal', m: [212, '5.8K'] }) }), 'Faces swapped', 'Mono for post text. Inter for a time or a count.')}
+		${NO(`<div style="display:grid;gap:14px;justify-items:start"><span style="font:600 13px/1 Orbitron;letter-spacing:.1em">OFFICIAL ACCOUNTS</span><span class="t-title" style="line-height:1.6;text-align:left">No posts have arrived in this feed.</span><button style="border:1px solid var(--n-500);border-radius:6px;background:none;color:var(--fg);padding:8px 14px" class="t-title">Add widget</button></div>`, 'Orbitron, capital sentences', 'Orbitron sets one word. Capitals never set a sentence or a button.')}
+		${NO(`<div style="width:100%">${rep('Error · 14:02:31', '<span style="font-variant-ligatures:normal">since_id -&gt; 0, pages &gt;= 5</span>', 'err')}</div>`, 'Ligatures on', 'Two characters joined into one rewrite the line.')}
+	</div>
+
+	<p class="eyebrow"><b>04 Devices and composition</b> · no imagery of its own · the frame is the identity · every widget wears it the same way</p>
+	<div class="cols">
+		<div class="plate" style="flex-direction:row;gap:28px;align-items:center;flex:1">
+			<div class="anat">${W({ title: 'Official accounts', extra: icon('settings'), body: post1 + P({ time: '11:30:00', text: 'Maintenance begins at 14:00 UTC.', m: [212, '5.8K'] }) })}
+				<span class="pin" style="left:232px;top:9px">1</span><span class="pin" style="left:6px;top:8px">2</span><span class="pin" style="left:90px;top:46px">3</span><span class="pin" style="left:340px;top:46px">4</span><span class="pin" style="left:2px;top:120px">5</span></div>
+			<ul class="key">
+				<li><span class="pin">1</span><span><b>Hairline</b> · 1 px, border (n-300)</span></li>
+				<li><span class="pin">2</span><span><b>Corner tick</b> · the frame&rsquo;s own corner, 10 px each way, tick (gold-400)</span></li>
+				<li><span class="pin">3</span><span><b>Title</b> · text-title: 11 px capitals, tracked</span></li>
+				<li><span class="pin">4</span><span><b>Live light</b> · 6 px, steady. It does not pulse</span></li>
+				<li><span class="pin">5</span><span><b>Cell guides</b> · the grid&rsquo;s dotted lines, as they are</span></li>
+				<li><span class="pin" style="background:none;color:var(--fg-dim)">–</span><span>Struck: a status line, cell coordinates</span></li>
+			</ul></div>
+		<div class="plate"><div class="row" style="margin:auto 0;gap:30px;align-items:center"><div><i class="big"></i>LIVE · success</div><div><i class="big stall"></i>STALLED · signal</div><div><i class="big off"></i>IDLE, STARTING · n-600</div><div><i class="big err"></i>FAILING · destructive</div></div><small><b>THE LIVE LIGHT</b> · drawn at six times its size</small></div>
+		<div class="plate" style="align-items:center"><div class="zoom" style="margin:auto"><i></i><b></b></div><small><b>THE CORNER TICK</b> · eight times</small></div>
+	</div>
+	<p class="sub">Dos and don&rsquo;ts</p>
+	<div class="dd">
+		${DO(`<div class="mini">${mini({ title: 'Home' })}${mini({ title: 'Official', cls: 'tally', ph: 'linear-gradient(160deg,#1b1f2a,#2f3f5c 60%,#6b7fa6)' })}${mini({ title: 'Bugs', light: 'err', ph: 'linear-gradient(135deg,#00b894,#0984e3)' })}${mini({ title: 'Trending', ph: 'linear-gradient(135deg,#6c5ce7,#00cec9)' })}</div>`, 'One field', 'Every widget in the same frame, at the same weight.')}
+		${DO(W({ title: 'Clips', body: rep('Empty', 'No posts available.') }), 'A stated fact', 'An empty state is one mono line.')}
+		${DO(W({ title: 'Bug reports', light: 'err', body: rep('Error · 14:02:31', 'The X account cookies defined in configuration have expired.', 'err') + post2 }), 'The error above the posts', 'The posts it holds stay.')}
+		${NO(`<div class="mini">${mini({ title: 'Home' })}${mini({ title: 'Official', style: 'border:2px solid var(--gold);box-shadow:0 0 12px #d6ab3266', head: 'background:var(--polished)' })}${mini({ title: 'Bugs', ph: 'linear-gradient(135deg,#00b894,#0984e3)' })}${mini({ title: 'Trending', ph: 'linear-gradient(135deg,#6c5ce7,#00cec9)' })}</div>`, 'A widget of its own', '&ldquo;A widget that styles itself differently breaks the view.&rdquo;')}
+		${NO(W({ title: 'Official accounts', body: `<div style="position:relative;margin:8px;border:1px solid var(--hairline)">${INNER}${post1}<div class="t-label" style="padding:0 12px 8px">Post · 0001</div></div>` }), 'Devices inside a post', 'Every device stops at the frame.')}
+		${NO(W({ title: 'Clips', body: `<div style="height:100%;display:grid;place-content:center;justify-items:center;gap:8px;color:var(--fg-muted);text-align:center">${icon('inbox', 'width:36px;height:36px;stroke-width:1.5')}<span>Nothing here yet!<br>Posts will show up soon.</span></div>` }), 'A picture for an empty state', 'No illustration, icon or mascot. No promise.')}
+		${NO(W({ title: 'Official accounts', body: post1, foot: '<div class="t-label" style="padding:7px 12px;border-top:1px solid var(--hairline)">Last seen 14:02:07 · C04 R01 · 6×12</div>' }), 'A status line', 'Struck by the maker, with cell coordinates.')}
+		${NO(W({ title: 'SECTOR 04 // OFFICIAL', h2: 'font-family:var(--mono);color:#7CFC00', style: 'border-color:#3a5f0b', noticks: true, body: `<div style="position:relative;height:100%">${post1}<div style="position:absolute;inset:0;background:repeating-linear-gradient(#0000 0 2px,#7cfc0014 2px 3px)"></div><svg viewBox="0 0 40 40" style="position:absolute;right:14px;bottom:10px;width:44px;stroke:#7CFC00;fill:none"><circle cx="20" cy="20" r="12"/><path d="M20 2v12M20 26v12M2 20h12M26 20h12"/></svg></div>` }), 'A costume', 'Scanlines, a reticle, callsigns, terminal green.')}
+		${NO(W({ title: 'Official accounts', body: `<div style="padding:12px;display:grid;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="t-meta">Sentiment</span><b style="font:600 22px/1 var(--sans);color:#00c950">72%</b></div><svg viewBox="0 0 200 50" style="width:100%;height:38px;stroke:#00c950;fill:none;stroke-width:2"><path d="M0 40 30 32 60 36 90 20 120 26 150 10 200 14"/></svg><span class="t-meta">Trending up since 13:00</span></div>` }), 'Analysis', 'No scores, sentiment or charts of Overlord&rsquo;s own.')}
+	</div>
+
+	<p class="eyebrow"><b>05 Motion and sound</b> · the ground moves; the seat does not · one event, the tally · one sound, the chime · existing motion is kept</p>
+	<div class="cols">
+		<div class="plate" style="flex:1">
+			<div><div class="tl"><span style="width:2%;background:var(--signal);text-indent:0"></span><span style="width:30%;background:var(--signal)">Hold · 1200 ms</span><span style="width:68%;background:linear-gradient(90deg,var(--signal),var(--n-300));">Decay · 2720 ms, linear</span></div>
+			<div class="axis"><span>0 · on in 80 ms</span><span>1280</span><span>4000 ms</span></div></div>
+			<div class="frames">${[['0 ms · at rest', 0], ['80 ms · lit', 1], ['2640 ms · half', 0.5], ['4000 ms · at rest', 0]].map(([l, t]) => `<div>${W({ title: 'Official', cls: t ? 'tally' : '', style: `--t:${t}` })}<small>${l}</small></div>`).join('')}</div>
+			<small><b>THE TALLY</b> · a critical feed&rsquo;s frame, on arrival · an arrival while lit starts the hold again · under reduced motion: lit at once, held 4 s, off at once</small></div>
+		<div class="plate" style="width:420px">
+			<div style="margin:auto 0"><div class="chime"><i style="left:0;width:13.8%"></i><i style="left:19.7%;width:13.8%"></i></div><div class="axis abs"><span style="left:0">0</span><span style="left:19.7%">120</span><span style="left:33.5%">204 ms</span><span style="right:0">610 ms, the old chime&rsquo;s length</span></div></div>
+			<small><b>THE CHIME</b> · 1200 Hz, twice, 120 ms apart · attack 4 ms, decay 80 ms · sine · peak gain 0.18 · heard only from a critical feed&rsquo;s arrival</small></div>
+		<div class="plate" style="width:420px"><ul class="key" style="margin:auto 0">
+			<li><span><b>80 ms</b> · answers to the pointer</span></li><li><span><b>150 ms</b> · new chrome answering the user</span></li><li><span><b>300 ms</b> · an arrival (the dashboard&rsquo;s arrival_ms)</span></li><li><span><b>500 ms</b> · a value settling</span></li><li><span><b>4000 ms</b> · the tally</span></li>
+			<li><span><b>ease-out</b> · cubic-bezier(0.33, 1, 0.68, 1): everything that travels</span></li><li><span><b>linear</b> · everything that only fades</span></li></ul>
+			<small><b>DURATIONS AND EASING</b> · for motion that is added: none of it eases in, overshoots, springs, bounces or blinks · what moves in the app today keeps its motion</small></div>
+	</div>
+
+	<p class="eyebrow"><b>06 Voice</b> · a machine reporting, not a person talking · the words stay cold; the look carries the feeling</p>
+	<ol class="checks">
+		<li><b>Would a person say it this way in conversation?</b>Then rewrite it. Cut &ldquo;was&rdquo;, &ldquo;about&rdquo; and every other softener.</li>
+		<li><b>Is anyone in the sentence?</b>Remove &ldquo;I&rdquo;, &ldquo;we&rdquo;, &ldquo;you&rdquo; and &ldquo;your&rdquo;.</li>
+		<li><b>Is it exact, and does it stop?</b>The real name, the cause as it is, the expected change if known. Then nothing.</li>
+	</ol>
+	<div class="pairs">
+		${[
+			['Until 2026-12-15', 'X&rsquo;s rate limit was reached; it lifts in about 10 minutes.', 'The maker&rsquo;s', 'Encountered a rate-limit from X, expected to reset in 10 minutes.', '&ldquo;was&rdquo;, &ldquo;lifts&rdquo;, &ldquo;about&rdquo;: &ldquo;it sounds like it&rsquo;s coming from a human&rdquo;'],
+			['Live in the app', 'No items yet.', 'The maker&rsquo;s', 'No posts available.', '&ldquo;Yet&rdquo; promises an arrival.'],
+			['Live in the app', 'X rejected the session in X_COOKIES. Replace the cookies and restart Overlord', 'The maker&rsquo;s', 'The X account cookies defined in configuration have expired.', 'The cause, not the cure.'],
+			['Live in the app', 'X Home doesn&rsquo;t provide a list. Open the settings to choose a source that does.', 'Illustration', 'X Home provides no list.', 'A contraction and an instruction.'],
+			['Illustration', 'You&rsquo;re all caught up!', 'The maker&rsquo;s', 'No posts available.', 'A person addressed; an exclamation.'],
+			['Illustration', 'Feed online. Standing by.', 'Nothing', '<span style="color:var(--fg-dim)">A live feed shows its light.</span>', 'Military phrasing; a line with no fact. That styling is &ldquo;for look-only&rdquo;.']
+		].map(([a, x, b, y, why]) => `${rep(`Don&rsquo;t · ${a}`, x, 'err')}${rep(`Do · ${b}`, y)}<p>${why}</p>`).join('')}
+	</div>`;
+</script>
+</html>

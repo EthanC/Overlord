@@ -1,0 +1,42 @@
+<!--
+	Renders an `XPost` (payload type generated from server/src/sources/x/post.rs), the payload of
+	every X source: a post (`kit/Post.svelte`) with X's counts. Each X source points at this
+	component from its own `sources/<id>/index.ts`. In a widget whose `highlight_matches` option
+	is on (X Search offers it), the words its feed's search found the post by are marked.
+-->
+<script lang="ts">
+	import Bookmark from '@lucide/svelte/icons/bookmark';
+	import ChartNoAxesColumn from '@lucide/svelte/icons/chart-no-axes-column';
+	import Heart from '@lucide/svelte/icons/heart';
+	import MessageCircle from '@lucide/svelte/icons/message-circle';
+	import Repeat2 from '@lucide/svelte/icons/repeat-2';
+
+	import type { XPost } from '#lib/api/bindings/XPost.ts';
+	import { termMatcher } from '../kit/match';
+	import Post from '../kit/Post.svelte';
+	import type { PostMetric } from '../kit/post';
+	import type { SourceItemProps } from '../types';
+
+	let { item, payload, feed, options }: SourceItemProps<XPost> = $props();
+
+	/** One matcher a feed, shared by its rows (`termMatcher` keeps it). */
+	const highlight = $derived(options.highlight_matches ? termMatcher(feed.match_terms) : undefined);
+
+	/** Bookmarks, then views, go first where the post is too narrow for all five. */
+	const metrics = $derived.by((): PostMetric[] => {
+		const { replies, reposts, quotes, likes, views, bookmarks } = payload.metrics;
+		return [
+			{ icon: MessageCircle, value: replies, label: 'replies' },
+			// A quote is a repost with a comment; X counts them apart, its own page together.
+			{ icon: Repeat2, value: reposts + quotes, label: 'reposts' },
+			{ icon: Heart, value: likes, label: 'likes' },
+			// X reports no views for old posts.
+			...(views === undefined
+				? []
+				: [{ icon: ChartNoAxesColumn, value: views, label: 'views', drop: 'second' } as const]),
+			{ icon: Bookmark, value: bookmarks, label: 'bookmarks', drop: 'first' }
+		];
+	});
+</script>
+
+<Post {item} post={payload} {metrics} {highlight} />

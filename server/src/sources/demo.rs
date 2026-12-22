@@ -1,0 +1,1902 @@
+//! Demo source: synthetic social posts. It needs no credentials or configuration,
+//! exercises every part of the pipeline (backlog, live items, in-place updates,
+//! persisted state) and is the reference implementation for new sources. Its
+//! feeds are not shared: every demo widget gets its own posts. About a third of
+//! the posts carry a gallery of 1 to [`MAX_MEDIA`] generated pictures (SVG
+//! data URLs), animated images (GIF, APNG, WebP) and short clips, some only
+//! clips; about one such post in four is media-only, without text. The
+//! animations, clips and posters ship with the web app
+//! (`web/static/demo/`), so nothing is fetched from elsewhere. About one post
+//! in eight carries a note (context, a content warning or a correction), about
+//! one in four replies to one or more of the other demo authors, about one in
+//! six was reposted by some of them, and about one in six quotes a post by one
+//! of them (about one such quote in eight is unavailable, and about one in
+//! four quotes a post by a third author in turn). Most demo authors carry badges beside their name (a verified
+//! check, a bot tag, a staff shield, an organization's logo, ...). About one
+//! post (and quoted post) in three formats a few runs of
+//! words: bold, italic, underlined, struck through, inline code or a link, often
+//! several at once. About one in eight is structured: a heading now and then, a
+//! paragraph, a list (sometimes nested) and/or a code block, and now and then a
+//! block quote. About one post in four without a gallery links to a made-up
+//! article, shown as a link preview (mostly with a generated cover picture).
+//! About one post in eight without a gallery or link asks a question with a
+//! poll, shown as its results: options with a label, an emoji or both, open
+//! or closed, its votes growing while it is open.
+
+use std::{collections::VecDeque, time::Duration};
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use super::{
+    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedImage, FeedLinkPreview,
+    FeedListItem, FeedMedia, FeedNote, FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote,
+    FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedText, FeedUser, FeedVideo,
+    MAX_MEDIA, NewItem, Source, SourceMeta, SourceOutput,
+};
+
+pub struct DemoSource;
+
+/// Persisted between restarts via `FeedContext::{load,save}_state`.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct DemoState {
+    counter: u64,
+}
+
+/// Item payload. The web renderer is `web/src/lib/sources/demo/DemoItem.svelte`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DemoPost {
+    pub author: DemoAuthor,
+    /// Link to the post (`http(s)`): a click anywhere on the post outside its
+    /// links and controls opens it in a new tab, and so does its timestamp.
+    /// Absent in posts stored before posts had links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+    /// Who reposted the post, shown above it; absent on most posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repost: Option<FeedRepost>,
+    /// Whom the post replies to, shown above it; absent on most posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reply: Option<FeedReply>,
+    /// The post's text: plain, formatted (about one post in three) or
+    /// structured in blocks (about one in eight). Absent on a media-only post
+    /// (about one post with a gallery in four), which always has a gallery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub body: Option<FeedText>,
+    /// Pictures and videos attached to the post, in order; absent when there
+    /// are none (and in posts stored before galleries existed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedMedia>>")]
+    pub media: Vec<FeedMedia>,
+    /// A post by another author that this one quotes, shown inside it below
+    /// its text and gallery; absent on most posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quote: Option<FeedQuote>,
+    /// A preview of the page the post links to, shown inside it below its
+    /// text; absent on most posts (and on every post with a gallery).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link_preview: Option<FeedLinkPreview>,
+    /// The results of a poll the post asks (its text is the question), shown
+    /// inside it below its text; absent on most posts (and on every post with a
+    /// gallery or a link preview).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub poll: Option<FeedPoll>,
+    /// A note shown below the post; absent on most posts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<FeedNote>,
+    pub metrics: DemoMetrics,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DemoAuthor {
+    pub name: String,
+    pub handle: String,
+    /// Avatar background hue, 0-359.
+    pub avatar_hue: u16,
+    /// Avatar picture (an SVG data URL); a click opens it in the media viewer.
+    /// Absent in posts stored before authors had pictures, which show initials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub avatar: Option<String>,
+    /// Link to the author's profile (`http(s)`); their avatar, name and handle
+    /// open it in a new tab. Absent in posts stored before authors had links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+    /// Badges shown after the author's name, such as a verified check; absent
+    /// for some authors (and in posts stored before authors had badges).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedBadge>>")]
+    pub badges: Vec<FeedBadge>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DemoMetrics {
+    pub replies: u32,
+    pub reposts: u32,
+    pub likes: u32,
+}
+
+const BACKLOG: u64 = 12;
+const RECENT: usize = 20;
+/// Range of the random pause between posts, in milliseconds.
+const GAP_MS: std::ops::RangeInclusive<u64> = 1_000..=10_000;
+
+/// A random pause before the next post.
+fn gap() -> Duration {
+    Duration::from_millis(fastrand::u64(GAP_MS))
+}
+
+#[async_trait]
+impl Source for DemoSource {
+    fn meta(&self) -> SourceMeta {
+        SourceMeta {
+            id: "demo".into(),
+            name: "Demo".into(),
+            description: "Synthetic posts for trying out Overlord. No account needed.".into(),
+            fields: vec![],
+            output: SourceOutput::Feed,
+        }
+    }
+
+    fn shared(&self) -> bool {
+        false
+    }
+
+    async fn run(&self, ctx: FeedContext) -> anyhow::Result<()> {
+        let mut state: DemoState = ctx.load_state().await?;
+        let mut recent: VecDeque<(NewItem, DemoPost)> = VecDeque::with_capacity(RECENT);
+
+        if state.counter == 0 {
+            // Seed a backlog so a new widget is not empty: random gaps back from now.
+            let now = Utc::now();
+            let mut age = Duration::ZERO;
+            let times: Vec<DateTime<Utc>> = (0..BACKLOG)
+                .map(|_| {
+                    age += gap();
+                    now - age
+                })
+                .collect();
+            let backlog: Vec<NewItem> = times
+                .into_iter()
+                .rev()
+                .map(|published_at| {
+                    state.counter += 1;
+                    generate(state.counter, published_at).0
+                })
+                .collect();
+            ctx.emit(backlog).await?;
+            ctx.save_state(&state).await?;
+        }
+
+        while ctx.sleep(gap()).await {
+            state.counter += 1;
+            let (item, post) = generate(state.counter, Utc::now());
+            let mut batch = vec![item.clone()];
+
+            // Now and then, some engagement on a recent post.
+            if !recent.is_empty() && fastrand::u8(..) < 110 {
+                let index = fastrand::usize(..recent.len());
+                let (old, post) = &mut recent[index];
+                post.metrics.likes += fastrand::u32(1..25);
+                post.metrics.reposts += fastrand::u32(0..6);
+                post.metrics.replies += fastrand::u32(0..3);
+                if let Some(poll) = &mut post.poll {
+                    vote(poll, Utc::now());
+                }
+                old.payload = serde_json::to_value(&*post)?;
+                batch.push(old.clone());
+            }
+
+            if recent.len() == RECENT {
+                recent.pop_back();
+            }
+            recent.push_front((item, post));
+
+            ctx.emit(batch).await?;
+            ctx.save_state(&state).await?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) const AUTHORS: &[(&str, &str)] = &[
+    ("Ada Byte", "adabyte"),
+    ("Grace Loop", "graceloop"),
+    ("Linus Packet", "lpacket"),
+    ("Margo Stack", "margostack"),
+    ("Ken Thread 🧵", "kthread"),
+    ("Barbara Heap", "bheap"),
+    ("Dennis Pointer", "dpointer"),
+    ("Radia Mesh", "radiamesh"),
+];
+
+const WORDS: &[&str] = &[
+    "lorem",
+    "ipsum",
+    "dolor",
+    "sit",
+    "amet",
+    "consectetur",
+    "adipiscing",
+    "elit",
+    "sed",
+    "do",
+    "eiusmod",
+    "tempor",
+    "incididunt",
+    "ut",
+    "labore",
+    "et",
+    "dolore",
+    "magna",
+    "aliqua",
+    "enim",
+    "ad",
+    "minim",
+    "veniam",
+    "quis",
+    "nostrud",
+    "exercitation",
+    "ullamco",
+    "laboris",
+    "nisi",
+    "aliquip",
+    "ex",
+    "ea",
+    "commodo",
+    "consequat",
+    "duis",
+    "aute",
+    "irure",
+    "in",
+    "reprehenderit",
+    "voluptate",
+    "velit",
+    "esse",
+    "cillum",
+    "eu",
+    "fugiat",
+    "nulla",
+    "pariatur",
+    "excepteur",
+    "sint",
+    "occaecat",
+    "cupidatat",
+    "non",
+    "proident",
+    "sunt",
+    "culpa",
+    "qui",
+    "officia",
+    "deserunt",
+    "mollit",
+    "anim",
+    "id",
+    "est",
+    "laborum",
+];
+
+/// `count` random lorem words, the first capitalized.
+fn words(count: usize) -> String {
+    let words: Vec<&str> = (0..count)
+        .map(|_| WORDS[fastrand::usize(..WORDS.len())])
+        .collect();
+    let text = words.join(" ");
+    let mut chars = text.chars();
+    let first = chars.next().expect("text is not empty");
+    format!("{}{}", first.to_uppercase(), chars.as_str())
+}
+
+/// Lorem ipsum of `count` sentences, each 3-16 words long.
+fn sentences(count: std::ops::RangeInclusive<usize>) -> String {
+    let sentences: Vec<String> = (0..fastrand::usize(count))
+        .map(|_| format!("{}.", words(fastrand::usize(3..=16))))
+        .collect();
+    sentences.join(" ")
+}
+
+/// Lorem ipsum of 1-4 sentences.
+fn lorem() -> String {
+    sentences(1..=4)
+}
+
+/// One to three random marks on `span`: bold, italic, underline,
+/// strikethrough, inline code and a link to an `example.com` page, in any mix.
+fn format_span(mut span: FeedSpan) -> FeedSpan {
+    let marks = fastrand::usize(1..=3);
+    let mut kinds = [0u8, 1, 2, 3, 4, 5];
+    fastrand::shuffle(&mut kinds);
+    for kind in &kinds[..marks] {
+        span = match kind {
+            0 => span.bold(),
+            1 => span.italic(),
+            2 => span.underline(),
+            3 => span.strike(),
+            4 => span.code(),
+            _ => {
+                let slug = span.text.to_lowercase().replace(' ', "-");
+                span.link(format!("https://example.com/{slug}"))
+            }
+        };
+    }
+    span
+}
+
+/// `text` as spans, with zero to three runs of one to three words formatted
+/// ([`format_span`]), without the full stop that may end them.
+fn format_words(text: &str) -> Vec<FeedSpan> {
+    let words: Vec<&str> = text.split(' ').collect();
+    let mut spans = Vec::new();
+    let mut plain = String::new();
+    let mut runs = 0;
+    let mut index = 0;
+    while index < words.len() {
+        if index > 0 {
+            plain.push(' ');
+        }
+        if runs < 3 && fastrand::u8(..4) == 0 {
+            let len = fastrand::usize(1..=3).min(words.len() - index);
+            let run = words[index..index + len].join(" ");
+            let (run, stop) = match run.strip_suffix('.') {
+                Some(run) => (run.to_owned(), "."),
+                None => (run, ""),
+            };
+            if !plain.is_empty() {
+                spans.push(FeedSpan::new(std::mem::take(&mut plain)));
+            }
+            spans.push(format_span(FeedSpan::new(run)));
+            plain.push_str(stop);
+            runs += 1;
+            index += len;
+        } else {
+            plain.push_str(words[index]);
+            index += 1;
+        }
+    }
+    if !plain.is_empty() {
+        spans.push(FeedSpan::new(plain));
+    }
+    spans
+}
+
+/// The demo code blocks: language (if labelled) and code. One has a long line,
+/// to scroll sideways.
+const CODE: &[(Option<&str>, &str)] = &[
+    (
+        Some("rust"),
+        "fn main() {\n    let feed = Feed::new(\"demo\");\n    for item in feed.items() {\n        println!(\"{}\", item.title);\n    }\n}",
+    ),
+    (
+        Some("ts"),
+        "const store = feedStore(widget.feed.id);\n$effect(() => store.retain());",
+    ),
+    (
+        Some("sh"),
+        "curl -s 'https://example.com/api/v1/feeds/0193b6f0-0000-7000-8000-000000000000/items?limit=50' | jq '.items[].payload.body'",
+    ),
+    (
+        Some("json"),
+        "{\n  \"type\": \"code\",\n  \"text\": \"cargo test\",\n  \"language\": \"sh\"\n}",
+    ),
+    (
+        None,
+        "$ docker compose up -d\n[+] Running 3/3\n ✔ Container db      Healthy\n ✔ Container server  Started",
+    ),
+];
+
+/// Two to four list items of a few words each, some formatted.
+fn list_items() -> Vec<FeedListItem> {
+    (0..fastrand::usize(2..=4))
+        .map(|_| format_words(&words(fastrand::usize(2..=7))).into())
+        .collect()
+}
+
+/// A structured post: a heading now and then, a paragraph, then a bulleted or
+/// numbered list (whose last item sometimes holds a nested list), a code
+/// block, or both, and a block quote now and then.
+fn structured() -> FeedText {
+    let mut blocks = Vec::new();
+    if fastrand::bool() {
+        let level = fastrand::u8(1..=3);
+        blocks.push(FeedBlock::heading(
+            level,
+            [FeedSpan::new(words(fastrand::usize(2..=5)))],
+        ));
+    }
+    blocks.push(FeedBlock::paragraph(format_words(&sentences(1..=2))));
+    let (list, code) = match fastrand::u8(..3) {
+        0 => (true, false),
+        1 => (false, true),
+        _ => (true, true),
+    };
+    if list {
+        let mut items = list_items();
+        if fastrand::u8(..3) == 0 {
+            let nested = FeedBlock::bullets(list_items());
+            items.last_mut().expect("a list has items").0.push(nested);
+        }
+        blocks.push(if fastrand::bool() {
+            FeedBlock::bullets(items)
+        } else {
+            FeedBlock::numbered(if fastrand::u8(..4) == 0 { 3 } else { 1 }, items)
+        });
+    }
+    if code {
+        let (language, text) = CODE[fastrand::usize(..CODE.len())];
+        blocks.push(FeedBlock::code(text, language));
+    }
+    if fastrand::u8(..3) == 0 {
+        // After the paragraph, so the post still opens with its own words.
+        let quote = FeedBlock::blockquote([FeedBlock::paragraph(format_words(&sentences(1..=2)))]);
+        let paragraph = blocks
+            .iter()
+            .position(|b| matches!(b, FeedBlock::Paragraph { .. }))
+            .expect("a structured post has a paragraph");
+        let at = fastrand::usize(paragraph + 1..=blocks.len());
+        blocks.insert(at, quote);
+    }
+    FeedText::blocks(blocks)
+}
+
+/// Emoji a demo post may end with (the web app draws them with Twemoji): single
+/// ones, a skin tone, ZWJ sequences, a flag and one written with U+FE0F.
+const EMOJI: &[&str] = &[
+    "🎉",
+    "🚀",
+    "🔥",
+    "👀",
+    "✨",
+    "🙌",
+    "😅",
+    "🤔",
+    "☕",
+    "❤️",
+    "👍🏽",
+    "🧑‍💻",
+    "🏳️‍🌈",
+    "🇳🇱",
+];
+
+/// `count` random emoji, side by side.
+fn emoji_run(count: std::ops::RangeInclusive<usize>) -> String {
+    (0..fastrand::usize(count))
+        .map(|_| EMOJI[fastrand::usize(..EMOJI.len())])
+        .collect()
+}
+
+/// `text` with emoji between its words on about one post in three: one or
+/// two runs of one or two emoji, each after a word other than the last.
+fn emoji_between(text: &str) -> String {
+    let mut words: Vec<String> = text.split(' ').map(String::from).collect();
+    if words.len() < 2 || fastrand::u8(..3) != 0 {
+        return text.to_owned();
+    }
+    for _ in 0..fastrand::usize(1..=2) {
+        let index = fastrand::usize(..words.len() - 1);
+        words[index].push(' ');
+        words[index].push_str(&emoji_run(1..=2));
+    }
+    words.join(" ")
+}
+
+/// One to three emoji after a space on about one post in four, else nothing.
+fn emoji_tail() -> String {
+    if fastrand::u8(..4) != 0 {
+        return String::new();
+    }
+    format!(" {}", emoji_run(1..=3))
+}
+
+/// About one post in eight is [`structured`]. Otherwise lorem ipsum
+/// ([`lorem`]), with a few runs of words formatted ([`format_words`]) on
+/// about one post in three, emoji between the words of about one in three
+/// ([`emoji_between`]) and at the end of about one in four ([`emoji_tail`]).
+fn body() -> FeedText {
+    if fastrand::u8(..8) == 0 {
+        return structured();
+    }
+    let text = emoji_between(&lorem());
+    let tail = emoji_tail();
+    if fastrand::u8(..3) != 0 {
+        return format!("{text}{tail}").into();
+    }
+    let mut spans = format_words(&text);
+    if spans == [FeedSpan::new(text.clone())] {
+        return format!("{text}{tail}").into();
+    }
+    if !tail.is_empty() {
+        match spans.last_mut() {
+            Some(last) if last == &FeedSpan::new(last.text.clone()) => last.text.push_str(&tail),
+            _ => spans.push(FeedSpan::new(tail)),
+        }
+    }
+    FeedText::rich(spans)
+}
+
+/// How many items a post with a gallery has: mostly a few, now and then many.
+fn media_count() -> usize {
+    match fastrand::u8(..100) {
+        0..=34 => 1,
+        35..=49 => 2,
+        50..=61 => 3,
+        62..=73 => 4,
+        74..=87 => fastrand::usize(5..=9),
+        _ => fastrand::usize(10..=MAX_MEDIA),
+    }
+}
+
+/// Intrinsic sizes of the pictures: square, landscape and portrait.
+const SIZES: &[(u32, u32)] = &[
+    (1200, 1200),
+    (1200, 900),
+    (900, 1200),
+    (1600, 900),
+    (900, 1600),
+    (1200, 800),
+    (800, 1200),
+    (2400, 800),
+];
+
+/// A colour's name for the alt text, by hue.
+fn hue_name(hue: u16) -> &'static str {
+    match hue {
+        0..=14 | 345.. => "red",
+        15..=44 => "orange",
+        45..=69 => "yellow",
+        70..=159 => "green",
+        160..=194 => "teal",
+        195..=254 => "blue",
+        255..=289 => "purple",
+        _ => "pink",
+    }
+}
+
+/// Percent-encodes the characters an SVG data URL cannot hold as they are.
+fn svg_data_url(svg: &str) -> String {
+    let mut url = String::from("data:image/svg+xml,");
+    for c in svg.chars() {
+        match c {
+            '%' => url.push_str("%25"),
+            '#' => url.push_str("%23"),
+            '<' => url.push_str("%3C"),
+            '>' => url.push_str("%3E"),
+            '"' => url.push_str("%22"),
+            ' ' => url.push_str("%20"),
+            c => url.push(c),
+        }
+    }
+    url
+}
+
+/// An abstract picture: a diagonal gradient with a few translucent circles.
+fn picture() -> FeedImage {
+    let (width, height) = SIZES[fastrand::usize(..SIZES.len())];
+    picture_sized(width, height)
+}
+
+/// An abstract picture of `width` by `height` (see [`picture`]).
+pub(super) fn picture_sized(width: u32, height: u32) -> FeedImage {
+    let from = fastrand::u16(..360);
+    let to = (from + fastrand::u16(40..160)) % 360;
+    let circles = fastrand::usize(2..=5);
+    let mut svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' \
+         viewBox='0 0 {width} {height}'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>\
+         <stop offset='0' stop-color='hsl({from},70%,58%)'/>\
+         <stop offset='1' stop-color='hsl({to},65%,32%)'/></linearGradient></defs>\
+         <rect width='{width}' height='{height}' fill='url(#g)'/>"
+    );
+    let short = width.min(height);
+    for _ in 0..circles {
+        let hue = fastrand::u16(..360);
+        svg.push_str(&format!(
+            "<circle cx='{}' cy='{}' r='{}' fill='hsl({hue},80%,72%)' fill-opacity='0.45'/>",
+            fastrand::u32(..width),
+            fastrand::u32(..height),
+            fastrand::u32(short / 12..short / 3),
+        ));
+    }
+    svg.push_str("</svg>");
+    FeedImage::new(svg_data_url(&svg))
+        .size(width, height)
+        .alt(format!(
+            "Abstract {} to {} gradient with {circles} circles",
+            hue_name(from),
+            hue_name(to)
+        ))
+}
+
+/// The demo animations: file in `web/static/demo/`, size and description.
+const ANIMATIONS: &[(&str, u32, u32, &str)] = &[
+    (
+        "life.gif",
+        320,
+        320,
+        "Amber cells of the Game of Life flickering on slate",
+    ),
+    (
+        "spiral.png",
+        240,
+        240,
+        "A spiral of red, gold and green slowly turning",
+    ),
+    (
+        "drift.webp",
+        400,
+        225,
+        "Bands of blue, gold, violet and red drifting sideways",
+    ),
+];
+
+/// Animation `index` of [`ANIMATIONS`] as an image. It is flagged as animated:
+/// the web app would not know the APNG and the WebP are, by their names.
+fn animation(index: usize) -> FeedImage {
+    let (file, width, height, alt) = ANIMATIONS[index % ANIMATIONS.len()];
+    FeedImage::new(format!("/demo/{file}"))
+        .size(width, height)
+        .alt(alt)
+        .animated(true)
+}
+
+/// A gallery image: mostly a generated picture, now and then an animation.
+fn image() -> FeedImage {
+    if fastrand::u8(..6) == 0 {
+        animation(fastrand::usize(..ANIMATIONS.len()))
+    } else {
+        picture()
+    }
+}
+
+/// The demo clips: file name in `web/static/demo/` (`<name>.mp4`, poster
+/// `<name>.webp`), size, length in seconds and description.
+const CLIPS: &[(&str, u32, u32, f64, &str)] = &[
+    (
+        "aurora",
+        1280,
+        720,
+        8.0,
+        "Purple, teal, pink and gold gradients drifting, with a soft hum",
+    ),
+    (
+        "tide",
+        720,
+        1280,
+        6.0,
+        "Rings of deep blue, sea green and sand pulsing outwards",
+    ),
+    (
+        "bloom",
+        720,
+        720,
+        5.0,
+        "A spiral of coral, gold and violet turning",
+    ),
+    (
+        "ember",
+        960,
+        540,
+        10.0,
+        "Circles of navy, mint and amber swirling, with a wavering tone",
+    ),
+];
+
+/// Clip `index` of [`CLIPS`] as a video.
+fn clip(index: usize) -> FeedVideo {
+    let (name, width, height, duration, alt) = CLIPS[index % CLIPS.len()];
+    FeedVideo::new(format!("/demo/{name}.mp4"))
+        .poster(format!("/demo/{name}.webp"))
+        .size(width, height)
+        .duration(duration)
+        .alt(alt)
+}
+
+/// `count` different clips (repeating once all have been used), in random order.
+fn clips(count: usize) -> Vec<FeedVideo> {
+    let mut order: Vec<usize> = (0..CLIPS.len()).collect();
+    fastrand::shuffle(&mut order);
+    (0..count).map(|i| clip(order[i % order.len()])).collect()
+}
+
+/// A post's gallery: images (pictures and animations) only half of the time,
+/// else one or more clips, alone or among images.
+fn gallery() -> Vec<FeedMedia> {
+    match fastrand::u8(..100) {
+        0..=41 => (0..media_count()).map(|_| image().into()).collect(),
+        42..=49 => vec![animation(fastrand::usize(..ANIMATIONS.len())).into()],
+        50..=74 => clips(1).into_iter().map(Into::into).collect(),
+        75..=86 => clips(fastrand::usize(2..=4))
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+        _ => {
+            let mut media: Vec<FeedMedia> = (0..fastrand::usize(1..=5))
+                .map(|_| image().into())
+                .collect();
+            for video in clips(fastrand::usize(1..=2)) {
+                media.insert(fastrand::usize(..=media.len()), video.into());
+            }
+            media
+        }
+    }
+}
+
+/// The demo notes: tone, title and text.
+const NOTES: &[(FeedNoteTone, Option<&str>, &str)] = &[
+    (
+        FeedNoteTone::Info,
+        Some("Readers added context"),
+        "Lorem ipsum is placeholder text, adapted from Cicero's De finibus bonorum et malorum.",
+    ),
+    (
+        FeedNoteTone::Info,
+        None,
+        "This post was edited after it was published.",
+    ),
+    (
+        FeedNoteTone::Warning,
+        Some("Content warning"),
+        "This post contains flashing animations.",
+    ),
+    (
+        FeedNoteTone::Destructive,
+        Some("Disputed"),
+        "Independent reviewers found that the claims in this post are not supported by the \
+         available evidence.",
+    ),
+];
+
+/// A note for about one post in eight.
+fn note() -> Option<FeedNote> {
+    if fastrand::u8(..8) != 0 {
+        return None;
+    }
+    let (tone, title, text) = NOTES[fastrand::usize(..NOTES.len())];
+    let note = FeedNote::new(text).tone(tone);
+    Some(match title {
+        Some(title) => note.title(title),
+        None => note,
+    })
+}
+
+/// The demo articles: site name (none for some, which show their host), page
+/// URL, title and description (none for some).
+pub(super) const ARTICLES: &[(Option<&str>, &str, &str, Option<&str>)] = &[
+    (
+        Some("Example News"),
+        "https://news.example.com/2026/12/lorem-ipsum-turns-500",
+        "Lorem ipsum turns 500: the story of the world's favourite placeholder",
+        Some(
+            "How a scrambled passage of Cicero became the text every typesetter, designer and \
+             developer reaches for, and why nobody has replaced it.",
+        ),
+    ),
+    (
+        Some("Example Engineering"),
+        "https://blog.example.org/posts/realtime-feeds-without-the-pain",
+        "Realtime feeds without the pain",
+        Some(
+            "Subscribe first, then fetch: a small protocol that keeps live lists consistent \
+             across reconnects, with no events lost in between.",
+        ),
+    ),
+    (
+        Some("Example Docs"),
+        "https://docs.example.net/guides/grid-layouts",
+        "Guide: designing dashboards on a 24-column grid",
+        Some("Sizes, gaps and breakpoints that keep widgets readable on any screen."),
+    ),
+    (
+        None,
+        "https://example.com/research/attention-spans",
+        "Do we really read less than we used to?",
+        Some(
+            "A look at two decades of reading studies suggests the answer is more complicated \
+             than the headlines.",
+        ),
+    ),
+    (
+        Some("Example Weekly"),
+        "https://weekly.example.org/issue/214",
+        "Issue 214: tiny tools, big ideas",
+        None,
+    ),
+    (
+        Some("Example Labs"),
+        "https://labs.example.com/projects/gradient-garden",
+        "Gradient Garden: generative art from a handful of circles",
+        Some(
+            "Every picture in this gallery is a gradient and a few translucent circles, drawn \
+             as SVG in under a kilobyte.",
+        ),
+    ),
+];
+
+/// For about one post in four: a preview of one of the demo [`ARTICLES`],
+/// mostly with a cover picture (a generated one, 1200 by 630 px, the usual
+/// size of a page's preview image).
+fn link_preview() -> Option<FeedLinkPreview> {
+    if fastrand::u8(..4) != 0 {
+        return None;
+    }
+    let (site, url, title, description) = ARTICLES[fastrand::usize(..ARTICLES.len())];
+    let mut preview = FeedLinkPreview::new(url).title(title);
+    if let Some(site) = site {
+        preview = preview.site_name(site);
+    }
+    if let Some(description) = description {
+        preview = preview.description(description);
+    }
+    if fastrand::u8(..5) != 0 {
+        preview = preview.image(picture_sized(1200, 630));
+    }
+    Some(preview)
+}
+
+/// A demo poll's option: its emoji and its label.
+type PollChoice = (Option<&'static str>, Option<&'static str>);
+
+/// The demo polls: a question and its options.
+const POLLS: &[(&str, &[PollChoice])] = &[
+    (
+        "Tabs or spaces?",
+        &[
+            (None, Some("Tabs")),
+            (None, Some("Spaces")),
+            (Some("🤷"), Some("Whatever the formatter says")),
+        ],
+    ),
+    (
+        "How are you feeling about the release?",
+        &[
+            (Some("🚀"), None),
+            (Some("😬"), None),
+            (Some("🔥"), None),
+            (Some("😴"), None),
+        ],
+    ),
+    (
+        "Which language should the next workshop cover?",
+        &[
+            (Some("🦀"), Some("Rust")),
+            (Some("🐹"), Some("Go")),
+            (Some("🐍"), Some("Python")),
+            (Some("🟦"), Some("TypeScript")),
+            (None, Some("Zig")),
+            (None, Some("Something else (tell me in the replies)")),
+        ],
+    ),
+    (
+        "Coffee or tea while debugging?",
+        &[
+            (Some("☕"), Some("Coffee")),
+            (Some("🍵"), Some("Tea")),
+            (Some("💧"), Some("Water, I'm fine")),
+        ],
+    ),
+    (
+        "Ship it on a Friday?",
+        &[
+            (Some("✅"), Some("Yes")),
+            (Some("❌"), Some("No")),
+            (Some("👀"), Some("Only with a rollback plan")),
+        ],
+    ),
+    (
+        "Best time for the team sync?",
+        &[
+            (None, Some("9:00")),
+            (None, Some("11:00")),
+            (None, Some("14:00")),
+            (None, Some("16:30")),
+            (None, Some("Can it be an email?")),
+        ],
+    ),
+];
+
+/// How a demo poll's voting goes: closed (it ended up to 3 days ago), open
+/// (it ends 10 minutes to 3 days from now) or open-ended (no end time).
+fn poll_end(published_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    match fastrand::u8(..4) {
+        0 => Some(published_at - chrono::Duration::minutes(fastrand::i64(1..=3 * 24 * 60))),
+        1 | 2 => Some(published_at + chrono::Duration::minutes(fastrand::i64(10..=3 * 24 * 60))),
+        _ => None,
+    }
+}
+
+/// For about one post in eight: a question (the post's text) and its poll's
+/// results, from the demo [`POLLS`]. Most give each option's votes and the
+/// total; some only the options' votes, a few no votes at all.
+fn poll(published_at: DateTime<Utc>) -> Option<(&'static str, FeedPoll)> {
+    if fastrand::u8(..8) != 0 {
+        return None;
+    }
+    let (question, choices) = POLLS[fastrand::usize(..POLLS.len())];
+    let counted = fastrand::u8(..10) != 0;
+    let options = choices.iter().map(|&(emoji, label)| {
+        let mut option = FeedPollOption::new();
+        if let Some(emoji) = emoji {
+            option = option.emoji(emoji);
+        }
+        if let Some(label) = label {
+            option = option.label(label);
+        }
+        if counted {
+            option = option.votes(fastrand::u32(0..=400));
+        }
+        option
+    });
+    let mut poll = FeedPoll::new(options);
+    if counted && fastrand::u8(..4) != 0 {
+        let total = poll.options.iter().filter_map(|o| o.votes).sum();
+        poll = poll.total_votes(total);
+    }
+    if let Some(end) = poll_end(published_at) {
+        poll = poll.ends_at(end);
+    }
+    Some((question, poll))
+}
+
+/// A few more votes on a `poll` that is still open at `now`, kept in its total.
+fn vote(poll: &mut FeedPoll, now: DateTime<Utc>) {
+    if poll.ends_at.is_some_and(|end| end <= now) || poll.options.is_empty() {
+        return;
+    }
+    let index = fastrand::usize(..poll.options.len());
+    let Some(votes) = &mut poll.options[index].votes else {
+        return;
+    };
+    let more = fastrand::u32(1..=20);
+    *votes += more;
+    if let Some(total) = &mut poll.total_votes {
+        *total += more;
+    }
+}
+
+/// The avatar hue of the demo author with `handle`.
+pub(super) fn avatar_hue(handle: &str) -> u16 {
+    (handle.bytes().map(u16::from).sum::<u16>() * 37) % 360
+}
+
+/// The avatar picture of the demo author `name` with `handle`: their initials
+/// (each word's first letter or digit, so not an emoji) on a radial gradient
+/// of their hue, 256 px square, as an SVG data URL.
+pub(super) fn avatar(name: &str, handle: &str) -> String {
+    let hue = avatar_hue(handle);
+    let initials: String = name
+        .split_whitespace()
+        .filter_map(|part| part.chars().find(|c| c.is_alphanumeric()))
+        .take(2)
+        .collect();
+    svg_data_url(&format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='256' height='256' viewBox='0 0 256 256'>\
+         <defs><radialGradient id='a' cx='0.3' cy='0.25' r='0.9'>\
+         <stop offset='0' stop-color='hsl({hue},70%,68%)'/>\
+         <stop offset='1' stop-color='hsl({},60%,30%)'/></radialGradient></defs>\
+         <rect width='256' height='256' fill='url(#a)'/>\
+         <text x='128' y='128' dy='0.35em' text-anchor='middle' font-family='system-ui,sans-serif' \
+         font-size='104' font-weight='600' fill='white'>{initials}</text></svg>",
+        (hue + 40) % 360
+    ))
+}
+
+/// The badges of the demo author with `handle`: every kind there is, spread
+/// over the authors, and none for some of them.
+fn badges(handle: &str) -> Vec<FeedBadge> {
+    match handle {
+        "adabyte" => vec![FeedBadge::verified()],
+        "graceloop" => vec![
+            FeedBadge::verified(),
+            FeedBadge::new("Staff").icon(FeedBadgeIcon::Shield),
+        ],
+        "margostack" => vec![
+            FeedBadge::new("Verified organization")
+                .icon(FeedBadgeIcon::Check)
+                .tone(FeedBadgeTone::Warning),
+        ],
+        "kthread" => vec![FeedBadge::new("Bot").tone(FeedBadgeTone::Info)],
+        "dpointer" => vec![
+            FeedBadge::new("Subscriber")
+                .icon(FeedBadgeIcon::Star)
+                .tone(FeedBadgeTone::Warning),
+            FeedBadge::new("Protected account").icon(FeedBadgeIcon::Lock),
+        ],
+        "radiamesh" => vec![
+            FeedBadge::verified(),
+            FeedBadge::new("Member of Example Labs").image(lab_logo()),
+            FeedBadge::new("Mod").tone(FeedBadgeTone::Success),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// The logo of a made-up organization, for a picture badge: a rounded square
+/// with a flask's outline, as an SVG data URL.
+fn lab_logo() -> String {
+    svg_data_url(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'>\
+         <rect width='64' height='64' rx='14' fill='hsl(265,70%,52%)'/>\
+         <path d='M26 14h12M28 14v14L17 47a4 4 0 0 0 3.5 6h23a4 4 0 0 0 3.5-6L36 28V14' \
+         fill='none' stroke='white' stroke-width='5' stroke-linecap='round' \
+         stroke-linejoin='round'/></svg>",
+    )
+}
+
+/// The (made-up) profile page of the demo author with `handle`.
+pub(super) fn profile_url(handle: &str) -> String {
+    format!("https://example.com/@{handle}")
+}
+
+/// The (made-up) page of post `id` by the demo author with `handle`.
+fn post_url(handle: &str, id: impl std::fmt::Display) -> String {
+    format!("{}/posts/{id}", profile_url(handle))
+}
+
+/// The demo author at `index` of [`AUTHORS`], as someone a post names.
+fn author_user(index: usize) -> FeedUser {
+    let (name, handle) = AUTHORS[index];
+    FeedUser::new(name)
+        .handle(handle)
+        .avatar_hue(avatar_hue(handle))
+        .avatar(avatar(name, handle))
+        .url(profile_url(handle))
+        .badges(badges(handle))
+}
+
+/// `count` different authors other than `author` (an index into [`AUTHORS`]).
+fn other_authors(author: usize, count: usize) -> Vec<FeedUser> {
+    let mut others: Vec<usize> = (0..AUTHORS.len()).filter(|&i| i != author).collect();
+    fastrand::shuffle(&mut others);
+    others.into_iter().take(count).map(author_user).collect()
+}
+
+/// For about one post in four, by `author` (an index into [`AUTHORS`]): a reply to
+/// one other author, sometimes to two to four.
+fn reply(author: usize) -> Option<FeedReply> {
+    if fastrand::u8(..4) != 0 {
+        return None;
+    }
+    let count = match fastrand::u8(..10) {
+        0..=5 => 1,
+        6..=7 => 2,
+        _ => fastrand::usize(3..=4),
+    };
+    Some(FeedReply::new(other_authors(author, count)))
+}
+
+/// For about one post in six, by `author`: reposted by one other author,
+/// sometimes by two or three.
+fn repost(author: usize) -> Option<FeedRepost> {
+    if fastrand::u8(..6) != 0 {
+        return None;
+    }
+    let count = if fastrand::u8(..10) < 7 {
+        1
+    } else {
+        fastrand::usize(2..=3)
+    };
+    Some(FeedRepost::new(other_authors(author, count)))
+}
+
+/// For about one post in six, by `author` and published at `published_at`: a
+/// quote of an earlier post by another author ([`quoted_post`]). About one
+/// such post in four quotes an earlier post in turn, by a third author, which
+/// holds none.
+fn quote(author: usize, published_at: DateTime<Utc>) -> Option<FeedQuote> {
+    if fastrand::u8(..6) != 0 {
+        return None;
+    }
+    let (quoted, quote) = quoted_post(&[author], published_at)?;
+    let Some(at) = quote.published_at.filter(|_| fastrand::u8(..4) == 0) else {
+        return Some(quote);
+    };
+    Some(match quoted_post(&[author, quoted], at) {
+        Some((_, nested)) => quote.quote(nested),
+        None => quote,
+    })
+}
+
+/// A post quoted by one published at `published_at`, with its author (an index
+/// into [`AUTHORS`], none of `authors`): an earlier post (5 minutes to 3 days
+/// before), its text with a gallery now and then, or only a gallery. About one
+/// in eight is unavailable (for no given reason, deleted, private or blocked)
+/// and keeps only its link.
+fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize, FeedQuote)> {
+    let others: Vec<usize> = (0..AUTHORS.len())
+        .filter(|index| !authors.contains(index))
+        .collect();
+    let author = *fastrand::choice(&others)?;
+    let age = Duration::from_secs(fastrand::u64(5 * 60..=3 * 24 * 60 * 60));
+    let url = post_url(AUTHORS[author].1, fastrand::u32(..));
+    if fastrand::u8(..8) == 0 {
+        let reason = [
+            FeedQuoteUnavailable::Unknown,
+            FeedQuoteUnavailable::Deleted,
+            FeedQuoteUnavailable::Private,
+            FeedQuoteUnavailable::Blocked,
+        ][fastrand::usize(..4)];
+        return Some((author, FeedQuote::unavailable(reason).url(url)));
+    }
+    let quote = FeedQuote::new(author_user(author))
+        .published_at(published_at - age)
+        .url(url);
+    let quote = match fastrand::u8(..10) {
+        0..=5 => quote.text(body()),
+        6..=8 => quote.text(body()).media(gallery()),
+        _ => quote.media(gallery()),
+    };
+    Some((author, quote))
+}
+
+fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
+    let author = fastrand::usize(..AUTHORS.len());
+    let (name, handle) = AUTHORS[author];
+    let media = if fastrand::u8(..) < 90 {
+        gallery()
+    } else {
+        Vec::new()
+    };
+    // About one post with a gallery in four is media-only: it has no text.
+    let mut body = (media.is_empty() || fastrand::u8(..4) != 0).then(body);
+    // A post links to an article only without a gallery, as most networks show
+    // a link's preview only then; and asks a poll only without either, as most
+    // networks allow a poll only alone.
+    let link_preview = if media.is_empty() {
+        link_preview()
+    } else {
+        None
+    };
+    let poll = if media.is_empty() && link_preview.is_none() {
+        poll(published_at).map(|(question, poll)| {
+            body = Some(question.into());
+            poll
+        })
+    } else {
+        None
+    };
+    let post = DemoPost {
+        author: DemoAuthor {
+            name: name.into(),
+            handle: handle.into(),
+            avatar_hue: avatar_hue(handle),
+            avatar: Some(avatar(name, handle)),
+            url: Some(profile_url(handle)),
+            badges: badges(handle),
+        },
+        url: Some(post_url(handle, n)),
+        repost: repost(author),
+        reply: reply(author),
+        body,
+        media,
+        quote: quote(author, published_at),
+        link_preview,
+        poll,
+        note: note(),
+        metrics: DemoMetrics {
+            replies: fastrand::u32(0..10),
+            reposts: fastrand::u32(0..30),
+            likes: fastrand::u32(0..200),
+        },
+    };
+    let item = NewItem {
+        external_id: format!("demo-{n}"),
+        published_at,
+        payload: serde_json::to_value(&post).expect("DemoPost serializes"),
+    };
+    (item, post)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources::{
+        MAX_BADGE_LABEL, MAX_BADGES, MAX_LINK_DESCRIPTION, MAX_LINK_TITLE, MAX_NOTE_TEXT,
+        MAX_NOTE_TITLE, MAX_POLL_LABEL, MAX_POLL_OPTIONS, MAX_QUOTE_TEXT,
+    };
+
+    #[test]
+    fn lorem_is_capitalized_sentences_of_varied_length() {
+        let bodies: Vec<String> = (0..200).map(|_| lorem()).collect();
+        for body in &bodies {
+            assert!(body.ends_with('.'), "{body}");
+            for sentence in body.split(". ") {
+                let sentence = sentence.trim_end_matches('.');
+                assert!(sentence.chars().next().unwrap().is_uppercase(), "{body}");
+                let words = sentence.split(' ').count();
+                assert!((3..=16).contains(&words), "{body}");
+            }
+        }
+        let lengths: std::collections::HashSet<usize> = bodies.iter().map(String::len).collect();
+        assert!(lengths.len() > 10, "bodies vary in length");
+    }
+
+    #[test]
+    fn some_bodies_are_formatted_with_combined_marks() {
+        let bodies: Vec<FeedText> = (0..2000).map(|_| body()).collect();
+        let spans: Vec<&FeedSpan> = bodies
+            .iter()
+            .filter_map(|body| match body {
+                FeedText::Rich(spans) => Some(spans),
+                FeedText::Plain(_) | FeedText::Blocks(_) => None,
+            })
+            .flatten()
+            .collect();
+        let rich = bodies
+            .iter()
+            .filter(|body| matches!(body, FeedText::Rich(_)))
+            .count();
+        assert!(
+            (350..850).contains(&rich),
+            "{rich} of 2000 bodies are formatted"
+        );
+        let mut with_emoji = 0;
+        let mut emoji_inside = 0;
+        for body in bodies.iter().filter(|b| !matches!(b, FeedText::Blocks(_))) {
+            let plain = body.to_plain();
+            // Emoji are the only characters outside ASCII.
+            let text = plain.trim_end_matches(|c: char| !c.is_ascii());
+            if text.len() < plain.len() {
+                with_emoji += 1;
+                assert!(text.ends_with(". "), "{plain}");
+            }
+            let text = text.trim_end();
+            assert!(text.ends_with('.'), "{plain}");
+            if !text.is_ascii() {
+                emoji_inside += 1;
+            }
+            assert!(!plain.contains("  "), "{plain}");
+        }
+        assert!(
+            (250..650).contains(&with_emoji),
+            "{with_emoji} of 2000 bodies end with emoji"
+        );
+        assert!(
+            (400..800).contains(&emoji_inside),
+            "{emoji_inside} of 2000 bodies have emoji between words"
+        );
+        let marks = |span: &FeedSpan| {
+            [
+                span.bold,
+                span.italic,
+                span.underline,
+                span.strike,
+                span.code,
+                span.link.is_some(),
+            ]
+        };
+        for index in 0..6 {
+            assert!(spans.iter().any(|span| marks(span)[index]));
+        }
+        assert!(
+            spans
+                .iter()
+                .any(|span| marks(span).iter().filter(|on| **on).count() > 1)
+        );
+        for span in &spans {
+            assert!(!span.text.is_empty());
+            let formatted = marks(span).iter().any(|on| *on);
+            if formatted {
+                assert_eq!(span.text.trim(), span.text, "{span:?}");
+                assert!(!span.text.ends_with('.'), "{span:?}");
+            }
+            if let Some(link) = &span.link {
+                assert!(link.starts_with("https://example.com/"), "{link}");
+            }
+        }
+    }
+
+    #[test]
+    fn some_bodies_are_structured() {
+        let structured: Vec<Vec<FeedBlock>> = (0..2000)
+            .filter_map(|_| match body() {
+                FeedText::Blocks(blocks) => Some(blocks),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            (150..380).contains(&structured.len()),
+            "{} of 2000 bodies are structured",
+            structured.len()
+        );
+        let all: Vec<&FeedBlock> = structured.iter().flatten().collect();
+        assert!(all.iter().any(|b| matches!(b, FeedBlock::Heading { .. })));
+        assert!(
+            all.iter()
+                .any(|b| matches!(b, FeedBlock::List { ordered: true, .. }))
+        );
+        assert!(
+            all.iter()
+                .any(|b| matches!(b, FeedBlock::List { ordered: false, .. }))
+        );
+        assert!(all.iter().any(|b| matches!(b, FeedBlock::Code { .. })));
+        assert!(
+            all.iter()
+                .any(|b| matches!(b, FeedBlock::Blockquote { .. }))
+        );
+        let nested = |block: &&FeedBlock| match block {
+            FeedBlock::List { items, .. } => items
+                .iter()
+                .any(|item| item.0.iter().any(|b| matches!(b, FeedBlock::List { .. }))),
+            _ => false,
+        };
+        assert!(all.iter().any(nested));
+        for blocks in &structured {
+            assert!(matches!(
+                blocks
+                    .iter()
+                    .find(|b| !matches!(b, FeedBlock::Heading { .. })),
+                Some(FeedBlock::Paragraph { .. })
+            ));
+            assert!(
+                blocks
+                    .iter()
+                    .any(|b| matches!(b, FeedBlock::List { .. } | FeedBlock::Code { .. }))
+            );
+            for block in blocks {
+                if let FeedBlock::Heading { level, .. } = block {
+                    assert!((1..=3).contains(level));
+                }
+                if let FeedBlock::List { items, .. } = block {
+                    assert!((2..=4).contains(&items.len()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn galleries_hold_one_to_max_media() {
+        let counts: Vec<usize> = (0..2000).map(|_| media_count()).collect();
+        assert!(counts.iter().all(|n| (1..=MAX_MEDIA).contains(n)));
+        assert!(counts.contains(&1) && counts.contains(&MAX_MEDIA));
+    }
+
+    #[test]
+    fn galleries_mix_pictures_and_clips() {
+        let galleries: Vec<Vec<FeedMedia>> = (0..2000).map(|_| gallery()).collect();
+        let videos = |media: &[FeedMedia]| {
+            media
+                .iter()
+                .filter(|m| matches!(m, FeedMedia::Video(_)))
+                .count()
+        };
+        assert!(galleries.iter().all(|g| (1..=MAX_MEDIA).contains(&g.len())));
+        assert!(galleries.iter().any(|g| videos(g) == 0));
+        assert!(galleries.iter().any(|g| videos(g) == 1 && g.len() == 1));
+        assert!(
+            galleries
+                .iter()
+                .any(|g| videos(g) > 1 && videos(g) == g.len())
+        );
+        assert!(
+            galleries
+                .iter()
+                .any(|g| videos(g) > 0 && videos(g) < g.len())
+        );
+    }
+
+    #[test]
+    fn clips_exist_and_differ() {
+        let static_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/static");
+        for index in 0..CLIPS.len() {
+            let video = clip(index);
+            for url in [&video.url, video.poster.as_ref().unwrap()] {
+                let path = static_dir.join(url.trim_start_matches('/'));
+                assert!(path.is_file(), "{} is missing", path.display());
+            }
+            assert!(video.width.is_some() && video.duration.unwrap() > 0.0);
+        }
+        let urls: std::collections::HashSet<String> =
+            clips(CLIPS.len()).into_iter().map(|v| v.url).collect();
+        assert_eq!(urls.len(), CLIPS.len());
+    }
+
+    #[test]
+    fn animations_exist_and_appear_in_galleries() {
+        let static_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/static");
+        for index in 0..ANIMATIONS.len() {
+            let image = animation(index);
+            let path = static_dir.join(image.url.trim_start_matches('/'));
+            assert!(path.is_file(), "{} is missing", path.display());
+            assert_eq!(image.animated, Some(true));
+            assert!(image.width.is_some() && image.alt.is_some());
+        }
+        let is_animation = |media: &FeedMedia| matches!(media, FeedMedia::Image(image) if image.animated == Some(true));
+        let galleries: Vec<Vec<FeedMedia>> = (0..2000).map(|_| gallery()).collect();
+        assert!(
+            galleries
+                .iter()
+                .any(|g| g.len() == 1 && is_animation(&g[0]))
+        );
+        assert!(
+            galleries
+                .iter()
+                .any(|g| g.len() > 1 && g.iter().any(is_animation))
+        );
+    }
+
+    #[test]
+    fn pictures_are_sized_svg_data_urls() {
+        for _ in 0..100 {
+            let image = picture();
+            let svg = image.url.strip_prefix("data:image/svg+xml,").unwrap();
+            assert!(!svg.contains(['<', '>', '#', '"', ' ']), "{svg}");
+            assert!(
+                svg.starts_with("%3Csvg") && svg.ends_with("%3C/svg%3E"),
+                "{svg}"
+            );
+            let (width, height) = (image.width.unwrap(), image.height.unwrap());
+            assert!(SIZES.contains(&(width, height)));
+            assert!(svg.contains(&format!("width='{width}'")), "{svg}");
+            assert!(image.alt.unwrap().starts_with("Abstract "));
+        }
+    }
+
+    #[test]
+    fn posts_without_media_omit_the_field() {
+        let mut post = generate(1, Utc::now()).1;
+        post.media.clear();
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("media").is_none());
+        // Posts stored before galleries existed still read.
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.media.is_empty());
+    }
+
+    #[test]
+    fn some_posts_carry_a_note() {
+        let notes: Vec<Option<FeedNote>> = (0..2000).map(|_| note()).collect();
+        let with = notes.iter().flatten().count();
+        assert!(
+            (100..500).contains(&with),
+            "{with} of 2000 posts have a note"
+        );
+        for tone in [
+            FeedNoteTone::Info,
+            FeedNoteTone::Warning,
+            FeedNoteTone::Destructive,
+        ] {
+            assert!(notes.iter().flatten().any(|note| note.tone == tone));
+        }
+        assert!(notes.iter().flatten().any(|note| note.title.is_none()));
+        assert!(
+            NOTES
+                .iter()
+                .all(|(_, title, text)| text.len() <= MAX_NOTE_TEXT
+                    && title.is_none_or(|title| title.len() <= MAX_NOTE_TITLE))
+        );
+    }
+
+    /// Draws `pick` for 2000 random authors and checks how often it names people
+    /// (within `share`), that it names 1 to `max` of them, every count included,
+    /// and never the author or anyone twice.
+    fn check_named_authors(
+        pick: impl Fn(usize) -> Option<Vec<FeedUser>>,
+        share: std::ops::Range<usize>,
+        max: usize,
+    ) {
+        let picks: Vec<(usize, Option<Vec<FeedUser>>)> = (0..2000)
+            .map(|_| {
+                let author = fastrand::usize(..AUTHORS.len());
+                (author, pick(author))
+            })
+            .collect();
+        let with = picks.iter().filter(|(_, users)| users.is_some()).count();
+        assert!(share.contains(&with), "{with} of 2000 posts name people");
+        for (author, users) in &picks {
+            let Some(users) = users else { continue };
+            assert!((1..=max).contains(&users.len()));
+            let mut handles: Vec<&str> = users
+                .iter()
+                .map(|user| user.handle.as_deref().unwrap())
+                .collect();
+            assert!(!handles.contains(&AUTHORS[*author].1), "names the author");
+            handles.sort_unstable();
+            handles.dedup();
+            assert_eq!(handles.len(), users.len(), "names someone twice");
+        }
+        for count in 1..=max {
+            assert!(
+                picks
+                    .iter()
+                    .any(|(_, users)| users.as_ref().is_some_and(|users| users.len() == count))
+            );
+        }
+    }
+
+    #[test]
+    fn some_posts_reply_to_other_authors() {
+        check_named_authors(|author| reply(author).map(|reply| reply.to), 300..700, 4);
+    }
+
+    #[test]
+    fn some_posts_are_reposted_by_other_authors() {
+        check_named_authors(|author| repost(author).map(|repost| repost.by), 200..500, 3);
+    }
+
+    #[test]
+    fn posts_without_a_reply_or_repost_omit_the_fields() {
+        let mut post = generate(1, Utc::now()).1;
+        post.reply = None;
+        post.repost = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("reply").is_none());
+        assert!(value.get("repost").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.reply.is_none());
+        assert!(back.repost.is_none());
+    }
+
+    #[test]
+    fn some_posts_quote_an_earlier_post_by_another_author() {
+        let now = Utc::now();
+        let quotes: Vec<(usize, Option<FeedQuote>)> = (0..2000)
+            .map(|_| {
+                let author = fastrand::usize(..AUTHORS.len());
+                (author, quote(author, now))
+            })
+            .collect();
+        let with = quotes.iter().filter(|(_, quote)| quote.is_some()).count();
+        assert!((200..500).contains(&with), "{with} of 2000 posts quote one");
+        let unavailable = quotes
+            .iter()
+            .filter(|(_, quote)| quote.as_ref().is_some_and(|q| q.unavailable.is_some()))
+            .count();
+        assert!(
+            (10..100).contains(&unavailable),
+            "{unavailable} of {with} quotes are unavailable"
+        );
+        for (author, quote) in &quotes {
+            let Some(quote) = quote else { continue };
+            if quote.unavailable.is_some() {
+                assert!(quote.author.is_none() && quote.text.is_none() && quote.media.is_empty());
+                assert!(quote.url.is_some());
+                continue;
+            }
+            let quoted = quote.author.as_ref().unwrap();
+            assert_ne!(quoted.handle.as_deref(), Some(AUTHORS[*author].1));
+            assert!(quote.published_at.unwrap() < now);
+            let handle = quoted.handle.as_deref().unwrap();
+            assert_eq!(quoted.url, Some(profile_url(handle)));
+            let prefix = format!("https://example.com/@{handle}/posts/");
+            assert!(quote.url.as_ref().unwrap().starts_with(&prefix));
+            assert!(quote.text.is_some() || !quote.media.is_empty());
+            assert!(
+                quote
+                    .text
+                    .as_ref()
+                    .is_none_or(|text| text.to_plain().len() <= MAX_QUOTE_TEXT)
+            );
+        }
+        let quotes: Vec<&FeedQuote> = quotes
+            .iter()
+            .filter_map(|(_, q)| q.as_ref().filter(|q| q.unavailable.is_none()))
+            .collect();
+        assert!(
+            quotes
+                .iter()
+                .any(|q| q.text.is_some() && q.media.is_empty())
+        );
+        assert!(
+            quotes
+                .iter()
+                .any(|q| q.text.is_some() && !q.media.is_empty())
+        );
+        assert!(quotes.iter().any(|q| q.text.is_none()));
+    }
+
+    #[test]
+    fn some_quoted_posts_quote_an_earlier_post_by_a_third_author() {
+        let now = Utc::now();
+        let quotes: Vec<(usize, FeedQuote)> = (0..6000)
+            .filter_map(|_| {
+                let author = fastrand::usize(..AUTHORS.len());
+                Some((author, quote(author, now)?))
+            })
+            .filter(|(_, quote)| quote.unavailable.is_none())
+            .collect();
+        let nested: Vec<(usize, &FeedQuote, &FeedQuote)> = quotes
+            .iter()
+            .filter_map(|(author, quote)| Some((*author, quote, quote.quote.as_deref()?)))
+            .collect();
+        assert!(
+            (quotes.len() / 8..quotes.len() / 2).contains(&nested.len()),
+            "{} of {} quoted posts quote one",
+            nested.len(),
+            quotes.len()
+        );
+        assert!(nested.iter().any(|(.., inner)| inner.unavailable.is_some()));
+        for (author, quote, inner) in &nested {
+            // As deep as it goes.
+            assert_eq!(inner.quote, None);
+            assert!(inner.url.is_some());
+            if inner.unavailable.is_some() {
+                assert!(inner.author.is_none() && inner.text.is_none() && inner.media.is_empty());
+                continue;
+            }
+            let third = inner.author.as_ref().unwrap().handle.as_deref();
+            assert_ne!(third, Some(AUTHORS[*author].1));
+            assert_ne!(third, quote.author.as_ref().unwrap().handle.as_deref());
+            assert!(inner.published_at.unwrap() < quote.published_at.unwrap());
+            assert!(inner.text.is_some() || !inner.media.is_empty());
+        }
+    }
+
+    #[test]
+    fn posts_and_authors_link_to_their_pages() {
+        let (item, post) = generate(7, Utc::now());
+        let handle = &post.author.handle;
+        let profile = format!("https://example.com/@{handle}");
+        assert_eq!(post.author.url.as_deref(), Some(profile.as_str()));
+        assert_eq!(post.url, Some(format!("{profile}/posts/7")));
+        assert_eq!(item.payload["url"], format!("{profile}/posts/7").as_str());
+        for user in other_authors(0, 3) {
+            let handle = user.handle.as_deref().unwrap();
+            assert_eq!(user.url, Some(format!("https://example.com/@{handle}")));
+        }
+    }
+
+    #[test]
+    fn some_authors_carry_badges() {
+        let all: Vec<FeedBadge> = AUTHORS
+            .iter()
+            .flat_map(|(_, handle)| badges(handle))
+            .collect();
+        assert!(all.contains(&FeedBadge::verified()));
+        assert!(all.iter().any(|b| b.icon.is_none() && b.image.is_none()));
+        assert!(all.iter().any(|b| b.image.is_some()));
+        assert!(AUTHORS.iter().any(|(_, handle)| badges(handle).is_empty()));
+        for (_, handle) in AUTHORS {
+            assert!(badges(handle).len() <= MAX_BADGES);
+        }
+        for badge in &all {
+            assert!(badge.label.chars().count() <= MAX_BADGE_LABEL);
+            if let Some(image) = &badge.image {
+                assert!(!image.contains(['<', '>', '#', '"', ' ']), "{image}");
+            }
+        }
+        let (item, post) = generate(1, Utc::now());
+        assert_eq!(post.author.badges, badges(&post.author.handle));
+        assert_eq!(
+            item.payload["author"].get("badges").is_some(),
+            !post.author.badges.is_empty()
+        );
+        for user in other_authors(0, 7) {
+            assert_eq!(user.badges, badges(user.handle.as_deref().unwrap()));
+        }
+    }
+
+    #[test]
+    fn authors_have_initials_avatars() {
+        for (name, handle) in AUTHORS {
+            let url = avatar(name, handle);
+            let svg = url.strip_prefix("data:image/svg+xml,").unwrap();
+            assert!(!svg.contains(['<', '>', '#', '"', ' ']), "{svg}");
+            let initials: String = name.split(' ').take(2).map(|p| &p[..1]).collect();
+            assert!(svg.contains(&format!("%3E{initials}%3C/text%3E")), "{svg}");
+        }
+        let post = generate(1, Utc::now()).1;
+        assert_eq!(
+            post.author.avatar,
+            Some(avatar(&post.author.name, &post.author.handle))
+        );
+        assert!(other_authors(0, 2).iter().all(|user| user.avatar.is_some()));
+    }
+
+    #[test]
+    fn posts_without_links_omit_the_fields() {
+        let mut post = generate(1, Utc::now()).1;
+        post.url = None;
+        post.author.url = None;
+        post.author.avatar = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("url").is_none());
+        assert!(value["author"].get("url").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.url.is_none() && back.author.url.is_none());
+    }
+
+    #[test]
+    fn posts_without_a_quote_omit_the_field() {
+        let mut post = generate(1, Utc::now()).1;
+        post.quote = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("quote").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.quote.is_none());
+    }
+
+    #[test]
+    fn some_posts_link_to_an_article() {
+        let previews: Vec<FeedLinkPreview> = (0..2000).filter_map(|_| link_preview()).collect();
+        assert!(
+            (350..650).contains(&previews.len()),
+            "{} of 2000 posts link to an article",
+            previews.len()
+        );
+        for preview in &previews {
+            assert!(preview.url.starts_with("https://"));
+            assert!(preview.title.is_some());
+            if let Some(image) = &preview.image {
+                assert_eq!((image.width, image.height), (Some(1200), Some(630)));
+                assert!(image.url.starts_with("data:image/svg+xml,"));
+            }
+        }
+        assert!(previews.iter().any(|p| p.image.is_none()));
+        assert!(previews.iter().any(|p| p.description.is_none()));
+        assert!(previews.iter().any(|p| p.site_name.is_none()));
+        assert!(ARTICLES.iter().all(|(_, _, title, description)| {
+            title.chars().count() <= MAX_LINK_TITLE
+                && description.is_none_or(|d| d.chars().count() <= MAX_LINK_DESCRIPTION)
+        }));
+    }
+
+    #[test]
+    fn only_posts_without_a_gallery_link_to_an_article() {
+        let posts: Vec<DemoPost> = (0..2000).map(|n| generate(n, Utc::now()).1).collect();
+        assert!(posts.iter().any(|post| post.link_preview.is_some()));
+        assert!(
+            posts
+                .iter()
+                .all(|post| post.link_preview.is_none() || post.media.is_empty())
+        );
+    }
+
+    #[test]
+    fn posts_without_a_link_preview_omit_the_field() {
+        let mut post = generate(1, Utc::now()).1;
+        post.link_preview = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("link_preview").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.link_preview.is_none());
+    }
+
+    #[test]
+    fn some_posts_ask_a_poll() {
+        let now = Utc::now();
+        let polls: Vec<(&str, FeedPoll)> = (0..2000).filter_map(|_| poll(now)).collect();
+        assert!(
+            (150..350).contains(&polls.len()),
+            "{} of 2000 posts ask a poll",
+            polls.len()
+        );
+        for (question, poll) in &polls {
+            assert!(question.ends_with('?'));
+            assert!((2..=MAX_POLL_OPTIONS).contains(&poll.options.len()));
+            for option in &poll.options {
+                assert!(option.label.is_some() || option.emoji.is_some());
+                assert!(
+                    option
+                        .label
+                        .as_ref()
+                        .is_none_or(|l| l.chars().count() <= MAX_POLL_LABEL)
+                );
+            }
+            if let Some(total) = poll.total_votes {
+                assert_eq!(
+                    total,
+                    poll.options.iter().filter_map(|o| o.votes).sum::<u32>()
+                );
+            }
+        }
+        let open = |p: &FeedPoll| p.ends_at.map(|end| end > now);
+        assert!(polls.iter().any(|(_, p)| open(p) == Some(true)));
+        assert!(polls.iter().any(|(_, p)| open(p) == Some(false)));
+        assert!(polls.iter().any(|(_, p)| p.ends_at.is_none()));
+        assert!(polls.iter().any(|(_, p)| p.total_votes.is_none()));
+        assert!(
+            polls
+                .iter()
+                .any(|(_, p)| p.options.iter().all(|o| o.votes.is_none()))
+        );
+        assert!(
+            polls
+                .iter()
+                .any(|(_, p)| p.options.iter().any(|o| o.label.is_none()))
+        );
+    }
+
+    #[test]
+    fn only_posts_without_a_gallery_or_link_ask_a_poll() {
+        let posts: Vec<DemoPost> = (0..2000).map(|n| generate(n, Utc::now()).1).collect();
+        let polls: Vec<&DemoPost> = posts.iter().filter(|post| post.poll.is_some()).collect();
+        assert!(!polls.is_empty());
+        for post in polls {
+            assert!(post.media.is_empty() && post.link_preview.is_none());
+            let Some(FeedText::Plain(question)) = &post.body else {
+                panic!("a poll's question is plain text");
+            };
+            assert!(POLLS.iter().any(|(q, _)| q == question));
+        }
+    }
+
+    #[test]
+    fn votes_go_to_open_polls_only() {
+        let now = Utc::now();
+        let open = || {
+            FeedPoll::new([FeedPollOption::from("A").votes(1)])
+                .total_votes(1)
+                .ends_at(now + chrono::Duration::hours(1))
+        };
+        let mut poll = open();
+        vote(&mut poll, now);
+        assert!(poll.options[0].votes > Some(1));
+        assert_eq!(poll.total_votes, poll.options[0].votes);
+
+        let mut closed = open().ends_at(now - chrono::Duration::hours(1));
+        vote(&mut closed, now);
+        assert_eq!(closed.options[0].votes, Some(1));
+
+        let mut uncounted = FeedPoll::new(["A".into()]);
+        vote(&mut uncounted, now);
+        assert_eq!(uncounted.options[0].votes, None);
+    }
+
+    #[test]
+    fn posts_without_a_poll_omit_the_field() {
+        let mut post = generate(1, Utc::now()).1;
+        post.poll = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("poll").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.poll.is_none());
+    }
+
+    #[test]
+    fn some_posts_with_a_gallery_have_no_text() {
+        let posts: Vec<DemoPost> = (0..2000).map(|n| generate(n, Utc::now()).1).collect();
+        let without = posts.iter().filter(|post| post.body.is_none()).count();
+        let galleries = posts.iter().filter(|post| !post.media.is_empty()).count();
+        assert!(
+            (galleries / 8..galleries / 2).contains(&without),
+            "{without} of {galleries} posts with a gallery have no text"
+        );
+        // A post without text always has a gallery, so it is never empty.
+        assert!(
+            posts
+                .iter()
+                .all(|post| post.body.is_some() || !post.media.is_empty())
+        );
+    }
+
+    #[test]
+    fn posts_without_text_omit_the_field() {
+        let mut post = generate(1, Utc::now()).1;
+        post.body = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("body").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.body.is_none());
+    }
+
+    #[test]
+    fn posts_without_a_note_omit_the_field() {
+        let mut post = generate(1, Utc::now()).1;
+        post.note = None;
+        let value = serde_json::to_value(&post).unwrap();
+        assert!(value.get("note").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.note.is_none());
+    }
+
+    #[test]
+    fn gaps_stay_in_range() {
+        for _ in 0..200 {
+            let ms = gap().as_millis() as u64;
+            assert!(GAP_MS.contains(&ms));
+        }
+    }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="%overlord.theme%">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="color-scheme" content="dark light" />
+		<meta name="robots" content="noindex" />
+		<!--
+			Media loads from the sources' hosts. Send them no Referer: it would tell them where
+			this dashboard lives, and some (X's video CDN) refuse a request that names another site.
+		-->
+		<meta name="referrer" content="same-origin" />
+		<!--
+			The grid is laid out for the screen's width, and shows as many columns as the screen has
+			room for (`grid/Grid.svelte`). The server can know neither: give both to the page's CSS
+			before anything is drawn, so the grid is right at once. The columns are `screenColumns`
+			of `grid/screen.ts` (12 for each 480 px of width, at least 24, at most 192), spelled out
+			here because this runs before any module loads; `grid/screen.test.ts` compares the two.
+		-->
+		<script>
+			(function () {
+				var style = document.documentElement.style;
+				var slots = Math.round(Math.max(screen.availWidth, innerWidth) / 480);
+				style.setProperty('--screen-width', screen.availWidth + 'px');
+				style.setProperty('--screen-columns', String(12 * Math.min(16, Math.max(2, slots))));
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body>
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

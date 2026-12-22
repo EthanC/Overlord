@@ -1,0 +1,118 @@
+<!-- The badges after a person's name (`ShownBadge`s, read with `feedBadges` in `badge.ts`), such
+     as a verified check. A badge shows its picture, else its icon in its tone, else its label as a
+     small tag; each names itself in a tooltip and to screen readers. Place it inside the author's
+     `ProfileLink`, between the name and the handle, with `self-center` in a baseline row, and give
+     the name a minimum width. In a container (`@container`) narrower than 18rem only the first
+     badge shows, so the badges never squeeze the name out. -->
+<script lang="ts">
+	import BadgeCheck from '@lucide/svelte/icons/badge-check';
+	import Bot from '@lucide/svelte/icons/bot';
+	import Building2 from '@lucide/svelte/icons/building-2';
+	import Crown from '@lucide/svelte/icons/crown';
+	import Lock from '@lucide/svelte/icons/lock';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import Star from '@lucide/svelte/icons/star';
+	import { SvelteSet } from 'svelte/reactivity';
+
+	import type { FeedBadgeIcon, FeedBadgeTone } from '#lib/api/types.ts';
+	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
+	import EmojiText from '#lib/emoji/EmojiText.svelte';
+	import { cn } from '#lib/utils.ts';
+	import type { IconComponent } from '#lib/widgets/types.ts';
+	import type { ShownBadge } from './badge';
+
+	interface Props {
+		badges: ShownBadge[];
+		/** `sm` beside the smaller name of a quoted post. */
+		size?: 'default' | 'sm';
+		class?: string;
+	}
+
+	let { badges, size = 'default', class: className }: Props = $props();
+
+	const ICONS: Record<FeedBadgeIcon, IconComponent> = {
+		check: BadgeCheck,
+		bot: Bot,
+		shield: ShieldCheck,
+		star: Star,
+		crown: Crown,
+		lock: Lock,
+		building: Building2
+	};
+
+	/**
+	 * Solid icons: the check and the shield are filled with their check knocked out (drawn in the
+	 * background colour), the star and the crown filled; the others stay outlines.
+	 */
+	const ICON_FILL: Partial<Record<FeedBadgeIcon, string>> = {
+		check: 'fill-current [&>path:last-child]:stroke-background',
+		shield: 'fill-current [&>path:last-child]:stroke-background',
+		star: 'fill-current',
+		crown: 'fill-current'
+	};
+
+	const ICON_TONE: Record<FeedBadgeTone, string> = {
+		muted: 'text-muted-foreground',
+		info: 'text-info',
+		success: 'text-success',
+		warning: 'text-warning',
+		destructive: 'text-destructive'
+	};
+
+	const TAG_TONE: Record<FeedBadgeTone, string> = {
+		muted: 'border-border bg-muted text-muted-foreground',
+		info: 'border-info/30 bg-info/10 text-info',
+		success: 'border-success/30 bg-success/10 text-success',
+		warning: 'border-warning/30 bg-warning/10 text-warning',
+		destructive: 'border-destructive/30 bg-destructive/10 text-destructive'
+	};
+
+	/** Pictures that failed to load: their badges fall back to the icon or the label. */
+	const failed = new SvelteSet<string>();
+
+	const iconSize = $derived(size === 'sm' ? 'size-3.5' : 'size-4');
+</script>
+
+<span class={cn('inline-flex shrink-0 items-center gap-0.5', className)}>
+	{#each badges as badge, index (badge.label)}
+		<SimpleTooltip content={badge.label} tabindex={-1}>
+			{#snippet child({ props: { type: _button, ...props } })}
+				{@const narrow = index > 0 && 'hidden @2xs:inline-flex'}
+				<!-- `type` is meant for a <button> trigger; these elements have none. -->
+				{#if badge.image && !failed.has(badge.image)}
+					{@const image = badge.image}
+					<img
+						{...props}
+						src={image}
+						alt={badge.label}
+						draggable="false"
+						decoding="async"
+						class={cn('rounded-[3px] object-contain', iconSize, narrow)}
+						onerror={() => failed.add(image)}
+					/>
+				{:else if badge.icon}
+					{@const Icon = ICONS[badge.icon]}
+					<span
+						{...props}
+						role="img"
+						aria-label={badge.label}
+						class={cn('inline-flex', ICON_TONE[badge.tone], narrow)}
+					>
+						<Icon class={cn(iconSize, ICON_FILL[badge.icon])} aria-hidden="true" />
+					</span>
+				{:else}
+					<span
+						{...props}
+						class={cn(
+							'max-w-24 truncate rounded-sm border px-1 text-[0.625rem]/3.5 font-medium',
+							TAG_TONE[badge.tone],
+							narrow
+						)}
+					>
+						<EmojiText text={badge.label} />
+					</span>
+				{/if}
+			{/snippet}
+		</SimpleTooltip>
+	{/each}
+</span>

@@ -1,0 +1,75 @@
+# Local development: Postgres only by default. Run the server with `cargo run`
+# and the web app with `pnpm dev` (see AGENTS.md), or use the `app` profile below.
+#   docker compose -f compose.dev.yaml up -d
+name: overlord-dev
+
+services:
+  db:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: overlord
+      POSTGRES_PASSWORD: overlord
+      POSTGRES_DB: overlord
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U overlord -d overlord"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+
+  # Full stack in Docker with front-end hot reload (profile `app`):
+  #   docker compose -f compose.dev.yaml --profile app up -d --build
+  # then open http://localhost:5173. Vite serves web/ from a bind mount, renders
+  # its pages (reading the API from the server container) and proxies /api to the
+  # server container; rebuild `server` after Rust changes.
+  server:
+    profiles: [app]
+    build: .
+    image: overlord:dev
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: overlord
+      PGPASSWORD: overlord
+      PGDATABASE: overlord
+      OVERLORD_LOG: info,overlord=debug,sqlx=warn
+      # Vite renders the pages, and reads the API from here by this name.
+      OVERLORD_ALLOWED_HOSTS: server
+      # From .env: the X account the X sources read with (see README.md).
+      X_COOKIES: ${X_COOKIES:-}
+    # twscrape's account file (the session in X_COOKIES), kept in memory.
+    tmpfs:
+      - /tmp
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    profiles: [app]
+    image: node:26-alpine
+    working_dir: /web
+    command: >-
+      sh -c "npm install --global --no-fund --no-audit pnpm@12.30.1 &&
+      pnpm install --frozen-lockfile &&
+      pnpm dev --host 0.0.0.0 --port 5173 --strictPort"
+    environment:
+      OVERLORD_API_URL: http://server:8080
+      # File events from a Windows/macOS bind mount do not reach the container.
+      OVERLORD_WATCH_POLL: "1"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ./web:/web
+      # Keep the container's (Linux) dependencies apart from the host's.
+      - web_node_modules:/web/node_modules
+    depends_on:
+      - server
+
+volumes:
+  pgdata:
+  web_node_modules:

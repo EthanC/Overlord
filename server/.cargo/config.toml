@@ -1,0 +1,5 @@
+[env]
+# `cargo test export_bindings` writes TypeScript bindings for every
+# `#[ts(export)]` type into the web app (see AGENTS.md).
+TS_RS_EXPORT_DIR = { value = "../web/src/lib/api/bindings", relative = true }
+TS_RS_LARGE_INT = "number"

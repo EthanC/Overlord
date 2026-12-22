@@ -1,0 +1,671 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+/* shadcn-svelte's variants (`data-open`, `data-checked`, `data-horizontal`, ...) used by `components/ui`. */
+@import 'shadcn-svelte/tailwind.css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import 'gridstack/dist/gridstack.min.css';
+
+/*
+ * Theme (`brand/style-guide.md`, "Colour"; `brand/design-system.md`, "Foundations"). Two tiers:
+ *
+ * - Base: the neutral scale, `--n-0` (black) to `--n-1000` (white). Cool greys with no meaning
+ *   of their own. Only the roles below read them: never a component, and Tailwind does not
+ *   know them.
+ * - Roles: what a value is for, under shadcn-svelte's names (style `vega`, see
+ *   `components.json`), plus `dim-foreground` (what Overlord reports at rest: timestamps,
+ *   counts), `tick` (gold: the corner ticks of a widget's frame, nothing else), `signal`
+ *   (amber: a stalled feed's light and a frame lit by an arrival, nothing else), `success`
+ *   (green: a working feed's light, and a post's own), `warning` and `info` (a post's own
+ *   colours: a note, a badge) and the `syntax-*` colours of highlighted code
+ *   (`sources/kit/highlight.ts`, on `bg-muted`). Components use the Tailwind utilities
+ *   generated from `@theme` below (`bg-background`, `text-muted-foreground`, `border-border`,
+ *   `bg-primary`, ...).
+ *
+ * A theme is one block of roles. Each dashboard picks one (`dashboards.theme`), named in
+ * `<html data-theme>` (`dashboard/theme.ts`). `system` follows the system: the dark values
+ * apply under `prefers-color-scheme: dark`. `obsidian` is always dark, on pure black.
+ * Tailwind's `dark:` variant means either (see `@custom-variant dark` below).
+ *
+ * `--input` is a control's boundary and reaches 3:1 on every surface, so it is not a fill:
+ * `components/ui` fills with `muted` where shadcn-svelte filled with `input`.
+ *
+ * Type (`brand/style-guide.md`, "Typography"): two families, one per speaker. Inter
+ * (`font-sans`) sets what people wrote and what the user set; JetBrains Mono (`font-mono`)
+ * what Overlord measured or generated. The `type-*` utilities below are the four styles that
+ * fix face, size, case and tracking together.
+ */
+:root {
+	--n-0: #000000;
+	--n-50: #090a0c;
+	--n-100: #121416;
+	--n-200: #1c1e22;
+	--n-300: #282c30;
+	--n-400: #3c4046;
+	--n-500: #585e66;
+	--n-600: #6e747c;
+	--n-700: #878d94;
+	--n-800: #a0a5ac;
+	--n-900: #dbdee2;
+	--n-950: #eef0f3;
+	--n-1000: #ffffff;
+
+	--radius: 0.625rem;
+	/*
+	 * Corner radius of widgets. `routes/+page.svelte` overrides it per dashboard
+	 * (`widget_radius`); use it as `rounded-(--widget-radius)` or `var(--widget-radius)`,
+	 * never through a theme radius, which would resolve on :root and miss the override.
+	 */
+	--widget-radius: calc(var(--radius) - 2px);
+
+	/* The same in every theme: each follows the role it names. */
+	--card-foreground: var(--foreground);
+	--popover-foreground: var(--foreground);
+	--secondary-foreground: var(--foreground);
+	--accent-foreground: var(--foreground);
+	--sidebar-foreground: var(--foreground);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
+	--sidebar-accent: var(--accent);
+	--sidebar-accent-foreground: var(--foreground);
+	--sidebar-border: var(--border);
+	--sidebar-ring: var(--ring);
+
+	/*
+	 * Durations of motion that is added (`brand/style-guide.md`, "Motion and sound"). What moved
+	 * before them keeps its own timing: they are not applied backwards.
+	 */
+	--motion-instant: 80ms; /* an answer at once: a frame lit by an arrival coming on */
+	--motion-slow: 500ms; /* a value settling: the live light changing state */
+	--motion-tally: 4000ms; /* a frame lit by an arrival, from on to dark again */
+}
+
+/* System, light: working and neutral. The wall is the one value off the scale. */
+:root {
+	color-scheme: light;
+
+	--background: #f9fafb;
+	--foreground: var(--n-100);
+	--card: var(--n-1000);
+	--popover: var(--n-1000);
+	--sidebar: var(--n-1000);
+	--primary: var(--n-100);
+	--primary-foreground: var(--n-950);
+	--secondary: var(--n-950);
+	--muted: var(--n-950);
+	--muted-foreground: var(--n-500);
+	--dim-foreground: var(--n-600);
+	--accent: var(--n-950);
+	--border: var(--n-900);
+	--input: var(--n-700);
+	--ring: var(--n-600);
+	--tick: #b58b22;
+	--signal: #9b6500;
+	--destructive: oklch(0.577 0.245 27.325);
+	--success: oklch(0.627 0.17 149.214);
+	--warning: oklch(0.666 0.179 58.318);
+	--info: oklch(0.546 0.245 262.881);
+	--syntax-keyword: oklch(0.5 0.2 300);
+	--syntax-string: oklch(0.5 0.13 150);
+	--syntax-number: oklch(0.53 0.15 50);
+	--syntax-comment: oklch(0.52 0 0);
+	--syntax-function: oklch(0.5 0.17 255);
+	--syntax-type: oklch(0.5 0.1 200);
+	--syntax-variable: oklch(0.52 0.17 25);
+	--syntax-meta: oklch(0.5 0.08 280);
+	--syntax-addition: oklch(0.5 0.15 150);
+	--syntax-deletion: oklch(0.52 0.19 25);
+}
+
+/* System, dark: Obsidian's roles one step up the scale. */
+@media (prefers-color-scheme: dark) {
+	:root {
+		color-scheme: dark;
+
+		--background: var(--n-50);
+		--foreground: var(--n-950);
+		--card: var(--n-100);
+		--popover: var(--n-200);
+		--sidebar: var(--n-100);
+		--primary: var(--n-900);
+		--primary-foreground: var(--n-100);
+		--secondary: var(--n-300);
+		--muted: var(--n-300);
+		--muted-foreground: var(--n-800);
+		--dim-foreground: var(--n-700);
+		--accent: var(--n-400);
+		--border: var(--n-400);
+		--input: var(--n-600);
+		--ring: var(--n-700);
+		--tick: #d6ab32;
+		--signal: #ffb000;
+		--destructive: oklch(0.704 0.191 22.216);
+		--success: oklch(0.723 0.219 149.579);
+		--warning: oklch(0.769 0.188 70.08);
+		--info: oklch(0.707 0.165 254.624);
+		--syntax-keyword: oklch(0.78 0.13 300);
+		--syntax-string: oklch(0.8 0.13 150);
+		--syntax-number: oklch(0.8 0.12 60);
+		--syntax-comment: oklch(0.67 0 0);
+		--syntax-function: oklch(0.78 0.12 250);
+		--syntax-type: oklch(0.8 0.1 200);
+		--syntax-variable: oklch(0.75 0.14 25);
+		--syntax-meta: oklch(0.75 0.06 280);
+		--syntax-addition: oklch(0.78 0.15 150);
+		--syntax-deletion: oklch(0.72 0.17 25);
+	}
+}
+
+/*
+ * Obsidian: the home theme, dark whatever the system asks for. The wall, widgets and sidebar
+ * are black (an OLED screen leaves those pixels off), set apart by hairlines; menus and
+ * dialogs sit a step above.
+ */
+:root[data-theme='obsidian'] {
+	color-scheme: dark;
+
+	--background: var(--n-0);
+	--foreground: var(--n-950);
+	--card: var(--n-0);
+	--popover: var(--n-100);
+	--sidebar: var(--n-0);
+	--primary: var(--n-900);
+	--primary-foreground: var(--n-100);
+	--secondary: var(--n-200);
+	--muted: var(--n-200);
+	--muted-foreground: var(--n-800);
+	--dim-foreground: var(--n-700);
+	--accent: var(--n-300);
+	--border: var(--n-300);
+	--input: var(--n-600);
+	--ring: var(--n-600);
+	--tick: #d6ab32;
+	--signal: #ffb000;
+	--destructive: oklch(0.704 0.191 22.216);
+	--success: oklch(0.723 0.219 149.579);
+	--warning: oklch(0.769 0.188 70.08);
+	--info: oklch(0.707 0.165 254.624);
+	--syntax-keyword: oklch(0.78 0.13 300);
+	--syntax-string: oklch(0.8 0.13 150);
+	--syntax-number: oklch(0.8 0.12 60);
+	--syntax-comment: oklch(0.65 0 0);
+	--syntax-function: oklch(0.78 0.12 250);
+	--syntax-type: oklch(0.8 0.1 200);
+	--syntax-variable: oklch(0.75 0.14 25);
+	--syntax-meta: oklch(0.75 0.06 280);
+	--syntax-addition: oklch(0.78 0.15 150);
+	--syntax-deletion: oklch(0.72 0.17 25);
+}
+
+/* `dark:` applies wherever the dark colours do: a dark theme, or the system theme on a dark system. */
+@custom-variant dark {
+	&:where([data-theme='obsidian'], [data-theme='obsidian'] *) {
+		@slot;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		@slot;
+	}
+}
+
+@theme inline {
+	--font-sans: 'Inter Variable', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+	--font-mono:
+		'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--radius-2xl: calc(var(--radius) + 8px);
+
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-dim-foreground: var(--dim-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-tick: var(--tick);
+	--color-signal: var(--signal);
+	--color-destructive: var(--destructive);
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+	--color-info: var(--info);
+	--color-syntax-keyword: var(--syntax-keyword);
+	--color-syntax-string: var(--syntax-string);
+	--color-syntax-number: var(--syntax-number);
+	--color-syntax-comment: var(--syntax-comment);
+	--color-syntax-function: var(--syntax-function);
+	--color-syntax-type: var(--syntax-type);
+	--color-syntax-variable: var(--syntax-variable);
+	--color-syntax-meta: var(--syntax-meta);
+	--color-syntax-addition: var(--syntax-addition);
+	--color-syntax-deletion: var(--syntax-deletion);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
+}
+
+/*
+ * The composite type styles. Each fixes its face, size, line, weight, case and tracking, and
+ * carries no colour: the colour is a role beside it (`type-figure text-dim-foreground`). They
+ * are `type-*`, not `text-*`, which `cn()` would read as a colour and drop beside another.
+ * Put one on an element with no other size or weight class: which of two wins is not defined.
+ *
+ * The `font` shorthand also resets every `font-variant-*`, so the mono styles turn ligatures
+ * off after it: JetBrains Mono joins `->` and `>=` into one glyph, and an error line must show
+ * what it says.
+ */
+
+/* The frame speaking: a widget's title, the dashboard's name, a settings section's heading. */
+@utility type-title {
+	font: 600 0.6875rem / 1rem var(--font-sans);
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+/* What Overlord states in a widget's body: an error, an empty state. */
+@utility type-report {
+	font: 400 0.75rem / 1.125rem var(--font-mono);
+	font-variant-ligatures: none;
+}
+
+/* What Overlord measured: a timestamp, a count, a duration. */
+@utility type-figure {
+	font: 400 0.6875rem / 1rem var(--font-mono);
+	font-variant-ligatures: none;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The label over a report: "ERROR · 14:02:31". */
+@utility type-label {
+	font: 500 0.625rem / 0.75rem var(--font-mono);
+	font-variant-ligatures: none;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+
+	/* No ligatures in mono (see the `type-*` styles above): code is read character by character. */
+	code,
+	pre,
+	kbd,
+	samp,
+	.font-mono {
+		font-variant-ligatures: none;
+	}
+
+	html,
+	body {
+		height: 100%;
+	}
+
+	body {
+		@apply bg-background font-sans text-sm text-foreground antialiased;
+		overscroll-behavior: none;
+	}
+
+	/* Tailwind 4 resets buttons to the default cursor; utilities still override this.
+	   Menu items and select options are clickable too. */
+	button:not(:disabled),
+	:is([role='button'], [role^='menuitem'], [role='option']):not([aria-disabled='true']) {
+		cursor: pointer;
+	}
+
+	/* shadcn components draw their own focus ring (`outline-none` + `ring`); the rest get this. */
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--input) transparent;
+	}
+}
+
+/*
+ * Scrollbars inside a widget stay invisible (but keep their space) until it is hovered, and
+ * have no arrow buttons. Chromium and Safari draw arrows for the standard properties and
+ * only let `::-webkit-scrollbar` remove them, which they ignore while `scrollbar-width` or
+ * `scrollbar-color` is set; so those engines get the pseudo-elements, the rest (Firefox,
+ * whose thin scrollbars have no arrows) the standard properties.
+ */
+@supports not selector(::-webkit-scrollbar) {
+	.widget-frame * {
+		scrollbar-color: transparent transparent;
+	}
+
+	.widget-frame:hover * {
+		scrollbar-color: var(--input) transparent;
+	}
+}
+
+@supports selector(::-webkit-scrollbar) {
+	.widget-frame * {
+		scrollbar-width: auto;
+		scrollbar-color: auto;
+	}
+
+	.widget-frame ::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+		background: transparent;
+	}
+
+	.widget-frame ::-webkit-scrollbar-button {
+		display: none;
+	}
+
+	.widget-frame ::-webkit-scrollbar-track,
+	.widget-frame ::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+
+	/* A 6px pill: the transparent border insets it from the edges. */
+	.widget-frame ::-webkit-scrollbar-thumb {
+		border: 2px solid transparent;
+		border-radius: 9999px;
+		background: transparent padding-box;
+	}
+
+	.widget-frame:hover ::-webkit-scrollbar-thumb {
+		background-color: var(--input);
+	}
+}
+
+/*
+ * The corner ticks of a widget's frame (`widgets/WidgetFrame.svelte`): each corner of its 1 px
+ * hairline is gold (`--tick`) for 10 px along both sides, following the dashboard's corner
+ * radius. The frame clips what it holds, so nothing inside it can draw over its border:
+ * the border is transparent, and the hairline and the ticks are background layers that show
+ * through it, under a layer of the card's colour that ends at the border's inner edge.
+ */
+.widget-frame {
+	--tick-size: 10px 10px;
+	border-color: transparent;
+	background:
+		linear-gradient(var(--card), var(--card)) padding-box,
+		linear-gradient(var(--tick), var(--tick)) top left / var(--tick-size) no-repeat border-box,
+		linear-gradient(var(--tick), var(--tick)) top right / var(--tick-size) no-repeat border-box,
+		linear-gradient(var(--tick), var(--tick)) bottom left / var(--tick-size) no-repeat border-box,
+		linear-gradient(var(--tick), var(--tick)) bottom right / var(--tick-size) no-repeat border-box,
+		linear-gradient(var(--border), var(--border)) border-box;
+}
+
+/* Where the system sets the colours, it keeps gradients: the frame is a plain bordered box. */
+@media (forced-colors: active) {
+	.widget-frame {
+		border-color: CanvasText;
+		background: Canvas;
+	}
+}
+
+/*
+ * A frame lit by an arrival (`widgets/tally.ts`): for four seconds the frame, its ticks and a
+ * 2 px top edge are amber, and the header has a faint amber wash from the top that is gone by
+ * its foot. It is one overlay over the frame, beside it and not in it (the frame clips what it
+ * holds), and only its opacity changes: on in `--motion-instant`, held, then off over the rest
+ * of `--motion-tally`. The second animation takes over from the first when its delay ends.
+ */
+.widget-tally {
+	position: absolute;
+	inset: 0;
+	border: 1px solid var(--signal);
+	border-top-width: 2px;
+	border-radius: var(--widget-radius);
+	background: linear-gradient(
+			color-mix(in oklab, var(--signal) 9%, transparent),
+			transparent calc(2.5rem + 1px)
+		)
+		border-box;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.widget-tally[data-lit] {
+	--tally-hold: 1200ms;
+	animation:
+		tally-on var(--motion-instant) linear both,
+		tally-off calc(var(--motion-tally) - var(--motion-instant) - var(--tally-hold)) linear
+			calc(var(--motion-instant) + var(--tally-hold)) forwards;
+}
+
+@keyframes tally-on {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes tally-off {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+/* Gridstack integration: placeholder and resize handles in theme colours. */
+.grid-stack > .grid-stack-placeholder > .placeholder-content {
+	border: 1px dashed var(--ring);
+	border-radius: var(--widget-radius);
+	background: color-mix(in oklab, var(--ring) 10%, transparent);
+}
+
+/*
+ * Items are placed from gridstack's custom properties (`--gs-x`, `--gs-y`, `--gs-w`, `--gs-h`
+ * on each item; the column width and cell height on the grid), which `grid/Grid.svelte`
+ * renders, so the grid is laid out before gridstack runs: in the page the server renders,
+ * too. Once it runs, gridstack sets the same properties, and its inline positions (equal to
+ * these) win.
+ */
+.grid-stack:not(.grid-stack-rtl) > .grid-stack-item {
+	left: calc(var(--gs-x, 0) * var(--gs-column-width));
+}
+
+.grid-stack > .grid-stack-item {
+	top: calc(var(--gs-y, 0) * var(--gs-cell-height));
+	width: calc(var(--gs-w, 1) * var(--gs-column-width));
+	height: calc(var(--gs-h, 1) * var(--gs-cell-height));
+}
+
+/*
+ * Resize handles live in the gap around each widget (gridstack's item margin, set per
+ * dashboard), as a band `--band` wide whose outer edge is `--out` from the item's edge.
+ * Each one draws its stretch of an accent outline around the widget and fades in as the
+ * pointer nears it (`--resize-reveal`, set by `grid/Grid.svelte`). A margin narrower
+ * than the band (down to none) leaves too little room to grab, so the band then straddles
+ * the widget's edge: the edges sit above the content, overlapping at most half a band of
+ * it. Corners stay below the content, which wins every hit inside its rounded outline.
+ */
+.grid-stack > .grid-stack-item > .grid-stack-item-content {
+	z-index: 1;
+	border-radius: var(--widget-radius);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-handle {
+	--arm: 16px;
+	--m: var(--gs-item-margin-top);
+	--band: max(var(--m), 6px);
+	--out: min(0px, var(--m) - var(--band) / 2);
+	z-index: 0;
+	background: none;
+	transform: none;
+	opacity: var(--resize-reveal, 0);
+	transition: opacity 80ms linear;
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-handle:hover,
+.grid-stack > .grid-stack-item.ui-resizable-resizing > .ui-resizable-handle {
+	opacity: 1;
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-handle::after {
+	content: '';
+	position: absolute;
+	border: 0 solid var(--ring);
+}
+
+/* Edges: a strip of the band between the corners, with a line down its middle. */
+.grid-stack
+	> .grid-stack-item
+	> :is(.ui-resizable-n, .ui-resizable-e, .ui-resizable-s, .ui-resizable-w) {
+	z-index: 2;
+}
+
+.grid-stack > .grid-stack-item > :is(.ui-resizable-n, .ui-resizable-s) {
+	left: calc(var(--out) + var(--band) + var(--arm));
+	right: calc(var(--out) + var(--band) + var(--arm));
+	height: var(--band);
+}
+
+.grid-stack > .grid-stack-item > :is(.ui-resizable-e, .ui-resizable-w) {
+	top: calc(var(--out) + var(--band) + var(--arm));
+	bottom: calc(var(--out) + var(--band) + var(--arm));
+	width: var(--band);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-n {
+	top: var(--out);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-s {
+	bottom: var(--out);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-e {
+	right: var(--out);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-w {
+	left: var(--out);
+}
+
+.grid-stack > .grid-stack-item > :is(.ui-resizable-n, .ui-resizable-s)::after {
+	inset: calc(50% - 1px) 0 auto;
+	border-top-width: 2px;
+}
+
+.grid-stack > .grid-stack-item > :is(.ui-resizable-e, .ui-resizable-w)::after {
+	inset: 0 auto 0 calc(50% - 1px);
+	border-left-width: 2px;
+}
+
+/* Corners: a square that reaches under the content's rounded corner, with a matching arc. */
+.grid-stack
+	> .grid-stack-item
+	> :is(.ui-resizable-ne, .ui-resizable-se, .ui-resizable-sw, .ui-resizable-nw) {
+	width: calc(var(--band) + var(--arm));
+	height: calc(var(--band) + var(--arm));
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-nw {
+	inset: var(--out) auto auto var(--out);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-ne {
+	inset: var(--out) var(--out) auto auto;
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-se {
+	inset: auto var(--out) var(--out) auto;
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-sw {
+	inset: auto auto var(--out) var(--out);
+}
+
+.grid-stack
+	> .grid-stack-item
+	> :is(.ui-resizable-ne, .ui-resizable-se, .ui-resizable-sw, .ui-resizable-nw)::after {
+	--inset: calc(var(--band) / 2 - 1px);
+	width: calc(var(--arm) + var(--band) / 2 + 1px);
+	height: calc(var(--arm) + var(--band) / 2 + 1px);
+	/* The line runs this far outside the content's edge, so the arc keeps its curve. */
+	--corner: calc(var(--widget-radius) + var(--m) - var(--out) - var(--band) / 2);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-nw::after {
+	inset: var(--inset) auto auto var(--inset);
+	border-width: 2px 0 0 2px;
+	border-top-left-radius: var(--corner);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-ne::after {
+	inset: var(--inset) var(--inset) auto auto;
+	border-width: 2px 2px 0 0;
+	border-top-right-radius: var(--corner);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-se::after {
+	inset: auto var(--inset) var(--inset) auto;
+	border-width: 0 2px 2px 0;
+	border-bottom-right-radius: var(--corner);
+}
+
+.grid-stack > .grid-stack-item > .ui-resizable-sw::after {
+	inset: auto auto var(--inset) var(--inset);
+	border-width: 0 0 2px 2px;
+	border-bottom-left-radius: var(--corner);
+}
+
+/* A locked (static) grid cannot be resized. */
+.grid-stack-static > .grid-stack-item > .ui-resizable-handle {
+	display: none;
+}
+
+/* Without a hovering pointer there is no approach to react to: keep the handles visible. */
+@media (hover: none) {
+	.grid-stack > .grid-stack-item > .ui-resizable-handle {
+		opacity: 0.6;
+	}
+}
+
+.grid-stack-item.ui-draggable-dragging > .grid-stack-item-content,
+.grid-stack-item.ui-resizable-resizing > .grid-stack-item-content {
+	box-shadow:
+		0 10px 15px -3px rgb(0 0 0 / 0.1),
+		0 4px 6px -4px rgb(0 0 0 / 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+
+	/*
+	 * The one exception: a lit frame is information, not motion, so it still shows, as a
+	 * state: lit at once, held for the whole length, off at once.
+	 */
+	.widget-tally[data-lit] {
+		animation: tally-off var(--motion-tally) step-end forwards !important;
+	}
+}

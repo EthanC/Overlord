@@ -1,0 +1,57 @@
+[package]
+name = "overlord"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "AGPL-3.0-only"
+description = "Overlord dashboard server: REST + WebSocket API, feed sources and web app hosting"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "overlord"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+axum = { version = "0.8.9", features = ["ws", "macros"] }
+chrono = { version = "0.4.46", default-features = false, features = ["serde", "clock", "std"] }
+dotenvy = "0.15.7"
+fastrand = "2.5.0"
+futures = "0.3.34"
+# Embedded Python for sources backed by a Python library (src/python.rs). The
+# stable ABI (`abi3`) accepts any Python from 3.10 at build and run time.
+pyo3 = { version = "0.30.1", default-features = false, features = ["abi3-py310"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "gzip", "brotli", "http2", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "logging", "tls12", "prefer-post-quantum"] }
+serde = { version = "1.0.230", features = ["derive"] }
+# `raw_value`: feed item payloads pass through as the JSON text they are stored as.
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tower = "0.5.3"
+tower-http = { version = "0.7.1", features = ["fs", "trace", "compression-gzip", "compression-br", "set-header"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
+ts-rs = { version = "12.0.1", features = ["serde-json-impl", "uuid-impl", "chrono-impl"] }
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = "0.1.52"
+
+[dev-dependencies]
+http-body-util = "0.1"
+# `test-util`: a clock that tests pause and move on (the supervisor's).
+tokio = { version = "1.54.2", features = ["test-util"] }
+tokio-tungstenite = "0.30.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,266 @@
+{
+  "status": "ok",
+  "trends": [
+    {
+      "__typename": "TimelineTrend",
+      "grouped_trends": [
+        {
+          "name": "Matthew Golden",
+          "url": {
+            "url": "twitter://search/?query=Matthew+Golden&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgOTWF0dGhldyBHb2xkZW4AAA=="
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "#GoPackGo",
+          "url": {
+            "url": "twitter://search/?query=%23GoPackGo&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgJI0dvUGFja0dvAAA="
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "itemType": "TimelineTrend",
+      "name": "Packers",
+      "rank": "1",
+      "trend_metadata": {
+        "domain_context": "Sports · Trending",
+        "meta_description": "43.3K posts",
+        "url": {
+          "url": "twitter://search/?query=Packers&src=trend_click&pc=true&vertical=trends",
+          "urlType": "DeepLink",
+          "urtEndpointOptions": {
+            "requestParams": [
+              {
+                "key": "cd",
+                "value": "HBgHUGFja2VycwAA"
+              }
+            ]
+          }
+        }
+      },
+      "trend_url": {
+        "url": "twitter://search/?query=Packers&src=trend_click&pc=true&vertical=trends",
+        "urlType": "DeepLink",
+        "urtEndpointOptions": {
+          "requestParams": [
+            {
+              "key": "cd",
+              "value": "HBgHUGFja2VycwAA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "__typename": "TimelineTrend",
+      "grouped_trends": [
+        {
+          "name": "Josh Allen",
+          "url": {
+            "url": "twitter://search/?query=Josh+Allen&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgKSm9zaCBBbGxlbgAA"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "James Cook",
+          "url": {
+            "url": "twitter://search/?query=James+Cook&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgKSmFtZXMgQ29vawAA"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "DJ Moore",
+          "url": {
+            "url": "twitter://search/?query=DJ+Moore&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgIREogTW9vcmUAAA=="
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "itemType": "TimelineTrend",
+      "name": "Bills",
+      "rank": "2",
+      "trend_metadata": {
+        "domain_context": "Sports · Trending",
+        "meta_description": "84.7K posts",
+        "url": {
+          "url": "twitter://search/?query=Bills&src=trend_click&pc=true&vertical=trends",
+          "urlType": "DeepLink",
+          "urtEndpointOptions": {
+            "requestParams": [
+              {
+                "key": "cd",
+                "value": "HBgFQmlsbHMAAA=="
+              }
+            ]
+          }
+        }
+      },
+      "trend_url": {
+        "url": "twitter://search/?query=Bills&src=trend_click&pc=true&vertical=trends",
+        "urlType": "DeepLink",
+        "urtEndpointOptions": {
+          "requestParams": [
+            {
+              "key": "cd",
+              "value": "HBgFQmlsbHMAAA=="
+            }
+          ]
+        }
+      }
+    },
+    {
+      "__typename": "TimelineTrend",
+      "grouped_trends": [
+        {
+          "name": "Marian",
+          "url": {
+            "url": "twitter://search/?query=Marian&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgGTWFyaWFuAAA="
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "#DaGild",
+          "url": {
+            "url": "twitter://search/?query=%23DaGild&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgHI0RhR2lsZAAA"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Agnes",
+          "url": {
+            "url": "twitter://search/?query=Agnes&src=trend_click&pc=true&vertical=trends",
+            "urlType": "DeepLink",
+            "urtEndpointOptions": {
+              "requestParams": [
+                {
+                  "key": "cd",
+                  "value": "HBgFQWduZXMAAA=="
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "itemType": "TimelineTrend",
+      "name": "#TheGildedAge",
+      "rank": "8",
+      "trend_metadata": {
+        "domain_context": "The Gilded Age · Trending",
+        "meta_description": "4,354 posts",
+        "url": {
+          "url": "twitter://search/?query=%23TheGildedAge&src=trend_click&pc=true&vertical=trends",
+          "urlType": "DeepLink",
+          "urtEndpointOptions": {
+            "requestParams": [
+              {
+                "key": "cd",
+                "value": "HBgNI1RoZUdpbGRlZEFnZQAA"
+              }
+            ]
+          }
+        }
+      },
+      "trend_url": {
+        "url": "twitter://search/?query=%23TheGildedAge&src=trend_click&pc=true&vertical=trends",
+        "urlType": "DeepLink",
+        "urtEndpointOptions": {
+          "requestParams": [
+            {
+              "key": "cd",
+              "value": "HBgNI1RoZUdpbGRlZEFnZQAA"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "__typename": "TimelineTrend",
+      "itemType": "TimelineTrend",
+      "name": "Shavers",
+      "rank": "25",
+      "trend_metadata": {
+        "domain_context": "Sports · Trending",
+        "url": {
+          "url": "twitter://search/?query=Shavers&src=trend_click&pc=true&vertical=trends",
+          "urlType": "DeepLink",
+          "urtEndpointOptions": {
+            "requestParams": [
+              {
+                "key": "cd",
+                "value": "HBgHU2hhdmVycwAA"
+              }
+            ]
+          }
+        }
+      },
+      "trend_url": {
+        "url": "twitter://search/?query=Shavers&src=trend_click&pc=true&vertical=trends",
+        "urlType": "DeepLink",
+        "urtEndpointOptions": {
+          "requestParams": [
+            {
+              "key": "cd",
+              "value": "HBgHU2hhdmVycwAA"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

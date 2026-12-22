@@ -1,0 +1,17 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	"plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "vitest"],
+	"categories": {
+		"correctness": "error",
+		"suspicious": "warn"
+	},
+	"env": { "browser": true, "es2024": true },
+	"rules": {
+		"no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+		"typescript/consistent-type-imports": "error",
+		"import/no-cycle": "error",
+		"unicorn/no-null": "off",
+		"import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }]
+	},
+	"ignorePatterns": ["build/**", ".svelte-kit/**", "src/lib/api/bindings/**"]
+}

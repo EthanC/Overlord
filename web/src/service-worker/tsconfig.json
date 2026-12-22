@@ -1,0 +1,11 @@
+{
+	// The service worker runs in a worker, with the WebWorker library instead of the DOM's
+	// (the app's `tsconfig.json` leaves this folder out). `pnpm check` checks it with `tsc`.
+	"extends": "$app/tsconfig/service-worker",
+	"compilerOptions": {
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"noImplicitOverride": true
+	},
+	"include": ["."]
+}

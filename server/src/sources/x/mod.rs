@@ -33,12 +33,18 @@ mod places;
 pub mod post;
 mod query;
 mod search;
+pub mod stream;
 mod text;
 mod timeline;
 pub mod trends;
 pub mod tweet;
 
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, bail};
 use async_trait::async_trait;
@@ -50,6 +56,7 @@ pub use home::{HomeTimeline, XHomeSource};
 pub use pace::{Budget, Pacer, Queue};
 pub use post::{XMetrics, XPost};
 pub use search::XSearchSource;
+pub use stream::XStreams;
 pub use trends::{Trend, TrendCategory, XTrendsSource};
 pub use tweet::Tweet;
 
@@ -66,6 +73,16 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(120);
 const HOME_TIMEOUT: Duration = SEARCH_TIMEOUT;
 /// Trends are one request.
 const TRENDS_TIMEOUT: Duration = Duration::from_secs(60);
+/// The states of broadcasts are one request, and one more for each Space.
+const STATES_TIMEOUT: Duration = Duration::from_secs(60);
+/// Where a broadcast plays from is one request, which a browser waits for.
+const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the answer to where a media key plays from is kept: playing a
+/// video asks more than once (the tile's player, the viewer's, a browser's
+/// second request), and the address X gives works for longer than this.
+const STREAM_KEPT: Duration = Duration::from_secs(60);
+/// The most such answers kept.
+const MAX_STREAMS_KEPT: usize = 200;
 
 /// The tab of X's search results to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +156,36 @@ pub enum TrendsOutcome {
     RateLimited { retry_after: Option<Duration> },
 }
 
+/// The broadcasts and Spaces to ask the state of, by X's ids of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct StatesRequest {
+    pub broadcasts: Vec<String>,
+    pub spaces: Vec<String>,
+}
+
+/// What X says of the broadcasts and Spaces asked about, by their ids. One
+/// X did not tell of (unknown to it, or its rate limit) is left out.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct States {
+    pub broadcasts: HashMap<String, tweet::PlayingInfo>,
+    pub spaces: HashMap<String, tweet::PlayingInfo>,
+    /// Whose each Space is, where X said: what a post read before X had
+    /// told of its Space needs to show it.
+    pub hosts: HashMap<String, tweet::User>,
+}
+
+/// Where a broadcast or a Space plays from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamOutcome {
+    /// The address of its stream (an HLS playlist) as it is now.
+    Stream(String),
+    /// Nothing plays: not started, ended without a replay, or gone.
+    Missing,
+    /// X's rate limit holds the account, for about `retry_after` if known.
+    RateLimited { retry_after: Option<Duration> },
+}
+
 /// What the X sources ask of X. [`TwscrapeApi`] is the real one; tests use a
 /// fake. Each method fails when X cannot be asked at all: no cookies, a
 /// rejected session, twscrape missing, a network error.
@@ -149,6 +196,14 @@ pub trait XApi: Send + Sync + 'static {
     async fn home(&self, request: &HomeRequest) -> anyhow::Result<SearchOutcome>;
 
     async fn trends(&self, request: &TrendsRequest) -> anyhow::Result<TrendsOutcome>;
+
+    /// How the broadcasts and Spaces of posts stored earlier stand now
+    /// ([`timeline`] asks while they have not ended).
+    async fn states(&self, request: &StatesRequest) -> anyhow::Result<States>;
+
+    /// Where the broadcast or the Space with `media_key` plays from now
+    /// ([`stream`]).
+    async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome>;
 
     /// Paces the feeds that refresh as often as X allows ([`pace`]). The
     /// methods above tell it what X says of its rate limits: the budget that
@@ -173,6 +228,8 @@ pub struct TwscrapeApi {
     /// do not time each other out.
     turn: tokio::sync::Mutex<()>,
     pacer: Pacer,
+    /// Where media keys played from when last asked ([`STREAM_KEPT`]).
+    streams: Mutex<HashMap<String, (Instant, StreamOutcome)>>,
 }
 
 struct Bridge {
@@ -189,6 +246,7 @@ impl TwscrapeApi {
             bridge: OnceCell::new(),
             turn: tokio::sync::Mutex::new(()),
             pacer: Pacer::new(pace::JITTER),
+            streams: Mutex::default(),
         }
     }
 
@@ -303,6 +361,37 @@ impl XApi for TwscrapeApi {
         Ok(outcome)
     }
 
+    async fn states(&self, request: &StatesRequest) -> anyhow::Result<States> {
+        let doing = "asking X how broadcasts stand";
+        let reply = self.ask("states", request, STATES_TIMEOUT, doing).await?;
+        read_states_reply(&reply)
+    }
+
+    async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome> {
+        if !stream::is_key(media_key) {
+            return Ok(StreamOutcome::Missing);
+        }
+        if let Some((at, outcome)) = self.streams.lock().unwrap().get(media_key)
+            && at.elapsed() < STREAM_KEPT
+        {
+            return Ok(outcome.clone());
+        }
+        let request = json!({ "media_key": media_key });
+        let doing = "asking X where a broadcast plays from";
+        let reply = self.ask("stream", &request, STREAM_TIMEOUT, doing).await?;
+        let outcome = read_stream_reply(&reply)?;
+        // A rate limit is asked about again; that nothing plays is kept too,
+        // since X makes twscrape try three times to hear it.
+        if !matches!(outcome, StreamOutcome::RateLimited { .. }) {
+            let mut streams = self.streams.lock().unwrap();
+            streams.retain(|_, (at, _)| at.elapsed() < STREAM_KEPT);
+            if streams.len() < MAX_STREAMS_KEPT {
+                streams.insert(media_key.to_owned(), (Instant::now(), outcome.clone()));
+            }
+        }
+        Ok(outcome)
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -344,42 +433,48 @@ async fn prepare_dir(dir: &std::path::Path) -> anyhow::Result<()> {
 #[derive(Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum SearchReply {
-    Ok {
-        tweets: Vec<Value>,
-        /// Profiles of the people the posts reply to, by user id.
-        #[serde(default)]
-        users: HashMap<String, Value>,
-        /// The posts that quoted posts quote in turn, by post id, where X
-        /// sent only the id with the quoted post.
-        #[serde(default)]
-        quotes: HashMap<String, Value>,
-        /// What twscrape leaves out of the posts' polls (each choice's
-        /// picture, and when voting ends), by post id.
-        #[serde(default)]
-        polls: HashMap<String, Value>,
-        /// The rate limit of the queue read, as X last told it.
-        #[serde(default)]
-        budget: Option<Value>,
-    },
-    RateLimited {
-        retry_after: Option<f64>,
-    },
-    Unauthorized {
-        message: Option<String>,
-    },
+    Ok(Box<Found>),
+    RateLimited { retry_after: Option<f64> },
+    Unauthorized { message: Option<String> },
+}
+
+/// What a read of posts found: the posts, and beside them what twscrape's
+/// models leave out of them.
+#[derive(Deserialize)]
+struct Found {
+    tweets: Vec<Value>,
+    /// Profiles of the people the posts reply to, by user id.
+    #[serde(default)]
+    users: HashMap<String, Value>,
+    /// The posts that quoted posts quote in turn, by post id, where X
+    /// sent only the id with the quoted post.
+    #[serde(default)]
+    quotes: HashMap<String, Value>,
+    /// What twscrape leaves out of the posts' polls (each choice's
+    /// picture, and when voting ends), by post id.
+    #[serde(default)]
+    polls: HashMap<String, Value>,
+    /// The broadcasts and Spaces the posts' cards are for, by post id.
+    #[serde(default)]
+    broadcasts: HashMap<String, Value>,
+    /// The rate limit of the queue read, as X last told it.
+    #[serde(default)]
+    budget: Option<Value>,
 }
 
 /// Reads `bridge.py`'s reply to `search` or `home`: what was found, and the
 /// queue's budget if X told it.
 fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budget>)> {
     match serde_json::from_str(reply).context("reading the X bridge's reply")? {
-        SearchReply::Ok {
-            tweets,
-            users,
-            quotes,
-            polls,
-            budget,
-        } => {
+        SearchReply::Ok(found) => {
+            let Found {
+                tweets,
+                users,
+                quotes,
+                polls,
+                broadcasts,
+                budget,
+            } = *found;
             // A profile that cannot be read leaves only its picture out.
             let profiles: HashMap<String, tweet::User> = users
                 .into_iter()
@@ -395,6 +490,17 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
+            // And such a broadcast only its card.
+            let playing: HashMap<String, tweet::Playing> = broadcasts
+                .into_iter()
+                .filter_map(|(id, value)| {
+                    let mut playing: tweet::Playing = serde_json::from_value(value).ok()?;
+                    playing
+                        .card
+                        .retain(|key, _| tweet::PLAYING_CARD_KEYS.contains(&key.as_str()));
+                    Some((id, playing))
+                })
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
@@ -402,6 +508,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_reply_profiles(&profiles);
                         tweet.attach_nested_quotes(&quotes);
                         tweet.attach_poll_extras(&polls);
+                        tweet.attach_playing(&playing);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -465,6 +572,53 @@ fn read_trends_reply(reply: &str) -> anyhow::Result<(TrendsOutcome, Option<Budge
             None,
         )),
         TrendsReply::Unauthorized { message } => Err(rejected(message)),
+    }
+}
+
+/// Reads `bridge.py`'s reply to `states`. One that cannot be read is left
+/// out, as one X did not tell of is.
+fn read_states_reply(reply: &str) -> anyhow::Result<States> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Reply {
+        broadcasts: HashMap<String, Value>,
+        spaces: HashMap<String, Value>,
+        hosts: HashMap<String, Value>,
+    }
+    let reply: Reply = serde_json::from_str(reply).context("reading the X bridge's reply")?;
+    fn read<T: serde::de::DeserializeOwned>(told: HashMap<String, Value>) -> HashMap<String, T> {
+        told.into_iter()
+            .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+            .collect()
+    }
+    Ok(States {
+        broadcasts: read(reply.broadcasts),
+        spaces: read(reply.spaces),
+        hosts: read(reply.hosts),
+    })
+}
+
+/// What `bridge.py`'s `stream` returns.
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum StreamReply {
+    Ok { url: Option<String> },
+    RateLimited { retry_after: Option<f64> },
+    Unauthorized { message: Option<String> },
+}
+
+/// Reads `bridge.py`'s reply to `stream`.
+fn read_stream_reply(reply: &str) -> anyhow::Result<StreamOutcome> {
+    match serde_json::from_str(reply).context("reading the X bridge's reply")? {
+        // X is trusted for an address, not for what kind: only `https` plays.
+        StreamReply::Ok { url } => Ok(match url.filter(|url| url.starts_with("https://")) {
+            Some(url) => StreamOutcome::Stream(url),
+            None => StreamOutcome::Missing,
+        }),
+        StreamReply::RateLimited { retry_after } => Ok(StreamOutcome::RateLimited {
+            retry_after: retry_wait(retry_after),
+        }),
+        StreamReply::Unauthorized { message } => Err(rejected(message)),
     }
 }
 
@@ -700,6 +854,35 @@ mod tests {
         );
         assert!(parse_search_reply(r#"{"status": "unauthorized", "message": null}"#).is_err());
         assert!(parse_search_reply("not json").is_err());
+
+        // Where a media key plays from: an `https` address, or nothing.
+        let stream = |reply: &str| read_stream_reply(reply).unwrap();
+        assert_eq!(
+            stream(r#"{"status": "ok", "url": "https://video.example/a.m3u8"}"#),
+            StreamOutcome::Stream("https://video.example/a.m3u8".into())
+        );
+        assert_eq!(
+            stream(r#"{"status": "ok", "url": null}"#),
+            StreamOutcome::Missing
+        );
+        assert_eq!(
+            stream(r#"{"status": "ok", "url": "file:///etc/passwd"}"#),
+            StreamOutcome::Missing
+        );
+        assert_eq!(
+            stream(r#"{"status": "rate_limited", "retry_after": 30}"#),
+            StreamOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(30))
+            }
+        );
+        assert!(read_stream_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
+        // The states of broadcasts: one that cannot be read is left out.
+        let states = read_states_reply(
+            r#"{"status": "ok", "broadcasts": {"a": {"state": "ENDED"}, "b": 7}, "spaces": {}}"#,
+        )
+        .unwrap();
+        assert_eq!(states.broadcasts.len(), 1);
+        assert_eq!(states.broadcasts["a"].state, "ENDED");
     }
 
     #[test]
@@ -750,7 +933,11 @@ mod tests {
     /// "gone", "broken" or "no account"), and the cards X sends with posts
     /// (`cards`, post id to a card's `legacy`; one whose name starts with
     /// "poll" is a poll to twscrape, with a label and a count for each of its
-    /// `choices`); `calls` reports what the bridge
+    /// `choices`), X's records of broadcasts (`shows`, broadcast id to a
+    /// record, or "no account" for all), the Spaces it knows (`spaces`, Space
+    /// id to its metadata, or "no account") and where media plays from
+    /// (`streams`, media key to an address, or "no account"; X knows no
+    /// other); `calls` reports what the bridge
     /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
     /// response has X's rate-limit headers and uses one request of it; a page
     /// that is "nothing" is a response without posts, which twscrape does not
@@ -759,7 +946,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "limit": None}
 CALLS = []
 
 class NoAccountError(Exception):
@@ -875,6 +1062,15 @@ class PlaceResponse:
     def json(self):
         return [{"trends": SCRIPT["place"], "locations": [{"name": "London", "woeid": 44418}]}]
 
+class Json:
+    """A response with a JSON body."""
+    def __init__(self, body):
+        self.body = body
+        self.headers = headers()
+
+    def json(self):
+        return self.body
+
 class QueueClient:
     response = None
 
@@ -892,6 +1088,19 @@ class QueueClient:
         if self.response is not None:
             return self.response
         CALLS.append({"get": url, "params": params})
+        if "broadcasts/show" in url:
+            if SCRIPT["shows"] == "no account":
+                raise NoAccountError("No account available for queue BroadcastShow")
+            # X answers `{}` for an id it does not know.
+            return Json({"broadcasts": {id: SCRIPT["shows"].get(id, {}) for id in params["ids"]}})
+        if "live_video_stream" in url:
+            found = SCRIPT["streams"].get(url.rsplit("/", 1)[-1])
+            if found == "no account":
+                raise NoAccountError("No account available for queue LiveVideoStream")
+            if found is None:
+                # X answers 404, which twscrape tries again and gives up on.
+                raise RuntimeError("Failed to get XClIdGen")
+            return Json({"source": {"location": found, "status": "LIVE_PUBLIC"}, "chatToken": "secret"})
         if SCRIPT["place"] == "no account":
             raise NoAccountError("No account available for queue TrendsPlace")
         return PlaceResponse()
@@ -927,6 +1136,15 @@ class API:
         if outcome == "broken":
             raise KeyError("rest_id")
         return None if outcome == "gone" else Tweet(twid)
+
+    async def _gql_item(self, op, kv, ft=None, toggles=None):
+        CALLS.append({"op": op, "kv": kv})
+        found = SCRIPT["spaces"].get(kv["id"])
+        if found == "no account":
+            raise NoAccountError("No account available for queue AudioSpaceById")
+        if found is None:
+            raise RuntimeError("Failed to get XClIdGen")
+        return Json({"data": {"audioSpace": {"metadata": found}}})
 
     async def _gql_items(self, op, kv, ft=None, limit=-1, cursor_type="Bottom", toggles=None):
         CALLS.append({"op": op, "kv": kv, "toggles": toggles})
@@ -1637,6 +1855,291 @@ async def calls(args):
         assert_eq!(budget(None).await, Some(72));
         script(json!({ "limit": null })).await;
         assert_eq!(budget(Some(44418)).await, Some(73));
+
+        // Broadcasts and Spaces: what the cards of the posts read are for,
+        // with what X tells of each when asked, and whose each is.
+        let value = |key: &str, value: Value| json!({ "key": key, "value": value });
+        let text =
+            |key: &str, text: &str| value(key, json!({ "string_value": text, "type": "STRING" }));
+        let picture = json!({ "url": "https://pbs.twimg.com/t.jpg", "width": 600, "height": 337 });
+        script(json!({
+            "pages": [[4, 3, 2, 1]],
+            "authors": {"1": 90},
+            "replies": {},
+            "quotes": {},
+            "profiles": {"91": "https://pbs.twimg.com/91.jpg"},
+            "accounts": [],
+            "cards": {
+                "1": {"name": "745291183405076480:broadcast", "binding_values": [
+                    text("broadcast_id", "1bRoAdCaSt"),
+                    text("broadcast_title", "Launch"),
+                    text("broadcaster_twitter_id", "90"),
+                    value("broadcast_is_high_latency", json!({ "boolean_value": true, "type": "BOOLEAN" })),
+                    value("broadcast_thumbnail", json!({ "image_value": picture, "type": "IMAGE" })),
+                    value("site", json!({ "user_value": {"id_str": "90"}, "type": "USER" }))
+                ]},
+                // The Periscope card names its broadcast in its link alone.
+                "2": {"name": "3691233323:periscope_broadcast", "binding_values": [
+                    text("url", "https://www.pscp.tv/w/1pErIsCoPe?t=1"),
+                    text("title", "Old")
+                ]},
+                "3": {"name": "3691233323:audiospace", "binding_values": [
+                    text("id", "1sPaCe"),
+                    text("card_url", "https://t.co/s")
+                ]},
+                "4": {"name": "summary", "binding_values": [text("title", "A page")]}
+            },
+            "shows": {
+                "1bRoAdCaSt": {
+                    "state": "RUNNING", "status": "Launch", "media_key": "28_1",
+                    "twitter_user_id": "90", "total_watching": "7", "chat_token": "secret"
+                },
+                "1pErIsCoPe": {"state": "ENDED", "twitter_user_id": "91"}
+            },
+            "spaces": {"1sPaCe": {
+                "state": "Running", "media_key": "28_2", "title": "Talk", "tweet_results": {},
+                "creator_results": {"result": {
+                    "rest_id": "92", "is_blue_verified": true,
+                    "legacy": {
+                        "screen_name": "host", "name": "Host",
+                        "profile_image_url_https": "https://pbs.twimg.com/92_normal.jpg"
+                    }
+                }}
+            }}
+        }))
+        .await;
+        let request = SearchRequest {
+            query: "rust".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        };
+        let request = serde_json::to_string(&request).unwrap();
+        let reply = runtime
+            .call(&bridge, "search", request, WAIT)
+            .await
+            .unwrap();
+        assert!(!reply.contains("secret"), "{reply}");
+        let told: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(
+            told["broadcasts"],
+            json!({
+                "1": {
+                    "kind": "broadcast", "id": "1bRoAdCaSt",
+                    "card": {
+                        "broadcast_id": "1bRoAdCaSt", "broadcast_title": "Launch",
+                        "broadcaster_twitter_id": "90", "broadcast_is_high_latency": true,
+                        "broadcast_thumbnail": picture
+                    },
+                    "info": {
+                        "state": "RUNNING", "status": "Launch", "media_key": "28_1",
+                        "total_watching": "7", "twitter_user_id": "90"
+                    },
+                    // Its broadcaster wrote a post read.
+                    "user": {
+                        "id_str": "90", "username": "user90",
+                        "profileImageUrl": "https://pbs.twimg.com/90.jpg"
+                    }
+                },
+                "2": {
+                    "kind": "broadcast", "id": "1pErIsCoPe",
+                    "card": {"url": "https://www.pscp.tv/w/1pErIsCoPe?t=1", "title": "Old"},
+                    "info": {"state": "ENDED", "twitter_user_id": "91"},
+                    // Its broadcaster is asked for.
+                    "user": {
+                        "id_str": "91", "username": "user91",
+                        "profileImageUrl": "https://pbs.twimg.com/91.jpg"
+                    }
+                },
+                "3": {
+                    "kind": "space", "id": "1sPaCe",
+                    "card": {"id": "1sPaCe", "card_url": "https://t.co/s"},
+                    "info": {"state": "Running", "title": "Talk", "media_key": "28_2"},
+                    "user": {
+                        "id_str": "92", "url": "https://x.com/host", "username": "host",
+                        "displayname": "Host",
+                        "profileImageUrl": "https://pbs.twimg.com/92_normal.jpg",
+                        "protected": null, "blue": true, "blueType": null
+                    }
+                }
+            })
+        );
+        // The posts read know them.
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply).unwrap() else {
+            panic!("expected tweets");
+        };
+        let of = |id: &str| -> tweet::Playing {
+            let tweet = tweets.iter().find(|tweet| tweet.id == id).unwrap();
+            tweet.playing.clone().unwrap_or_default()
+        };
+        assert_eq!(of("1").state(), tweet::PlayingState::Live);
+        assert_eq!(of("1").user.unwrap().username, "user90");
+        // Only the card values Overlord reads are kept.
+        let mut kept: Vec<String> = of("1").card.into_keys().collect();
+        kept.sort_unstable();
+        assert_eq!(kept, ["broadcast_thumbnail", "broadcast_title"]);
+        assert_eq!(of("3").info.unwrap().title, "Talk");
+        assert!(
+            tweets
+                .iter()
+                .find(|tweet| tweet.id == "4")
+                .unwrap()
+                .playing
+                .is_none()
+        );
+        // The broadcasts were asked about in one request, the Space in another.
+        let asked = calls().await;
+        let asked = asked.as_array().unwrap();
+        let shows: Vec<&Value> = asked
+            .iter()
+            .filter(|call| {
+                call["get"]
+                    .as_str()
+                    .is_some_and(|url| url.contains("broadcasts/show"))
+            })
+            .collect();
+        assert_eq!(shows.len(), 1, "{asked:?}");
+        let mut ids: Vec<&str> = shows[0]["params"]["ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_str().unwrap())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["1bRoAdCaSt", "1pErIsCoPe"]);
+        let spaces = |asked: &[Value]| -> Vec<Value> {
+            let asked = asked.iter().filter(|call| {
+                call["op"]
+                    .as_str()
+                    .is_some_and(|op| op.ends_with("/AudioSpaceById"))
+            });
+            asked.map(|call| call["kv"]["id"].clone()).collect()
+        };
+        assert_eq!(spaces(asked), [json!("1sPaCe")]);
+
+        // Asked again for posts stored while they ran: the broadcasts anew;
+        // a Space that had not ended is kept for a minute, X's limit on
+        // Spaces stops the asking, and an id that is none is not asked.
+        script(json!({
+            "pages": [],
+            "cards": {},
+            "shows": {"1bRoAdCaSt": {"state": "ENDED", "end_ms": 5, "chat_token": "secret"}},
+            "spaces": {"1sPaCe": {"state": "Ended"}, "1oThEr": "no account", "1lAtEr": {"state": "Ended"}}
+        }))
+        .await;
+        let request = json!({
+            "broadcasts": ["1bRoAdCaSt", "1gOnE", "bad id!", 7],
+            "spaces": ["1sPaCe", "1oThEr", "1lAtEr"]
+        });
+        let reply = runtime
+            .call(&bridge, "states", request.to_string(), WAIT)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap(),
+            json!({
+                "status": "ok",
+                "broadcasts": {"1bRoAdCaSt": {"state": "ENDED", "end_ms": 5}},
+                "spaces": {"1sPaCe": {"state": "Running", "title": "Talk", "media_key": "28_2"}},
+                // Whose the Space is: a post read before X told of it has no one to name.
+                "hosts": {"1sPaCe": told["broadcasts"]["3"]["user"]}
+            })
+        );
+        let states = read_states_reply(&reply).unwrap();
+        assert_eq!(states.broadcasts["1bRoAdCaSt"].end, Some(5));
+        assert_eq!(states.spaces["1sPaCe"].state, "Running");
+        assert_eq!(states.hosts["1sPaCe"].username, "host");
+        let asked = calls().await;
+        let asked = asked.as_array().unwrap();
+        assert_eq!(spaces(asked), [json!("1oThEr")]);
+        let show = asked.iter().find(|call| call["get"].is_string()).unwrap();
+        assert_eq!(show["params"]["ids"], json!(["1bRoAdCaSt", "1gOnE"]));
+        // X's limit on broadcasts leaves them out, and fails nothing.
+        script(json!({ "shows": "no account", "spaces": {} })).await;
+        let reply = runtime
+            .call(
+                &bridge,
+                "states",
+                json!({ "broadcasts": ["1bRoAdCaSt"] }).to_string(),
+                WAIT,
+            )
+            .await
+            .unwrap();
+        assert_eq!(read_states_reply(&reply).unwrap(), States::default());
+
+        // Not every Space of a read may be asked about: the newest posts'
+        // are first, however the page lists them, so that the top of the
+        // feed is whole.
+        script(json!({
+            "pages": [[11, 13, 12]],
+            "cards": {
+                "11": {"name": "3691233323:audiospace", "binding_values": [text("id", "1oLdEsT")]},
+                "12": {"name": "3691233323:audiospace", "binding_values": [text("id", "1mIdDlE")]},
+                "13": {"name": "3691233323:audiospace", "binding_values": [text("id", "1nEwEsT")]}
+            },
+            "shows": {},
+            "spaces": {"1nEwEsT": {"state": "Running"}, "1mIdDlE": "no account", "1oLdEsT": {"state": "Running"}}
+        }))
+        .await;
+        let request = serde_json::to_string(&SearchRequest {
+            query: "rust".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        })
+        .unwrap();
+        let reply = runtime
+            .call(&bridge, "search", request, WAIT)
+            .await
+            .unwrap();
+        let told: Value = serde_json::from_str(&reply).unwrap();
+        // X's limit met at the second: the newest is told of, the others wait.
+        assert_eq!(
+            told["broadcasts"]["13"]["info"],
+            json!({"state": "Running"})
+        );
+        assert_eq!(told["broadcasts"]["12"]["info"], json!(null));
+        assert_eq!(told["broadcasts"]["11"]["info"], json!(null));
+        assert_eq!(
+            spaces(calls().await.as_array().unwrap()),
+            [json!("1nEwEsT"), json!("1mIdDlE")]
+        );
+
+        // Where a media key plays from now.
+        script(json!({
+            "streams": {"28_1": "https://prod.video.pscp.tv/live.m3u8?type=live", "28_9": "no account"},
+            "accounts": [{ "active": true, "lock_seconds": 120, "queue": "LiveVideoStream" }]
+        }))
+        .await;
+        let stream = async |key: &str| {
+            let reply = runtime
+                .call(
+                    &bridge,
+                    "stream",
+                    json!({ "media_key": key }).to_string(),
+                    WAIT,
+                )
+                .await
+                .unwrap();
+            assert!(!reply.contains("secret"), "{reply}");
+            read_stream_reply(&reply).unwrap()
+        };
+        assert_eq!(
+            stream("28_1").await,
+            StreamOutcome::Stream("https://prod.video.pscp.tv/live.m3u8?type=live".into())
+        );
+        // X has nothing to play by it.
+        assert_eq!(stream("28_404").await, StreamOutcome::Missing);
+        let StreamOutcome::RateLimited { retry_after } = stream("28_9").await else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((110..=120).contains(&wait), "{wait}");
+        // A key that is none of X's is not asked about.
+        script(json!({})).await;
+        assert_eq!(stream("28_1/../../secrets").await, StreamOutcome::Missing);
+        assert_eq!(calls().await, json!([]));
+        script(json!({ "accounts": [] })).await;
 
         // No page at all.
         script(json!({ "trends": [] })).await;

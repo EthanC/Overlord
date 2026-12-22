@@ -4,13 +4,17 @@
 mod common;
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use async_trait::async_trait;
-use axum::{Router, http::StatusCode};
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode},
+};
 use chrono::{TimeDelta, TimeZone, Utc};
 use common::{call, dashboard_id, eventually, setup, watch_feeds};
 use overlord::{
@@ -19,16 +23,18 @@ use overlord::{
         MAX_CHECK_TEXT, SourceRegistry,
         x::{
             Budget, HomeRequest, HomeTimeline, Pacer, Product, Queue, SearchOutcome, SearchRequest,
-            Trend, TrendCategory, TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource,
-            XSearchSource, XTrendsSource, post,
+            States, StatesRequest, StreamOutcome, Trend, TrendCategory, TrendsOutcome,
+            TrendsRequest, TwscrapeApi, XApi, XHomeSource, XSearchSource, XStreams, XTrendsSource,
+            post, stream,
             trends::{TrendMetadata, TrendUrl},
-            tweet::{Tweet, User},
+            tweet::{TextLink, Tweet, User},
         },
     },
     state::AppState,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tower::ServiceExt;
 use uuid::Uuid;
 
 /// Answers searches, home timelines and trends from a script and records
@@ -41,6 +47,12 @@ struct FakeX {
     home_requests: Mutex<Vec<HomeRequest>>,
     trend_replies: Mutex<VecDeque<anyhow::Result<TrendsOutcome>>>,
     trend_requests: Mutex<Vec<TrendsRequest>>,
+    /// How broadcasts and Spaces stand, whoever asks.
+    states: Mutex<States>,
+    state_requests: Mutex<Vec<StatesRequest>>,
+    /// Where media keys play from; nothing plays by any other.
+    streams: Mutex<HashMap<String, StreamOutcome>>,
+    stream_requests: Mutex<Vec<String>>,
     /// Paces the feeds on auto, without jitter. X's rate limits are told to
     /// it by the test, not by the replies.
     pacer: Pacer,
@@ -110,6 +122,20 @@ impl XApi for FakeX {
             .unwrap_or_else(|| Ok(TrendsOutcome::Trends(Vec::new())))
     }
 
+    async fn states(&self, request: &StatesRequest) -> anyhow::Result<States> {
+        self.state_requests.lock().unwrap().push(request.clone());
+        Ok(self.states.lock().unwrap().clone())
+    }
+
+    async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome> {
+        self.stream_requests.lock().unwrap().push(media_key.into());
+        let streams = self.streams.lock().unwrap();
+        Ok(streams
+            .get(media_key)
+            .cloned()
+            .unwrap_or(StreamOutcome::Missing))
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -120,6 +146,7 @@ fn registry(x: &Arc<FakeX>) -> SourceRegistry {
     registry.register(XSearchSource::new(x.clone()));
     registry.register(XHomeSource::new(x.clone()));
     registry.register(XTrendsSource::new(x.clone()));
+    registry.register_media(stream::RESOLVER, XStreams::new(x.clone()));
     registry
 }
 
@@ -753,6 +780,330 @@ async fn a_home_timeline_that_fails_is_reported_and_retried(pool: PgPool) {
         Some("X_COOKIES is not set")
     );
     assert!(home_polled(&x, 2).await);
+    state.supervisor.shutdown().await;
+}
+
+/// The post `id` with a card for the broadcast `1bRoAdCaSt`, in `state`.
+fn broadcasting(id: u64, minute: u32, state: &str) -> Tweet {
+    let playing = json!({
+        "kind": "broadcast",
+        "id": "1bRoAdCaSt",
+        "card": {
+            "broadcast_title": "Launch",
+            "broadcast_state": state,
+            "broadcast_media_key": "28_1",
+            "broadcaster_username": "ada",
+            "broadcaster_display_name": "Ada"
+        },
+        "info": {"state": state, "start_ms": 1797863400000i64, "total_watching": "7"}
+    });
+    Tweet {
+        playing: Some(serde_json::from_value(playing).unwrap()),
+        ..tweet(id, minute, 0)
+    }
+}
+
+/// The posts and broadcasts the feed's saved state says it still asks about.
+async fn watched(pool: &PgPool, feed_id: Uuid) -> Vec<(String, String)> {
+    let state: Value = sqlx::query_scalar("SELECT state FROM feeds WHERE id = $1")
+        .bind(feed_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let watching = state["watching"].as_array().cloned().unwrap_or_default();
+    let named = |watched: &Value| {
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        (text(&watched["post"]), text(&watched["playing"]["id"]))
+    };
+    watching.iter().map(named).collect()
+}
+
+#[sqlx::test]
+async fn a_post_stored_with_a_live_broadcast_is_told_when_it_ends(pool: PgPool) {
+    let x = FakeX::new([
+        Ok(SearchOutcome::Tweets(vec![
+            broadcasting(301, 1, "RUNNING"),
+            tweet(300, 0, 0),
+        ])),
+        // Later polls do not read the post again.
+        Ok(SearchOutcome::Tweets(vec![tweet(302, 2, 0)])),
+        Ok(SearchOutcome::Tweets(vec![tweet(303, 3, 0)])),
+    ]);
+    let video = |stored: &[Value], id: &str| -> Value {
+        let item = stored.iter().find(|item| item["external_id"] == id);
+        item.unwrap()["payload"]["quote"]["media"][0].clone()
+    };
+
+    // Stored as live, and from then on asked about.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "rust" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(saved_newest(&pool, feed_id, 301).await);
+    let stored = items(&app, feed_id).await;
+    assert_eq!(
+        video(&stored, "301"),
+        json!({
+            "type": "video", "url": "/api/v1/media/x/28_1", "stream": true, "live": true,
+            "views": 7
+        })
+    );
+    assert_eq!(
+        watched(&pool, feed_id).await,
+        [("301".to_owned(), "1bRoAdCaSt".to_owned())]
+    );
+    // The poll that read it had X's word already.
+    assert!(x.state_requests.lock().unwrap().is_empty());
+    state.supervisor.shutdown().await;
+
+    // Still running: asked about, and left as it is.
+    *x.states.lock().unwrap() = States {
+        broadcasts: HashMap::from([(
+            "1bRoAdCaSt".to_owned(),
+            serde_json::from_value(json!({"state": "RUNNING", "total_watching": "9"})).unwrap(),
+        )]),
+        ..States::default()
+    };
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(saved_newest(&pool, feed_id, 302).await);
+    assert_eq!(
+        *x.state_requests.lock().unwrap(),
+        [StatesRequest {
+            broadcasts: vec!["1bRoAdCaSt".into()],
+            spaces: Vec::new(),
+        }]
+    );
+    assert_eq!(video(&items(&app, feed_id).await, "301")["views"], 7);
+    assert_eq!(watched(&pool, feed_id).await.len(), 1);
+    state.supervisor.shutdown().await;
+
+    // Ended: the stored post says so, with its length, and is let go.
+    *x.states.lock().unwrap() = States {
+        broadcasts: HashMap::from([(
+            "1bRoAdCaSt".to_owned(),
+            serde_json::from_value(json!({
+                "state": "ENDED", "available_for_replay": true, "start_ms": 1797863400000i64,
+                "end_ms": 1797863460000i64, "total_watched": "12"
+            }))
+            .unwrap(),
+        )]),
+        ..States::default()
+    };
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(saved_newest(&pool, feed_id, 303).await);
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            watched(&pool, feed_id).await.is_empty()
+        })
+        .await
+    );
+    let stored = items(&app, feed_id).await;
+    assert_eq!(
+        video(&stored, "301"),
+        json!({
+            "type": "video", "url": "/api/v1/media/x/28_1", "duration": 60.0, "stream": true,
+            "views": 12
+        })
+    );
+    // Its post is otherwise as it was.
+    let post = stored.iter().find(|item| item["external_id"] == "301");
+    assert_eq!(post.unwrap()["payload"]["body"], "post 301");
+    assert_eq!(stored.len(), 4);
+    state.supervisor.shutdown().await;
+}
+
+/// The post `id` with a card for the Space `space` and a link to it in its
+/// text, read before X had told of the Space: nothing shows for it yet.
+fn space_untold(id: u64, minute: u32, space: &str) -> Tweet {
+    let playing = json!({ "kind": "space", "id": space, "card": { "id": space } });
+    Tweet {
+        raw_content: format!("Join us https://t.co/{space}"),
+        links: vec![TextLink {
+            url: format!("https://x.com/i/spaces/{space}"),
+            text: None,
+            tcourl: Some(format!("https://t.co/{space}")),
+        }],
+        playing: Some(serde_json::from_value(playing).unwrap()),
+        ..tweet(id, minute, 0)
+    }
+}
+
+#[sqlx::test]
+async fn spaces_x_had_not_told_of_fill_in_from_the_newest_post_down(pool: PgPool) {
+    // Twelve posts with a Space each, newest first, none of them told of.
+    let space = |n: u64| format!("1sPaCe{n}");
+    let posts: Vec<Tweet> = (0..12)
+        .rev()
+        .map(|n| space_untold(500 + n, n as u32, &space(n)))
+        .collect();
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(posts))]);
+    // Asked later, X tells of all but one.
+    let told = |n: u64| {
+        let info = json!({
+            "state": "Running", "title": format!("Room {n}"), "media_key": format!("28_{n}"),
+            "total_live_listeners": n
+        });
+        (space(n), serde_json::from_value(info).unwrap())
+    };
+    let host = |n: u64| {
+        let host = User {
+            username: "host".into(),
+            displayname: "Host".into(),
+            ..User::default()
+        };
+        (space(n), host)
+    };
+    *x.states.lock().unwrap() = States {
+        spaces: (0..12).filter(|n| *n != 7).map(told).collect(),
+        hosts: (0..12).map(host).collect(),
+        ..States::default()
+    };
+
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "rust" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(saved_newest(&pool, feed_id, 511).await);
+    let shown = |stored: &[Value]| -> Vec<String> {
+        let showing = stored
+            .iter()
+            .filter(|item| item["payload"]["quote"]["kind"] == "space");
+        showing
+            .map(|item| item["external_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            shown(&items(&app, feed_id).await).len() == 11
+        })
+        .await
+    );
+
+    // Asked about ten at a time, the newest post's first; the one X did not
+    // tell of waits behind those not asked yet, and ends the asking once it
+    // is all that is left.
+    let asked: Vec<Vec<String>> = x
+        .state_requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| {
+            assert!(request.broadcasts.is_empty());
+            request.spaces.clone()
+        })
+        .collect();
+    let newest_ten: Vec<String> = (2..12).rev().map(space).collect();
+    assert_eq!(
+        asked,
+        [
+            newest_ten,
+            vec![space(1), space(0), space(7)],
+            vec![space(7)]
+        ]
+    );
+
+    // Each shows as a post read with its Space would: the link has left its text.
+    let stored = items(&app, feed_id).await;
+    let post = |id: &str| -> &Value {
+        let item = stored.iter().find(|item| item["external_id"] == id);
+        &item.unwrap()["payload"]
+    };
+    assert_eq!(post("511")["body"], "Join us");
+    assert_eq!(
+        post("511")["quote"],
+        json!({
+            "author": {"name": "Host", "handle": "host"},
+            "kind": "space",
+            "title": "Room 11",
+            "media": [{
+                "type": "video", "url": "/api/v1/media/x/28_11", "stream": true, "live": true,
+                "views": 11, "audio": true
+            }],
+            "url": "https://x.com/i/spaces/1sPaCe11"
+        })
+    );
+    // The one X does not tell of keeps its link, and is asked about again.
+    assert_eq!(post("507")["quote"], json!(null));
+    assert_eq!(
+        post("507")["body"][1]["link"],
+        "https://x.com/i/spaces/1sPaCe7"
+    );
+    assert_eq!(watched(&pool, feed_id).await.len(), 12);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn a_broadcast_plays_from_where_x_says_it_does_now(pool: PgPool) {
+    let x = FakeX::new([]);
+    *x.streams.lock().unwrap() = HashMap::from([
+        (
+            "28_1".to_owned(),
+            StreamOutcome::Stream("https://prod.video.pscp.tv/a/master.m3u8?type=live".into()),
+        ),
+        (
+            "28_2".to_owned(),
+            StreamOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(120)),
+            },
+        ),
+        // Only ever to an `https` address.
+        (
+            "28_3".to_owned(),
+            StreamOutcome::Stream("http://prod.video.pscp.tv/a.m3u8".into()),
+        ),
+    ]);
+    let (state, app) = setup(pool, registry(&x)).await;
+    let get = async |path: &str| {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let header = |name: &str| -> Option<String> {
+            Some(response.headers().get(name)?.to_str().unwrap().to_owned())
+        };
+        (
+            response.status(),
+            header("location"),
+            header("cache-control"),
+            header("retry-after"),
+        )
+    };
+
+    let (status, location, cache, _) = get("/api/v1/media/x/28_1").await;
+    assert_eq!(status, StatusCode::FOUND);
+    assert_eq!(
+        location.as_deref(),
+        Some("https://prod.video.pscp.tv/a/master.m3u8?type=live")
+    );
+    assert_eq!(cache.as_deref(), Some("no-store"));
+
+    // Nothing plays by the key, X's rate limit, an address that is not `https`.
+    let (status, location, ..) = get("/api/v1/media/x/28_404").await;
+    assert_eq!((status, location), (StatusCode::NOT_FOUND, None));
+    let (status, _, _, retry_after) = get("/api/v1/media/x/28_2").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry_after.as_deref(), Some("120"));
+    let (status, body) = call(&app, "GET", "/api/v1/media/x/28_2", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "unavailable");
+    let (status, location, ..) = get("/api/v1/media/x/28_3").await;
+    assert_eq!((status, location), (StatusCode::NOT_FOUND, None));
+    assert_eq!(
+        *x.stream_requests.lock().unwrap(),
+        ["28_1", "28_404", "28_2", "28_2", "28_3"]
+    );
+
+    // A key that is none of X's is not asked about, nor is another resolver's.
+    for path in [
+        "/api/v1/media/x/abc",
+        "/api/v1/media/x/28_1%2F..%2Fsecrets",
+        "/api/v1/media/nope/28_1",
+        "/api/v1/media/x",
+    ] {
+        let (status, location, ..) = get(path).await;
+        assert_eq!((status, location), (StatusCode::NOT_FOUND, None), "{path}");
+    }
+    assert_eq!(x.stream_requests.lock().unwrap().len(), 5);
     state.supervisor.shutdown().await;
 }
 

@@ -2,6 +2,7 @@
 
 export type ApiError = { 
 /**
- * Stable machine-readable code: `not_found`, `bad_request`, `forbidden`, `conflict` or `internal`.
+ * Stable machine-readable code: `not_found`, `bad_request`, `forbidden`, `conflict`,
+ * `unavailable` or `internal`.
  */
 code: string, message: string, };

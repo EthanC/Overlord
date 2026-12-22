@@ -6,12 +6,17 @@ import {
 	MAX_QUOTE_TEXT,
 	MAX_QUOTE_TITLE,
 	payloadQuote,
+	quoteNouns,
 	sameUser,
 	type ShownQuotedPost
 } from './quote';
 import { plainText } from './rich-text';
 
 /** What shows for `quote` inside a quoted post that can be shown. */
+/** A quote with a title and the `kind` given, as read. */
+const titled = (kind: unknown) =>
+	feedQuote({ author: { name: 'Ada' }, title: 'Talk', kind } as never) as ShownQuotedPost;
+
 const inside = (quote: unknown) =>
 	(feedQuote({ author: { name: 'Ada' }, text: 'First', quote } as never) as ShownQuotedPost).quote;
 
@@ -68,6 +73,34 @@ describe('feedQuote', () => {
 			kind: 'unavailable',
 			reason: 'unknown'
 		});
+	});
+
+	it('reads what a quote is when it is no post', () => {
+		const broadcast = feedQuote({
+			author: { name: 'Ada' },
+			kind: 'broadcast',
+			title: 'Launch day',
+			media: [{ type: 'video', url: '/api/v1/media/x/28_1', stream: true, live: true, views: 7 }],
+			url: 'https://x.com/i/broadcasts/1'
+		}) as ShownQuotedPost;
+		expect(broadcast.form).toBe('broadcast');
+		expect(broadcast.media).toEqual([
+			{ type: 'video', url: '/api/v1/media/x/28_1', stream: true, live: true, views: 7 }
+		]);
+		expect(quoteNouns(broadcast)).toEqual({ name: 'Broadcast', open: 'Open broadcast' });
+
+		expect(titled('space').form).toBe('space');
+		expect(quoteNouns(titled('space'))).toEqual({ name: 'Space', open: 'Open Space' });
+		// A kind nobody knows is none: the quote is what its title makes it.
+		for (const kind of ['webinar', 'Broadcast', 7, null, undefined]) {
+			expect(titled(kind)).not.toHaveProperty('form');
+		}
+		expect(quoteNouns(titled(undefined))).toEqual({ name: 'Article', open: 'Open article' });
+		expect(quoteNouns({})).toEqual({ name: 'Quoted post', open: 'Open quoted post' });
+		// The post a quoted post quotes may be one too.
+		expect(
+			(inside({ author: { name: 'Bo' }, kind: 'space', title: 'Talk' }) as ShownQuotedPost).form
+		).toBe('space');
 	});
 
 	it('keeps formatted text', () => {

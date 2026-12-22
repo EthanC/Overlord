@@ -4,7 +4,9 @@
      title) shows its gallery (the cover) first, then the title on at most two lines, then its text
      clipped to six lines with an ellipsis. An article by the item's own author (`postAuthor`) has
      no author line, since the post around it names them; its title links to it instead of the
-     button. A quote that is unavailable shows `UnavailableQuote` instead. With `highlight`, what
+     button. A broadcast or an audio room (a quote with a `form`) is laid out like an article, its
+     video in the cover's place, and named for what it is ("Broadcast by …", "Open Space").
+     A quote that is unavailable shows `UnavailableQuote` instead. With `highlight`, what
      the search of the feed around it found is marked in its author's name and handle and in its
      text.
 
@@ -24,7 +26,7 @@
 	import { markMatches, type TermMatcher } from './match';
 	import type { ShownUser } from './post-context';
 	import ProfileLink from './ProfileLink.svelte';
-	import { sameUser, type ShownQuote, type ShownQuotedPost } from './quote';
+	import { quoteNouns, sameUser, type ShownQuote, type ShownQuotedPost } from './quote';
 	import UnavailableQuote from './UnavailableQuote.svelte';
 	import RichText from './RichText.svelte';
 	import Timestamp from './Timestamp.svelte';
@@ -60,6 +62,7 @@
 	{:else}
 		{@const author = quote.author}
 		{@const text = shownText(quote)}
+		{@const nouns = quoteNouns(quote)}
 		<!-- An article by the author of the post around it, which already names them. -->
 		{@const ownArticle = !!quote.title && sameUser(author, around)}
 		<!-- Clipped across its blocks, so the last line shown ends with an ellipsis: a nested
@@ -72,7 +75,7 @@
 		     click there opens instead. A nested post reaches into the card's end padding, so its
 		     fill has room past its text and its button stands under the card's. -->
 		<article
-			aria-label={quote.title ? `Article by ${author.name}` : `Quoted post by ${author.name}`}
+			aria-label="{nouns.name} by {author.name}"
 			class={cn(
 				'@container flex min-w-0 flex-col gap-1',
 				nested
@@ -122,7 +125,7 @@
 						<Timestamp iso={quote.publishedAt} />
 					{/if}
 					{#if quote.url}
-						{@const label = quote.title ? 'Open article' : 'Open quoted post'}
+						{@const label = nouns.open}
 						<SimpleTooltip content={label}>
 							{#snippet child({ props: { type: _button, ...props } })}
 								<!-- `type` is meant for a <button> trigger; this one is a link. -->

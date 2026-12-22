@@ -1,7 +1,8 @@
 import { flushSync } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+	canPlayStreams,
 	DEFAULT_FRAME_SECONDS,
 	detectAudio,
 	FrameClock,
@@ -102,6 +103,107 @@ describe('VideoPlayer', () => {
 		attach(player, video);
 		video.dispatchEvent(new Event('error'));
 		expect(player.failed).toBe(true);
+	});
+});
+
+describe('a live video', () => {
+	it('has no length and nowhere to seek', () => {
+		// The payload says so before the video does.
+		const player = new VideoPlayer({ live: true });
+		expect(player.live).toBe(true);
+		const video = fakeVideo(Infinity);
+		attach(player, video);
+		video.dispatchEvent(new Event('durationchange'));
+		expect(player.live).toBe(true);
+		expect(player.duration).toBe(0);
+		expect(player.progress).toBe(0);
+		player.seek(30);
+		player.skip(5);
+		expect(video.currentTime).toBe(0);
+		expect(player.currentTime).toBe(0);
+		// Stepping a frame would pause it for nothing.
+		player.toggle();
+		player.stepFrame(1);
+		expect(player.paused).toBe(false);
+	});
+
+	it('is told by the video, whatever the payload said', () => {
+		// Stored as ended, with its length, but still being broadcast.
+		const running = new VideoPlayer({ duration: 60 });
+		const endless = fakeVideo(Infinity);
+		attach(running, endless);
+		expect(running.live).toBe(false);
+		endless.dispatchEvent(new Event('durationchange'));
+		expect(running.live).toBe(true);
+		expect(running.duration).toBe(0);
+
+		// Stored as live, but over: what plays is its recording.
+		const over = new VideoPlayer({ live: true });
+		const recording = fakeVideo(8387);
+		attach(over, recording);
+		recording.dispatchEvent(new Event('durationchange'));
+		expect(over.live).toBe(false);
+		expect(over.duration).toBe(8387);
+		over.seek(100);
+		expect(recording.currentTime).toBe(100);
+		// A length and "live" at once make no sense: the length wins.
+		expect(new VideoPlayer({ live: true, duration: 10 }).live).toBe(false);
+	});
+});
+
+describe('streams', () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it('play where the browser has an HLS player of its own', () => {
+		const types: string[] = [];
+		const answer = vi.spyOn(HTMLMediaElement.prototype, 'canPlayType');
+		answer.mockImplementation((type) => (types.push(type), ''));
+		expect(canPlayStreams()).toBe(false);
+		expect(types).toEqual(['application/vnd.apple.mpegurl', 'application/x-mpegURL']);
+		answer.mockImplementation((type) => (type === 'application/x-mpegURL' ? 'maybe' : ''));
+		expect(canPlayStreams()).toBe(true);
+		answer.mockImplementation(() => 'probably');
+		expect(canPlayStreams()).toBe(true);
+	});
+
+	it('have sound, whatever the browser has decoded of them', () => {
+		const probe = { readyState: 4, webkitAudioDecodedByteCount: 0 };
+		const video = fakeVideo();
+		Object.defineProperties(video, {
+			readyState: { get: () => probe.readyState },
+			webkitAudioDecodedByteCount: { get: () => probe.webkitAudioDecodedByteCount }
+		});
+		const player = new VideoPlayer({ stream: true });
+		attach(player, video);
+		expect(player.hasAudio).toBe(true);
+		video.dispatchEvent(new Event('canplay'));
+		expect(player.hasAudio).toBe(true);
+		player.toggleMuted();
+		expect(playback.muted).toBe(false);
+	});
+});
+
+describe('sound alone', () => {
+	it('is never muted, and is heard at the shared volume', () => {
+		const player = new VideoPlayer({ audio: true });
+		const video = fakeVideo();
+		attach(player, video);
+		// Videos start muted; there is nothing else of this one to play.
+		expect(playback.muted).toBe(true);
+		expect(video.muted).toBe(false);
+		expect(player.muted).toBe(false);
+		expect(player.hasAudio).toBe(true);
+		playback.setVolume(0.4);
+		flushSync();
+		expect(video.volume).toBe(0.4);
+		playback.setVolume(0);
+		flushSync();
+		expect(video.muted).toBe(false);
+		expect(video.volume).toBe(1);
+		// Other videos keep the shared setting.
+		const other = fakeVideo();
+		attach(new VideoPlayer(), other);
+		expect(other.muted).toBe(true);
 	});
 });
 

@@ -131,13 +131,15 @@ server/                      Rust crate `overlord` (lib + bin)
   src/python.rs              PyRuntime: the embedded CPython and its asyncio loop thread
   src/db/                    queries, one module per table group
   src/api/                   REST handlers + WebSocket (ws.rs); write.rs: DashboardWrite, how a
-                             handler changes a dashboard or its widgets
+                             handler changes a dashboard or its widgets; media.rs: where media
+                             a source resolves on demand plays from now
   src/realtime/              Hub and the WS protocol
   src/sources/               Source trait, registry, config schema, supervisor, kit types
-                             (rich text, media, list.rs: list items), sources
+                             (rich text, media, list.rs: list items), resolve.rs (media
+                             a source resolves when it is played), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
-                             often a feed on auto is)
+                             often a feed on auto is), stream.rs (where a broadcast plays from)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -697,6 +699,9 @@ What you get for free:
   - `set_status(state, message)` reports any other health.
   - `load_state::<T>()` and `save_state(&T)` hold JSON state that survives restarts, such as
     cursors or since-ids.
+  - `item(external_id)` reads back an item the feed has stored (`None` without one), for a
+    source that must change part of a payload it no longer has the upstream item of (the X
+    sources, when a broadcast in a stored post ends). Change it and `emit` it again.
   - `ticker(every)` and `ticker_at(start, every)` drive polling loops. They also tell clients
     when the feed refreshes next (`FeedStatus.due_at`), which the live light counts down to.
   - `sleep(d)` waits for a next refresh that comes `d` from now, told to clients like a
@@ -763,11 +768,27 @@ Rules for source authors:
   WebM files, no HLS/DASH). Build them with `FeedImage::new(url).size(w, h).alt(..)` (plus
   `.animated(true)` for an animated WebP or AVIF, which its URL does not reveal; GIFs and APNGs
   count as animated unless `.animated(false)`) or
-  `FeedVideo::new(url).poster(..).duration(..).looped(true)` and `.into()`. At most `MAX_MEDIA` (20) are
+  `FeedVideo::new(url).poster(..).duration(..).looped(true)` and `.into()`. A video that is a
+  stream says so: `.stream(true)` (an HLS playlist, the one kind of stream shown: the web app
+  loads nothing of it before it is played, plays it with the browser's own HLS player, opens
+  the item's link where there is none, as in Firefox, and offers no download or frame of it),
+  `.live(true)` while it is being broadcast (the tile says "Live" in place of a length; emit
+  the item again once it has ended), `.views(n)` (how many watched it, or watch while it is
+  live: "38.6K views", "31.2K watching") and `.audio(true)` for sound alone (an audio room: a
+  row with a play button in place of a picture, which plays in place). At most `MAX_MEDIA` (20) are
   shown. URLs are `http(s)` or a path on the Overlord server (`/...`, e.g. files in
   `web/static/`); images may also be `data:image/` URLs. `GenericItem` renders such a field
   (or an older `images: Vec<FeedImage>` one) as a gallery with no web code; your own renderer
   uses `kit/Gallery.svelte` (see below).
+- **Media whose address does not last is resolved when it is played**, not when it is
+  emitted: a stored item must hold nothing that goes stale. Give the video the URL
+  `/api/v1/media/<name>/<key>` and register a `MediaResolver` (`sources/resolve.rs`) under
+  `<name>` in `SourceRegistry::builtin` (`registry.register_media(name, resolver)`). Its
+  `resolve(key)` answers `Resolved::At(url)` (an `https` address, which the route redirects
+  to), `Resolved::Nothing` (404) or `Resolved::Busy { retry_after }` (a rate limit: 503).
+  The key comes from a URL anyone on the network can type: check it is one of yours before
+  asking upstream with it, and never build a path or a URL of another host from it. The X
+  sources' resolver is `x` (`x/stream.rs`: a broadcast's media key to its HLS playlist).
 - **A note below an item goes in `note: Option<FeedNote>`** (`sources/note.rs`): plain `text`
   (line breaks kept), an optional `title` and a `tone` (`info`, the default, `warning` or
   `destructive`), for added context, a content warning or a correction. Build it with
@@ -805,6 +826,10 @@ Rules for source authors:
   breaks kept), `media`
   (`Vec<FeedMedia>`) and a `url` (`http(s)`) to the quoted post. Build it with
   `FeedQuote::new(FeedUser::new(name).handle(..)).published_at(..).text(..).media(..).url(..)`.
+  A quote that is no post says what it is: `.kind(FeedQuoteKind::Broadcast)` or
+  `.kind(FeedQuoteKind::Space)` (an audio room). Give it a title: it is then laid out like an
+  article, its video in the cover's place, and named for what it is ("Broadcast by …", "Open
+  Space").
   A quoted post may quote a post in turn: `.quote(inner)` (another `FeedQuote`, of any kind),
   shown inside its card. That one holds none (`.quote` drops what `inner` quotes), so an item
   shows three posts at most. A quoted post that cannot be shown is
@@ -1014,12 +1039,37 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   read, is not asked for again that day. `read_search_reply` hands each to the quoted post
   that names it (`Tweet::attach_nested_quotes`). twscrape's `PollCard` keeps a poll's labels
   and counts and drops the rest of X's card, so `"polls"` adds, by post id, what Overlord shows
-  of that (`_polls`, read off each page as X sent it, at no request): `images`, each choice's
+  of that (`_poll`, of each card `_cards` reads off a page as X sent it, at no request): `images`, each choice's
   picture as X gives it (`choiceN_image_original`'s `image_value`: `url`, `width`, `height`;
   null for a choice without one), in the order of twscrape's options, when a choice has one,
   and `ends_at`, when voting closes or closed (the card's `end_datetime_utc`).
   `read_search_reply` hands them to the poll of the post, or of the post it reposts
-  (`Tweet::attach_poll_extras`); an end it cannot read is none. One lock serializes searches, home timelines and trends, since one account serves one request
+  (`Tweet::attach_poll_extras`); an end it cannot read is none. twscrape keeps a broadcast's
+  card as a title and a link, and a Space's as nothing, so `"broadcasts"` adds, by post id,
+  what the post's card is for (`_plays`, of the `broadcast`, `periscope_broadcast` and
+  `audiospace` cards): its `kind` (`broadcast` or `space`), its `id`, the `card`'s values as X
+  gives them (the title, the broadcaster's names and id, the state, the media key, the size,
+  the thumbnails), and what X tells beyond the card (`_playing`): `info` (state, title, start
+  and end, how many watch and watched, whether there is a replay, the media key) and `user`,
+  whose it is. A poll's broadcasts are asked about in one request
+  (`1.1/broadcasts/show.json`, the ids as a repeated parameter, through twscrape's
+  `QueueClient`, queue `BroadcastShow`; `_show`), and their broadcasters join the profile
+  lookups above. A Space takes a request each (`_space`: X's older `AudioSpaceById`, whose id
+  the bridge holds, as the home timeline's; the newer one gives no media key), which also
+  names its host: at most 10 a read (`MAX_SPACE_LOOKUPS`), the newest post's first, so the
+  top of the feed is whole when it shows (the feed asks about the rest afterwards, from
+  there down: the watch, under `x_search`), kept in memory for a minute while
+  it has not ended and for a day once it has. X's limit on either queue leaves `info` out and
+  fails nothing. `read_search_reply` hands each to the post its card is on
+  (`Tweet::attach_playing`, as `Tweet.playing`: a `Playing`). `states({broadcasts, spaces})`
+  asks the same two questions for ids alone (the Spaces in the order given, at most 10) and
+  returns `{"status": "ok", "broadcasts": {id: info}, "spaces": {id: info}, "hosts": {id:
+  user}}`, leaving out what X did not tell: how the broadcasts of stored posts stand now, and
+  whose each Space is. `stream({media_key})` returns `{"status": "ok", "url": ...}`: where
+  the media plays from now (`1.1/live_video_stream/status/<key>`, queue `LiveVideoStream`:
+  the HLS playlist, a live one's or its replay's), null when X has none (it answers 404 for
+  one not started, which twscrape tries three times before giving up, so nothing asks for
+  those), or `rate_limited` and `unauthorized`. The key must be digits and `_`. One lock serializes searches, home timelines, trends and these, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1043,7 +1093,11 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   is in it and creates it anew (`0700` on Unix), and the X sources fail where it cannot (a
   folder of another user's in a sticky `/tmp`). Nothing else may be kept in that folder.
 - **`XApi`** (`x/mod.rs`) is the seam: `search(&SearchRequest) -> SearchOutcome` (`Tweets` or
-  `RateLimited`), `home(&HomeRequest) -> SearchOutcome` and `trends(&TrendsRequest) -> TrendsOutcome` (`Trends` or `RateLimited`).
+  `RateLimited`), `home(&HomeRequest) -> SearchOutcome` and `trends(&TrendsRequest) -> TrendsOutcome` (`Trends` or `RateLimited`),
+  and for broadcasts `states(&StatesRequest) -> States` (how the broadcasts and Spaces named
+  stand now, by id, and each Space's host; none for what X did not tell) and `stream(media_key) -> StreamOutcome`
+  (`Stream(url)`, `Missing` or `RateLimited`; `TwscrapeApi` keeps each answer for a minute,
+  `STREAM_KEPT`, since one play asks more than once, and gives no address that is not `https`).
   `TwscrapeApi` is the real one, created once in `SourceRegistry::builtin` and
   shared by every X source; `tests/x.rs` runs the source against a fake, with no Python.
   Its calls take turns (`turn`, a tokio mutex held for each call into `bridge.py`), in the
@@ -1117,7 +1171,25 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   time it resets as `due_at`), keeps the posts and keeps ticking (twscrape asks X nothing while the
   limit lasts). Anything else (`X_COOKIES` missing, a rejected session, twscrape not
   installed, the network) fails the task, which the supervisor shows and restarts with
-  backoff.
+  backoff. A stored post must not say "Live" after the end, and later polls do not read it
+  again, so the poll keeps a watch (`Watch` in `x/timeline.rs`, saved in the feed's state as
+  `watching`): the posts read whose broadcast or Space has not ended, or whose Space X has
+  not told of yet (`post::unfinished`, `Playing::untold`), at
+  most 100 (`MAX_WATCHED`), each for a day (`WATCHED_FOR`). With each poll it asks how they
+  stand (`XApi::states`: every broadcast in one request, and the 3 Spaces asked longest ago,
+  `SPACES_A_POLL`, one request each) and, for one whose state changed, reads the stored post
+  back (`ctx.item`), puts the broadcast as it is now in its place (`post::replace_playing`)
+  and emits it again. One that has ended is let go; one let go while live is emitted without
+  its state, so it says nothing that will not stay true. A read asks about the Spaces of its
+  10 newest posts only, so a post further down is stored with the link to its Space and
+  nothing else. Once the poll's posts are emitted, the watch asks about those Spaces
+  (`Watch::untold`): 10 at a time (`SPACES_A_ROUND`), the newest post's first, so what shows
+  at the top of the widget fills in first and what is far down it last, for up to 10 rounds
+  a poll (`FILL_ROUNDS`; a round X tells nothing in ends them, and other feeds take their
+  turn between rounds). A post X then tells of is emitted with the Space where a read would
+  have put it (its quote, or the quoted post's), its link out of the text
+  (`replace_playing` with `missing`). One asked about without an answer waits behind those
+  not asked yet, and is given up after an hour (`UNTOLD_FOR`).
 - **`x_home`** (`x/home.rs`, "X Home"): the home timeline of the account in `X_COOKIES`. A
   `timeline` select (`following`, "Following - Latest", the default; `popular`, "Following -
   Popular"; `for_you`, "For You") and `interval_seconds` (as `x_search`'s:
@@ -1174,7 +1246,28 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. A poll
   whose choices have pictures shows each as its option's `image` (X's original size), and a
   poll says when its voting ends (`ends_at`): twscrape gives neither, the bridge's `"polls"`
-  does.
+  does. A post whose card is for a broadcast or a Space shows it in `quote`, as a quote of
+  that `kind` with a title (`post::playing_quote`, of the bridge's `"broadcasts"`), unless the
+  post publishes an article or quotes a post; a quoted post's shows inside it, as the post it
+  quotes. Its author is the broadcaster or the Space's host (the card's names without a
+  profile), its title X's (a Space without one is "<host>'s Space"), its link
+  `x.com/i/broadcasts/<id>` or `x.com/i/spaces/<id>`, its date when it started, and the card's
+  link leaves the text. Its media is one `FeedVideo` that is a `stream`, with the card's
+  largest thumbnail as its poster and the broadcast's size; a Space's is `audio`. Its URL is
+  `/api/v1/media/x/<media key>` (`stream::path`), which the `x` media resolver (`XStreams`,
+  `x/stream.rs`) answers with where X plays it from now: a live playlist's address stops
+  working when the broadcast ends, so none is stored. Live, the video is `live` with how many
+  watch; ended, it has its length (end less start) and how many watched. One with nothing to
+  play (not started, ended without a replay, no media key) shows the cover as a picture and
+  says why in its text: "Scheduled for 22 December 2026, 16:00 UTC.", "Not started." or
+  "Ended. No replay." A Space X has told nothing of (not among a read's 10 newest and not
+  asked about yet, X's limit, a Space X does not show) and a
+  broadcast nobody can be named for show nothing, and the link stays in the text. X retired
+  the `periscope_broadcast` card and none was found to test with: it is read as a broadcast,
+  by the id in its link. The stream is HLS on `*.video.pscp.tv`, which refuses a request
+  that names another site in `Origin` (403) or `Referer` (401): only a `<video>` plays it,
+  with the browser's own HLS player (Chromium and Safari), and no script can fetch it or
+  read its pixels.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
@@ -1194,10 +1287,10 @@ config form:
    (`TwscrapeApi::posts`).
 3. `x/<kind>.rs`: a `Source` with id `x_<kind>`, registered in `SourceRegistry::builtin` with
    the shared `XApi`. Give it `timeline::interval_field()` among its fields and make its `run`
-   one call: `timeline::poll(&ctx, order, self.api.pacer(), queue, |reach| ...)`, whose
+   one call: `timeline::poll(&ctx, order, &*self.api, queue, |reach| ...)`, whose
    closure asks the `XApi` for the posts within `reach`. The poll emits `post::item(&tweet)`
-   for each post, remembers the newest, reports X's rate limit and, on auto, paces itself by
-   the queue's budget.
+   for each post, remembers the newest, reports X's rate limit, watches the broadcasts that
+   have not ended and, on auto, paces itself by the queue's budget.
 4. `web/src/lib/sources/x_<kind>/index.ts`:
    `defineSource<XPost>({ id, icon, item: XItem, rowHeight: POST_ROW_HEIGHT })`.
 5. Extend the stub in the bridge test and add a supervised test.
@@ -1305,7 +1398,7 @@ export default defineWidget<{ timezone: string }>({
 
 ## HTTP API (`/api/v1`)
 
-Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" | "conflict" | "internal", "message": "..."}}`.
+Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" | "conflict" | "unavailable" | "internal", "message": "..."}}`.
 
 | Method & path | Body / query | Returns |
 |---|---|---|
@@ -1321,6 +1414,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `PUT /dashboards/{id}/layout` | `{items: [{id, layout: {x,y,w,h}}]}` | 204 |
 | `GET /feeds/{id}/items` | `?limit=1..200 (50)&cursor=` | `{items: FeedItem[], next_cursor}`, newest first |
 | `GET /feeds/{id}/list` | | `FeedList {items: ListItem[], updated_at}`: a list source's current list, in its order (empty, `updated_at: null`, before the first push) |
+| `GET /media/{resolver}/{key}` | | 302 to where the media plays from now (`Location`, an `https` address; `no-store`, and no `Referer` goes with it): a video whose address does not last has this path as its URL (see "Media whose address does not last" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver or a key there is none of, or nothing to play; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /ws` | | WebSocket upgrade |
 
 - **Grid.** A dashboard has one grid, the same for every screen: 24 rows (`GRID_ROWS`), which
@@ -1747,7 +1841,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   narrower. Their size comes from the payload, never from the loaded media, so rows keep
   their height. Hovering a tile shows its item's alt text in a tooltip (none without one); the
   "+N" tile's says what it stands for ("3 more images", "3 more: 2 images and 1 video").
-  A picture tile (and the "+N" tile) opens the media viewer at that item.
+  A picture tile (and the "+N" tile) opens the media viewer at that item. A gallery of one
+  video of sound alone (`audio`) is a row 3rem high instead, there being no picture.
 - **Formatted text.** `sources/kit/RichText.svelte` renders a `FeedText`'s blocks (`space-y-2`):
   paragraphs (line breaks kept), headings as `<h3>` to `<h6>` (widget titles are `<h2>`;
   levels 1 and 2 are 1.25em and 1.125em, the rest the text's size, all semibold, relative so
@@ -1823,7 +1918,10 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   clipped to three lines (`line-clamp-3`); its gallery, its button and an unavailable one's
   `UnavailableQuote` are as in the card. It is an `<article>` named like the card, inside the
   card's. With a `url` it opens its own post (`postLink`) and takes the hover fill, which the
-  card then leaves (`hover:not-has-[[data-post-link]:hover]`).
+  card then leaves (`hover:not-has-[[data-post-link]:hover]`). A quote with a `kind` (its
+  `form` once read: `broadcast` or `space`) is laid out as the article is, its video where
+  the cover is, and takes its nouns from `quoteNouns` (`kit/quote.ts`): "Broadcast by …" and
+  "Open broadcast", "Space by …" and "Open Space".
 - **Link previews.** `sources/kit/LinkPreview.svelte` shows an item's `link_preview` inside it,
   below its text and gallery and above a quoted post: a shadcn `Item` (`variant="outline"`,
   `size="sm"`, `rounded-lg`) rendered as an `<a>` to the page (new tab, `noopener noreferrer`;
@@ -1940,7 +2038,19 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   `mozHasAudio` (Firefox), and in Chromium, which only counts decoded sound, takes none
   decoded by `canplay` as none at all (rechecked as it plays). Until it knows, the controls
   show. The answer is remembered by URL (500 videos), so the viewer and a row scrolled back
-  know at once.
+  know at once. A stream (`FeedVideo.stream`: a broadcast) loads nothing until played, poster
+  or not, since its address is asked of its source then, and is taken to have sound. Before
+  it plays, the tile's badge says "Live" in place of the length while it is `live`, and a
+  second badge beside it how many watched or watch (`viewsLabel` in `kit/gallery.ts`; it
+  gives way in a tile narrower than 11rem). `VideoPlayer.live` says a video is being broadcast: the payload's word until
+  the video tells (an endless `duration`, or a length, which ends it); it has no length,
+  nowhere to seek and no frames to step, and the bar and `VideoControls` say "Live" in place
+  of the times. Where the browser plays no HLS by itself (`canPlayStreams`: Firefox), and
+  once a stream has failed to play, a click on the tile opens the post it belongs to
+  (`postUrl`) in a new tab instead. A video of sound alone (`audio`) shows no picture: its
+  tile is a row with a play button, "Live" or the time, and the count; a click plays and
+  pauses it in place, it never opens the viewer, and it is never muted (the shared mute is
+  for videos one can watch without sound), though it plays at the shared volume.
 - **Media viewer.** `kit/MediaViewer.svelte` is a full-screen lightbox. The item is as large
   as the screen allows, up or down, less 72 px gutters at the sides for the previous/next
   buttons (none below 640 px, where the buttons float over it). On a picture, a click zooms in
@@ -1992,6 +2102,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   last (previous/next are disabled there); Escape or a click beside the item closes it. Its
   state is the `mediaViewer` singleton (`kit/viewer.svelte.ts`); `+page.svelte` mounts the
   viewer while it is open, so it survives the feed row unmounting, and preloads it when idle.
+  A stream has no Download and no Save frame (there is no file of it, and its host lets no
+  page read it), and no thumbnail without a poster.
 - **Demo media.** About one demo post in eight carries a note (context, a content warning or
   a dispute), about one in four replies to one to four other demo authors and about one in six
   was reposted by one to three of them, and about one in six quotes an earlier post (5 minutes to
@@ -2023,7 +2135,13 @@ in eight is structured: a heading now and then, a paragraph, then a bulleted or 
   sources: H.264/AAC MP4 and WebP; `life.gif`, the APNG `spiral.png` and the animated WebP
   `drift.webp`),
   served with the web app. The server does not compress `video/` or `audio/` responses, since a
-  compressed response loses `Accept-Ranges`, which Safari needs to play a video.
+  compressed response loses `Accept-Ranges`, which Safari needs to play a video. About one
+  demo post in five that shows nothing else below its text (and quotes nothing) carries a
+  broadcast or, one in three, an audio room (`broadcast` in `demo.rs`), by its author or
+  another: a quote of that kind with a title and one of the clips as its video, with a count
+  of views, or live (no length, a count of those watching); an audio room plays a clip's
+  sound alone. About one broadcast in six has not started: its cover and "Scheduled for …".
+  The clips are files, not streams, so they play in every browser.
 - **Other tabs.** A change saved in one tab shows in every other tab of the same dashboard
   (and on other devices) at once: `+page.svelte` calls `DashboardStore.sync(id)`, which
   subscribes to the dashboard and calls `refresh()` on `dashboard_subscribed` (so a reconnect

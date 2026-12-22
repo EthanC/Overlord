@@ -39,7 +39,7 @@
 	import { copyText } from './clipboard';
 	import { AnimationPlayback } from './animation.svelte.ts';
 	import { downloadMedia, imageFrameName, saveBlob, saveFrame } from './download';
-	import { animationBadge, tileLabel } from './gallery';
+	import { animationBadge, isAudio, tileLabel } from './gallery';
 	import SpeedMenu from './SpeedMenu.svelte';
 	import { pauseAll, SKIP_SECONDS, stepRate, type VideoPlayer } from './video.svelte.ts';
 	import VideoControls from './VideoControls.svelte';
@@ -68,6 +68,8 @@
 	const index = $derived(mediaViewer.index);
 	const item = $derived(media[index]);
 	const noun = $derived(item?.type === 'video' ? 'video' : 'image');
+	/** Whether the item is a stream: there is no file of it to save, and its host lets no page read it. */
+	const stream = $derived(item?.type === 'video' && !!item.stream);
 	/** "GIF" and the like for an animated image; `undefined` otherwise. */
 	const badge = $derived(item?.type === 'image' ? animationBadge(item) : undefined);
 
@@ -266,8 +268,8 @@
 	/** The shown picture's viewer, for an animated image's frame. */
 	let zoomable = $state<ReturnType<typeof ZoomableImage>>();
 	let savingFrame = $state(false);
-	/** Whether Save frame shows: for a video, or an animated image. */
-	const canSaveFrame = $derived(!!player || (item?.type === 'image' && !!badge));
+	/** Whether Save frame shows: for a video that is no stream, or an animated image. */
+	const canSaveFrame = $derived(!stream && (!!player || (item?.type === 'image' && !!badge)));
 
 	/** Saves the frame the video or animated image shows as a PNG. */
 	async function saveShownFrame() {
@@ -408,7 +410,9 @@
 
 		<!-- Top right: download, save frame (a video's or animated image's), copy link, close. While zoomed in (or a video plays on), only Close stays. -->
 		<div class="absolute top-3 right-3 flex gap-2">
-			{@render control('Download', download, Download, '', downloading || !item)}
+			{#if !stream}
+				{@render control('Download', download, Download, '', downloading || !item)}
+			{/if}
 			{#if canSaveFrame}
 				{@render control('Save frame', saveShownFrame, Camera, '', savingFrame)}
 			{/if}
@@ -525,7 +529,7 @@
 										? 'ring-2 ring-primary ring-offset-2 ring-offset-popover'
 										: 'opacity-60 hover:opacity-100'
 								)}
-								aria-label={tileLabel(i, count, thumb.type, thumb.alt)}
+								aria-label={tileLabel(i, count, isAudio(thumb) ? 'audio' : thumb.type, thumb.alt)}
 								aria-current={selected ? 'true' : undefined}
 								onclick={() => mediaViewer.go(i)}
 								{@attach selected && reveal}
@@ -546,8 +550,9 @@
 										class="size-full object-cover"
 										onerror={() => (failed[still] = true)}
 									/>
-								{:else}
-									<!-- A video without a poster: its first frame. -->
+								{:else if thumb.type === 'video' && !thumb.stream}
+									<!-- A video without a poster: its first frame. Not a stream's, which is
+									     asked for only when played. -->
 									<video
 										src={thumb.url}
 										preload="metadata"

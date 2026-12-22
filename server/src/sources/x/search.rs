@@ -91,7 +91,7 @@ impl Source for XSearchSource {
             Product::Latest => Order::Newest,
             Product::Top => Order::Ranked,
         };
-        timeline::poll(&ctx, order, self.api.pacer(), Queue::Search, |reach| {
+        timeline::poll(&ctx, order, &*self.api, Queue::Search, |reach| {
             let request = SearchRequest {
                 query: query.clone(),
                 product: config.sort,

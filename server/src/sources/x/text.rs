@@ -129,26 +129,32 @@ impl Builder {
 
     fn finish(mut self) -> Option<FeedText> {
         self.flush();
-        // Trim the ends; what a hidden link leaves behind may be only space.
-        while let Some(first) = self.spans.first_mut().filter(|span| span.link.is_none()) {
-            first.text = first.text.trim_start().to_owned();
-            if !first.text.is_empty() {
-                break;
-            }
-            self.spans.remove(0);
+        tidy(self.spans)
+    }
+}
+
+/// Spans as a post's text: trimmed at both ends (what a link left out leaves
+/// behind may be only space), plain text when that is all that is left, and
+/// none when nothing is.
+pub(super) fn tidy(mut spans: Vec<FeedSpan>) -> Option<FeedText> {
+    while let Some(first) = spans.first_mut().filter(|span| span.link.is_none()) {
+        first.text = first.text.trim_start().to_owned();
+        if !first.text.is_empty() {
+            break;
         }
-        while let Some(last) = self.spans.last_mut().filter(|span| span.link.is_none()) {
-            last.text = last.text.trim_end().to_owned();
-            if !last.text.is_empty() {
-                break;
-            }
-            self.spans.pop();
+        spans.remove(0);
+    }
+    while let Some(last) = spans.last_mut().filter(|span| span.link.is_none()) {
+        last.text = last.text.trim_end().to_owned();
+        if !last.text.is_empty() {
+            break;
         }
-        match self.spans.as_slice() {
-            [] => None,
-            [only] if only.link.is_none() => Some(FeedText::Plain(only.text.clone())),
-            _ => Some(FeedText::Rich(self.spans)),
-        }
+        spans.pop();
+    }
+    match spans.as_slice() {
+        [] => None,
+        [only] if only.link.is_none() => Some(FeedText::Plain(only.text.clone())),
+        _ => Some(FeedText::Rich(spans)),
     }
 }
 

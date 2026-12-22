@@ -22,7 +22,9 @@
 //! About one post in eight without a gallery or link asks a question with a
 //! poll, shown as its results: options with a label, an emoji or both (and, in
 //! two of the polls, a picture), open or closed, its votes growing while it is
-//! open.
+//! open. About one post in five with none of those, and quoting nothing, carries
+//! a broadcast or an audio room ([`broadcast`]), by its author or another: one
+//! of the clips, live or ended, or a cover alone for one not started.
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -34,8 +36,8 @@ use ts_rs::TS;
 use super::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedImage, FeedLinkPreview,
     FeedListItem, FeedMedia, FeedNote, FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote,
-    FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedText, FeedUser, FeedVideo,
-    MAX_MEDIA, NewItem, Source, SourceMeta, SourceOutput,
+    FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedText, FeedUser,
+    FeedVideo, MAX_MEDIA, NewItem, Source, SourceMeta, SourceOutput,
 };
 
 pub struct DemoSource;
@@ -1188,6 +1190,81 @@ fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize,
     Some((author, quote))
 }
 
+/// Titles of the demo broadcasts and audio rooms.
+const BROADCASTS: &[&str] = &[
+    "Launch day, live from the lab",
+    "Office hours: ask us anything",
+    "Patch notes, read aloud",
+    "Late night build stream | Week 12 | Part 2",
+    "The roadmap, and what fell off it",
+];
+
+/// The clips with a sound track, which an audio room plays the sound of.
+const SOUNDS: &[usize] = &[0, 3];
+
+/// A broadcast by `author` or (half of the time) another author, in a post
+/// published at `published_at`: a quote of [`FeedQuoteKind::Broadcast`] with a
+/// title and one of the clips as its video, with a count of views, or, about
+/// one in three, live (no length, and a count of those watching). About one
+/// in six has not started: its cover and a line saying when it will. About
+/// one in three is an audio room instead ([`FeedQuoteKind::Space`]): a clip's
+/// sound alone, live or ended. The clips are files, not streams, so every
+/// browser plays them.
+fn broadcast(author: usize, published_at: DateTime<Utc>) -> FeedQuote {
+    let by = if fastrand::bool() {
+        author
+    } else {
+        (author + fastrand::usize(1..AUTHORS.len())) % AUTHORS.len()
+    };
+    let handle = AUTHORS[by].1;
+    let space = fastrand::u8(..3) == 0;
+    let live = fastrand::u8(..3) == 0;
+    let index = if space {
+        SOUNDS[fastrand::usize(..SOUNDS.len())]
+    } else {
+        fastrand::usize(..CLIPS.len())
+    };
+    let (name, width, height, duration, _) = CLIPS[index];
+    let quote = FeedQuote::new(author_user(by))
+        .kind(if space {
+            FeedQuoteKind::Space
+        } else {
+            FeedQuoteKind::Broadcast
+        })
+        .title(*fastrand::choice(BROADCASTS).expect("there are broadcasts"))
+        .url(format!(
+            "https://example.com/@{handle}/{}/{}",
+            if space { "rooms" } else { "broadcasts" },
+            fastrand::u32(..)
+        ));
+    if !space && fastrand::u8(..6) == 0 {
+        let starts = published_at + Duration::from_secs(fastrand::u64(1..=72) * 60 * 60);
+        let cover = FeedImage::new(format!("/demo/{name}.webp")).size(width, height);
+        return quote
+            .text(format!(
+                "Scheduled for {}.",
+                starts.format("%-d %B %Y, %H:%M UTC")
+            ))
+            .media(vec![cover.into()]);
+    }
+    let video = FeedVideo::new(format!("/demo/{name}.mp4")).audio(space);
+    let video = if space {
+        video
+    } else {
+        video
+            .poster(format!("/demo/{name}.webp"))
+            .size(width, height)
+    };
+    let video = if live {
+        video.live(true).views(fastrand::u64(1..5_000))
+    } else {
+        video.duration(duration).views(fastrand::u64(1..90_000))
+    };
+    quote
+        .published_at(published_at - Duration::from_secs(fastrand::u64(60..3 * 60 * 60)))
+        .media(vec![video.into()])
+}
+
 fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
     let author = fastrand::usize(..AUTHORS.len());
     let (name, handle) = AUTHORS[author];
@@ -1214,6 +1291,10 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
     } else {
         None
     };
+    // A post carries a broadcast only when it shows nothing else below its text.
+    let plain = media.is_empty() && link_preview.is_none() && poll.is_none();
+    let quote = quote(author, published_at)
+        .or_else(|| (plain && fastrand::u8(..5) == 0).then(|| broadcast(author, published_at)));
     let post = DemoPost {
         author: DemoAuthor {
             name: name.into(),
@@ -1228,7 +1309,7 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
         reply: reply(author),
         body,
         media,
-        quote: quote(author, published_at),
+        quote,
         link_preview,
         poll,
         note: note(),
@@ -1966,6 +2047,82 @@ mod tests {
         for _ in 0..200 {
             let ms = gap().as_millis() as u64;
             assert!(GAP_MS.contains(&ms));
+        }
+    }
+
+    #[test]
+    fn some_plain_posts_carry_a_broadcast_or_an_audio_room() {
+        let now = Utc::now();
+        let posts: Vec<DemoPost> = (0..4000).map(|n| generate(n, now).1).collect();
+        let of_kind = |kind: FeedQuoteKind| -> Vec<&DemoPost> {
+            let is = |post: &&DemoPost| post.quote.as_ref().is_some_and(|q| q.kind == Some(kind));
+            posts.iter().filter(is).collect()
+        };
+        let broadcasts = of_kind(FeedQuoteKind::Broadcast);
+        let spaces = of_kind(FeedQuoteKind::Space);
+        let with = broadcasts.len() + spaces.len();
+        assert!((100..500).contains(&with), "{with} of 4000 posts carry one");
+        assert!(
+            spaces.len() * 6 > with && spaces.len() * 2 < with,
+            "{} of {with}",
+            spaces.len()
+        );
+
+        let mut own = 0;
+        let (mut live, mut scheduled) = (0, 0);
+        for post in broadcasts.iter().chain(&spaces) {
+            // Nothing else shows below the post's text.
+            assert!(post.media.is_empty() && post.link_preview.is_none() && post.poll.is_none());
+            let quote = post.quote.as_ref().unwrap();
+            let by = quote.author.as_ref().unwrap().handle.as_deref().unwrap();
+            own += usize::from(by == post.author.handle);
+            assert!(BROADCASTS.contains(&quote.title.as_deref().unwrap()));
+            assert!(
+                quote
+                    .url
+                    .as_ref()
+                    .unwrap()
+                    .starts_with(&format!("https://example.com/@{by}/"))
+            );
+            let [media] = quote.media.as_slice() else {
+                panic!("one video or cover, not {:?}", quote.media);
+            };
+            match media {
+                FeedMedia::Image(cover) => {
+                    scheduled += 1;
+                    assert_eq!(quote.kind, Some(FeedQuoteKind::Broadcast));
+                    assert!(cover.url.ends_with(".webp") && cover.width.is_some());
+                    let text = quote.text.as_ref().unwrap().to_plain();
+                    assert!(
+                        text.starts_with("Scheduled for ") && text.ends_with(" UTC."),
+                        "{text}"
+                    );
+                    assert_eq!(quote.published_at, None);
+                }
+                FeedMedia::Video(video) => {
+                    assert!(quote.published_at.unwrap() < now);
+                    assert!(quote.text.is_none());
+                    // A file every browser plays.
+                    assert!(video.url.ends_with(".mp4") && !video.stream);
+                    assert!(video.views.is_some());
+                    assert_eq!(video.audio, quote.kind == Some(FeedQuoteKind::Space));
+                    assert_eq!(video.poster.is_none(), video.audio);
+                    assert_eq!(video.width.is_none(), video.audio);
+                    // Live, or as long as its clip.
+                    assert_eq!(video.duration.is_none(), video.live);
+                    live += usize::from(video.live);
+                }
+            }
+        }
+        assert!(
+            own > with / 4 && own < with * 3 / 4,
+            "{own} of {with} by the post's author"
+        );
+        assert!(live > with / 8, "{live} of {with} are live");
+        assert!(scheduled > 0, "none of {with} is scheduled");
+        // An audio room plays a clip that has a sound track.
+        for index in SOUNDS {
+            assert!(CLIPS[*index].4.contains("with a "), "{}", CLIPS[*index].4);
         }
     }
 }

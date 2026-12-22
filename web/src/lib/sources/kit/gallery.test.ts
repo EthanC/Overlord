@@ -9,6 +9,7 @@ import {
 	galleryLayout,
 	galleryMedia,
 	imageFormat,
+	isAudio,
 	isSafeImageUrl,
 	isSafeVideoUrl,
 	MAX_GALLERY_MEDIA,
@@ -18,7 +19,8 @@ import {
 	singleAspect,
 	spokenTime,
 	tileLabel,
-	tileTooltip
+	tileTooltip,
+	viewsLabel
 } from './gallery';
 
 describe('galleryLayout', () => {
@@ -152,6 +154,38 @@ describe('galleryMedia', () => {
 		]);
 	});
 
+	it('keeps what a stream says of itself, and nothing malformed', () => {
+		const media = galleryMedia([
+			{
+				type: 'video',
+				url: '/api/v1/media/x/28_1',
+				poster: 'https://example.com/p.jpg',
+				stream: true,
+				live: true,
+				views: 31172.9
+			},
+			{ type: 'video', url: '/api/v1/media/x/28_2', stream: true, audio: true, views: 0 },
+			{ type: 'video', url: '/a.mp4', stream: 'yes', live: 1, audio: null, views: '12' },
+			{ type: 'video', url: '/b.mp4', views: -3 },
+			// An image is none of these.
+			{ type: 'image', url: '/a.png', stream: true, live: true, audio: true, views: 4 }
+		] as JsonValue);
+		expect(media).toEqual([
+			{
+				type: 'video',
+				url: '/api/v1/media/x/28_1',
+				poster: 'https://example.com/p.jpg',
+				stream: true,
+				live: true,
+				views: 31172
+			},
+			{ type: 'video', url: '/api/v1/media/x/28_2', stream: true, audio: true, views: 0 },
+			{ type: 'video', url: '/a.mp4' },
+			{ type: 'video', url: '/b.mp4' },
+			{ type: 'image', url: '/a.png' }
+		]);
+	});
+
 	it('keeps whether an image is animated', () => {
 		const value: JsonValue = [
 			{ url: 'https://example.com/a.webp', animated: true },
@@ -240,6 +274,39 @@ describe('mediaCount and galleryLabel', () => {
 		expect(galleryLabel(videos(1))).toBe('Video');
 		expect(galleryLabel([...videos(2), ...images(1)])).toBe('Gallery of 1 image and 2 videos');
 	});
+
+	it('call a video of sound alone audio', () => {
+		const audio = { type: 'video' as const, audio: true };
+		expect(isAudio(audio)).toBe(true);
+		expect(isAudio({ type: 'video' })).toBe(false);
+		expect(isAudio({ type: 'image', audio: true })).toBe(false);
+		expect(galleryLabel([audio])).toBe('Audio');
+		expect(galleryLabel([audio, ...images(1)])).toBe('Gallery of 1 image and 1 video');
+	});
+});
+
+const format = (count: number) => `${count}`;
+
+describe('viewsLabel', () => {
+	it('says how many watched a video, or watch it while it is live', () => {
+		expect(viewsLabel({ views: 38627 }, format)).toBe('38627 views');
+		expect(viewsLabel({ views: 1 }, format)).toBe('1 view');
+		expect(viewsLabel({ views: 0 }, format)).toBe('0 views');
+		expect(viewsLabel({ views: 31172, live: true }, format)).toBe('31172 watching');
+		expect(viewsLabel({ views: 1, live: true }, format)).toBe('1 watching');
+	});
+
+	it('counts listeners of sound alone', () => {
+		expect(viewsLabel({ views: 1200, audio: true }, format)).toBe('1200 listeners');
+		expect(viewsLabel({ views: 1, audio: true }, format)).toBe('1 listener');
+		expect(viewsLabel({ views: 12, audio: true, live: true }, format)).toBe('12 listening');
+	});
+
+	it('says nothing without a count, and writes it as asked', () => {
+		expect(viewsLabel({}, format)).toBeUndefined();
+		expect(viewsLabel({ live: true }, format)).toBeUndefined();
+		expect(viewsLabel({ views: 38627 }, () => '38.6K')).toBe('38.6K views');
+	});
 });
 
 describe('tileTooltip', () => {
@@ -265,6 +332,8 @@ describe('tileLabel', () => {
 		expect(tileLabel(1, 4)).toBe('Image 2 of 4');
 		expect(tileLabel(1, 4, 'video', 'A clip')).toBe('Video 2 of 4: A clip');
 		expect(tileLabel(5, 12, 'image', 'A dog', 6)).toBe('Image 6 of 12: A dog, and 6 more');
+		expect(tileLabel(0, 1, 'audio')).toBe('Audio');
+		expect(tileLabel(1, 2, 'audio', 'A talk')).toBe('Audio 2 of 2: A talk');
 	});
 });
 

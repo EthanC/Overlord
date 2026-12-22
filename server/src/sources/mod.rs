@@ -21,6 +21,7 @@ pub mod note;
 pub mod poll;
 pub mod post_context;
 pub mod quote;
+pub mod resolve;
 pub mod rich_text;
 pub mod schema;
 pub mod supervisor;
@@ -47,7 +48,8 @@ pub use media::{FeedImage, FeedMedia, FeedVideo, MAX_MEDIA};
 pub use note::{FeedNote, FeedNoteTone, MAX_NOTE_TEXT, MAX_NOTE_TITLE};
 pub use poll::{FeedPoll, FeedPollOption, MAX_POLL_LABEL, MAX_POLL_OPTIONS};
 pub use post_context::{FeedReply, FeedRepost, FeedUser};
-pub use quote::{FeedQuote, FeedQuoteUnavailable, MAX_QUOTE_TEXT, MAX_QUOTE_TITLE};
+pub use quote::{FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, MAX_QUOTE_TEXT, MAX_QUOTE_TITLE};
+pub use resolve::{MediaResolver, Resolved};
 pub use rich_text::{FeedBlock, FeedListItem, FeedSpan, FeedText};
 pub use schema::{ConfigField, FieldInput, SelectOption, TermsJoin};
 pub use supervisor::Supervisor;
@@ -174,15 +176,18 @@ struct Registered {
     source: Arc<dyn Source>,
 }
 
-/// All sources known to this build.
+/// All sources known to this build, and what resolves the media of theirs
+/// that has no lasting address ([`MediaResolver`]).
 pub struct SourceRegistry {
     sources: BTreeMap<String, Registered>,
+    media: BTreeMap<String, Arc<dyn MediaResolver>>,
 }
 
 impl SourceRegistry {
     pub fn empty() -> Self {
         Self {
             sources: BTreeMap::new(),
+            media: BTreeMap::new(),
         }
     }
 
@@ -200,7 +205,8 @@ impl SourceRegistry {
         ));
         registry.register(x::XSearchSource::new(x.clone()));
         registry.register(x::XHomeSource::new(x.clone()));
-        registry.register(x::XTrendsSource::new(x));
+        registry.register(x::XTrendsSource::new(x.clone()));
+        registry.register_media(x::stream::RESOLVER, x::XStreams::new(x));
         registry
     }
 
@@ -220,6 +226,20 @@ impl SourceRegistry {
             },
         );
         assert!(previous.is_none(), "source {:?} registered twice", meta.id);
+    }
+
+    /// Adds what resolves the media under `/api/v1/media/<name>/` (see
+    /// [`resolve`]). Panics on an invalid or duplicate name (a programming
+    /// error).
+    pub fn register_media(&mut self, name: &str, resolver: impl MediaResolver) {
+        assert!(schema::is_valid_id(name), "invalid resolver name {name:?}");
+        let previous = self.media.insert(name.to_owned(), Arc::new(resolver));
+        assert!(previous.is_none(), "resolver {name:?} registered twice");
+    }
+
+    /// The media resolver registered as `name`.
+    pub fn media(&self, name: &str) -> Option<Arc<dyn MediaResolver>> {
+        self.media.get(name).cloned()
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<dyn Source>> {

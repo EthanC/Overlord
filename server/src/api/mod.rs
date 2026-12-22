@@ -5,6 +5,7 @@ pub mod extract;
 pub mod feeds;
 pub mod health;
 pub mod host;
+pub mod media;
 pub mod sources;
 pub mod widgets;
 mod write;
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/feeds/{id}/items", get(feeds::items))
         .route("/feeds/{id}/list", get(feeds::list))
+        .route("/media/{resolver}/{key}", get(media::play))
         .route("/ws", get(ws::handler))
         .fallback(|| async { AppError::not_found("Endpoint") })
 }

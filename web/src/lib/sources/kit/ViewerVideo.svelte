@@ -66,6 +66,9 @@
 		() =>
 			new VideoPlayer({
 				duration: video.duration,
+				live: video.live,
+				stream: video.stream,
+				audio: video.audio,
 				autoplay: true,
 				startTime: mediaViewer.takeStart(index),
 				rate: mediaViewer.rate,

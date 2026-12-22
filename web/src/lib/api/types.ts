@@ -29,6 +29,7 @@ export type { FeedNoteTone } from './bindings/FeedNoteTone';
 export type { FeedPoll } from './bindings/FeedPoll';
 export type { FeedPollOption } from './bindings/FeedPollOption';
 export type { FeedQuote } from './bindings/FeedQuote';
+export type { FeedQuoteKind } from './bindings/FeedQuoteKind';
 export type { FeedQuoteUnavailable } from './bindings/FeedQuoteUnavailable';
 export type { FeedReply } from './bindings/FeedReply';
 export type { FeedRepost } from './bindings/FeedRepost';

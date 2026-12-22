@@ -13,6 +13,11 @@
 //! media (the cover) first, then the title, then its text clipped to a few
 //! lines with an ellipsis.
 //!
+//! A quote may be something other than a post: a `kind` names it (a
+//! broadcast, an audio room), and the web app then says "Broadcast by ..."
+//! where it would say "Quoted post by ...". It is laid out the same: with a
+//! title as an article is, its media (the video, or the cover) first.
+//!
 //! A quoted post that cannot be shown (deleted, private, hidden by a block) is
 //! a quote marked [`FeedQuote::unavailable`]: the web app shows "Quoted post
 //! unavailable" in its place, with the reason when there is one.
@@ -42,6 +47,10 @@ pub struct FeedQuote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub author: Option<FeedUser>,
+    /// What it is, when it is no post or article: the web app names it so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kind: Option<FeedQuoteKind>,
     /// When the quoted post was published; shown as its age.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -75,6 +84,18 @@ pub struct FeedQuote {
     pub unavailable: Option<FeedQuoteUnavailable>,
 }
 
+/// What a quote is, when it is no post or article. Its `author` is whoever
+/// broadcasts or hosts it, its `media` the video or recording (or a cover).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum FeedQuoteKind {
+    /// A video broadcast, live or recorded.
+    Broadcast,
+    /// An audio room (X's Spaces), live or recorded.
+    Space,
+}
+
 /// Why a quoted post cannot be shown; picks the icon and the line under
 /// "Quoted post unavailable".
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -96,6 +117,7 @@ impl FeedQuote {
     pub fn new(author: FeedUser) -> Self {
         Self {
             author: Some(author),
+            kind: None,
             published_at: None,
             title: None,
             text: None,
@@ -110,6 +132,7 @@ impl FeedQuote {
     pub fn unavailable(reason: FeedQuoteUnavailable) -> Self {
         Self {
             author: None,
+            kind: None,
             published_at: None,
             title: None,
             text: None,
@@ -118,6 +141,12 @@ impl FeedQuote {
             url: None,
             unavailable: Some(reason),
         }
+    }
+
+    /// Names it as something other than a post (see [`FeedQuote::kind`]).
+    pub fn kind(mut self, kind: FeedQuoteKind) -> Self {
+        self.kind = Some(kind);
+        self
     }
 
     pub fn published_at(mut self, at: DateTime<Utc>) -> Self {
@@ -186,6 +215,22 @@ mod tests {
                 "url": "https://example.com/posts/1"
             })
         );
+    }
+
+    #[test]
+    fn a_quote_says_what_it_is_when_it_is_no_post() {
+        let quote = FeedQuote::new(FeedUser::new("Ada Byte"))
+            .kind(FeedQuoteKind::Broadcast)
+            .title("Launch day");
+        let value = serde_json::to_value(&quote).unwrap();
+        assert_eq!(
+            value,
+            json!({"author": {"name": "Ada Byte"}, "kind": "broadcast", "title": "Launch day"})
+        );
+        assert_eq!(serde_json::from_value::<FeedQuote>(value).unwrap(), quote);
+        let space: FeedQuote =
+            serde_json::from_value(json!({"author": {"name": "Ada"}, "kind": "space"})).unwrap();
+        assert_eq!(space.kind, Some(FeedQuoteKind::Space));
     }
 
     #[test]

@@ -37,7 +37,8 @@ body?: FeedText,
 media?: Array<FeedMedia>, 
 /**
  * The post this one quotes (with the post that one quotes, once the
- * bridge has found it), or the X Article it publishes (which has a title).
+ * bridge has found it), the X Article it publishes (which has a title),
+ * or the broadcast or the Space its card is for (which has a `kind`).
  */
 quote?: FeedQuote, 
 /**

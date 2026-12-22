@@ -181,6 +181,18 @@ function rememberAudio(url: string, audio: boolean) {
 	}
 }
 
+/** What an HLS playlist is served as, which a browser with a player of its own says it plays. */
+const HLS_TYPES = ['application/vnd.apple.mpegurl', 'application/x-mpegURL'] as const;
+
+/**
+ * Whether the browser plays a stream (an HLS playlist) in a `<video>` by itself: Safari and
+ * Chromium do, Firefox does not. Reads the document: not while rendering.
+ */
+export function canPlayStreams(): boolean {
+	const probe = document.createElement('video');
+	return HLS_TYPES.some((type) => probe.canPlayType(type) !== '');
+}
+
 /** The video playing, if any. */
 let playing: HTMLVideoElement | null = null;
 
@@ -198,6 +210,15 @@ export function pauseAll() {
 export interface VideoPlayerOptions {
 	/** Length from the payload, in seconds, until the video says. */
 	duration?: number;
+	/** Whether the payload says it is being broadcast now, until the video says. */
+	live?: boolean;
+	/**
+	 * Whether it is a stream, not a file. One has sound: what Chromium has decoded of a stream by
+	 * the time it can play says nothing of it.
+	 */
+	stream?: boolean;
+	/** Whether it is sound alone: it then plays at the shared volume but is never muted. */
+	audio?: boolean;
 	/** Start playing as soon as attached. */
 	autoplay?: boolean;
 	/** Playback speed; 1 is normal. */
@@ -234,12 +255,16 @@ export class VideoPlayer {
 	currentTime = $state(0);
 	/** Length, in seconds; 0 while unknown (or for a live stream). */
 	duration = $state(0);
+	/** Whether it is being broadcast now: it has no length, and nowhere to seek. */
+	live = $state(false);
 	/** Playback speed; 1 is normal. */
 	rate = $state(1);
 	/** Whether the video has sound: `undefined` until known. Without, it shows no volume controls. */
 	hasAudio = $state<boolean | undefined>(undefined);
 
 	#autoplay: boolean;
+	#stream: boolean;
+	#audio: boolean;
 	#startTime: number;
 	#trackFrames: boolean;
 	#frame = 0;
@@ -254,12 +279,18 @@ export class VideoPlayer {
 
 	constructor({
 		duration = 0,
+		live = false,
+		stream = false,
+		audio = false,
 		autoplay = false,
 		startTime = 0,
 		rate = 1,
 		trackFrames = false
 	}: VideoPlayerOptions = {}) {
 		this.duration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+		this.live = live && this.duration === 0;
+		this.#stream = stream;
+		this.#audio = audio;
 		this.rate = rate > 0 && Number.isFinite(rate) ? rate : 1;
 		this.#autoplay = autoplay;
 		this.#trackFrames = trackFrames;
@@ -268,7 +299,7 @@ export class VideoPlayer {
 	}
 
 	get muted() {
-		return playback.muted || playback.volume === 0;
+		return !this.#audio && (playback.muted || playback.volume === 0);
 	}
 
 	/** Fraction played, 0 to 1. */
@@ -298,7 +329,7 @@ export class VideoPlayer {
 	attach = (video: HTMLVideoElement) =>
 		untrack(() => {
 			this.element = video;
-			this.hasAudio = audioByUrl.get(video.src);
+			this.hasAudio = this.#stream || this.#audio ? true : audioByUrl.get(video.src);
 			// Until it is known to have sound; a guess of none is checked again as it plays.
 			const checkAudio = () => {
 				if (this.hasAudio) return;
@@ -352,6 +383,11 @@ export class VideoPlayer {
 				on(video, 'durationchange', () => {
 					if (Number.isFinite(video.duration) && video.duration > 0) {
 						this.duration = video.duration;
+						this.live = false;
+					} else if (video.duration === Infinity) {
+						// A stream still being broadcast: whatever length the payload gave is not its.
+						this.duration = 0;
+						this.live = true;
 					}
 				}),
 				on(video, 'error', () => {
@@ -384,8 +420,9 @@ export class VideoPlayer {
 			}
 			// The shared sound settings apply to every video, now and when they change.
 			$effect(() => {
-				video.muted = playback.muted;
-				video.volume = playback.volume;
+				// Sound alone is never muted: there is nothing else of it to play.
+				video.muted = !this.#audio && playback.muted;
+				video.volume = this.#audio && playback.volume === 0 ? 1 : playback.volume;
 			});
 			// The default rate too, which survives the browser reloading the video.
 			$effect(() => {
@@ -420,8 +457,9 @@ export class VideoPlayer {
 		else this.pause();
 	}
 
-	/** Moves to `seconds`, kept within the video. */
+	/** Moves to `seconds`, kept within the video. Nowhere in a live one. */
 	seek(seconds: number) {
+		if (untrack(() => this.live)) return;
 		const video = untrack(() => this.element);
 		const duration = untrack(() => this.duration);
 		const time = Math.max(0, duration > 0 ? Math.min(seconds, duration) : seconds);
@@ -445,7 +483,8 @@ export class VideoPlayer {
 	 */
 	stepFrame(direction: 1 | -1, repeat = false) {
 		const video = untrack(() => this.element);
-		if (!video || (repeat && (video.seeking || this.#pendingSeek !== undefined))) return;
+		if (!video || untrack(() => this.live)) return;
+		if (repeat && (video.seeking || this.#pendingSeek !== undefined)) return;
 		if (!untrack(() => this.paused)) this.pause();
 		// The video's own position: `currentTime` trails it by up to a frame while playing.
 		this.seek(this.frames.target(this.#position(video), direction));

@@ -1,18 +1,24 @@
 //! [`XPost`], the payload of every X source, and how a twscrape [`Tweet`]
 //! becomes one. The web renderer is `web/src/lib/sources/x/XItem.svelte`.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use super::{
     article::article_text,
+    stream,
     text::{TextContext, feed_text},
-    tweet::{Card, Media, Photo, PollCard, SummaryCard, Tweet, User, UserRef},
+    tweet::{
+        Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard, Tweet, User,
+        UserRef,
+    },
 };
 use crate::sources::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedImage, FeedLinkPreview, FeedMedia, FeedPoll,
-    FeedPollOption, FeedQuote, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedText, FeedUser,
-    FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
+    FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost,
+    FeedText, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
 };
 
 /// Videos play inline in small tiles: take the best MP4 up to this bitrate
@@ -47,7 +53,8 @@ pub struct XPost {
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
     /// The post this one quotes (with the post that one quotes, once the
-    /// bridge has found it), or the X Article it publishes (which has a title).
+    /// bridge has found it), the X Article it publishes (which has a title),
+    /// or the broadcast or the Space its card is for (which has a `kind`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub quote: Option<FeedQuote>,
@@ -111,6 +118,11 @@ pub fn post(tweet: &Tweet) -> XPost {
     let (quote, quote_link) = match article {
         Some(_) => (article, article_link(shown)),
         None => (quote(shown), quote_link(shown)),
+    };
+    // A broadcast or a Space, which a post has in place of a quote.
+    let (quote, quote_link) = match quote {
+        Some(_) => (quote, quote_link),
+        None => (playing(shown), playing_link(shown)),
     };
     let (link_preview, card_link) = match &shown.card {
         Some(Card::Summary(card)) => link_preview(card, shown),
@@ -326,6 +338,14 @@ fn clip(
     if let Some(poster) = http(poster) {
         video = video.poster(poster);
     }
+    sized(video, size, alt_text)
+}
+
+fn sized(
+    mut video: FeedVideo,
+    size: (Option<u32>, Option<u32>),
+    alt_text: &Option<String>,
+) -> FeedVideo {
     if let (Some(width), Some(height)) = size {
         video = video.size(width, height);
     }
@@ -448,21 +468,31 @@ fn quote(tweet: &Tweet) -> Option<FeedQuote> {
     if let Some(article) = article(quoted) {
         return Some(article);
     }
-    let quote = quoted_post(quoted);
     // The post the quoted one quotes in turn, which the bridge finds (X
     // names it by its id alone) unless it could not. As deep as quotes show.
-    Some(match quoted.quoted_tweet.as_deref() {
-        Some(nested) => quote.quote(article(nested).unwrap_or_else(|| quoted_post(nested))),
+    // A quoted post's broadcast or Space shows in the same place.
+    let (inner, inner_link) = match quoted.quoted_tweet.as_deref() {
+        Some(nested) => (
+            Some(article(nested).unwrap_or_else(|| quoted_post(nested, None))),
+            None,
+        ),
+        None => (playing(quoted), playing_link(quoted)),
+    };
+    let quote = quoted_post(quoted, inner_link);
+    Some(match inner {
+        Some(inner) => quote.quote(inner),
         None => quote,
     })
 }
 
 /// `quoted`, a post X sent inside another, as a quote without one of its own.
-fn quoted_post(quoted: &Tweet) -> FeedQuote {
+/// `shown` is the `t.co` link in its text for what shows inside it instead.
+fn quoted_post(quoted: &Tweet, shown: Option<&str>) -> FeedQuote {
     let mut hidden = media_links(&quoted.media);
     // The post it quotes shows inside it or not at all: never as a link in
     // its text.
     hidden.extend(quote_link(quoted));
+    hidden.extend(shown);
     let mut quote = FeedQuote::new(user(&quoted.user)).media(media(&quoted.media));
     if let Some(at) = quoted.date {
         quote = quote.published_at(at);
@@ -474,6 +504,302 @@ fn quoted_post(quoted: &Tweet) -> FeedQuote {
         quote = quote.url(url);
     }
     quote
+}
+
+/// The broadcast or the Space `tweet`'s card is for, as a quote.
+fn playing(tweet: &Tweet) -> Option<FeedQuote> {
+    tweet.playing.as_ref().and_then(playing_quote)
+}
+
+/// The `t.co` link in `tweet`'s text for the broadcast or the Space shown in
+/// its place; none when none shows.
+fn playing_link(tweet: &Tweet) -> Option<&str> {
+    let playing = tweet.playing.as_ref()?;
+    playing_quote(playing)?;
+    let suffix = format!("/{}", playing.id);
+    let named = tweet.links.iter().find(|link| {
+        let path = link.url.split(['?', '#']).next().unwrap_or_default();
+        path.ends_with(&suffix)
+    });
+    named
+        .and_then(|link| link.tcourl.as_deref())
+        .or_else(|| playing.card.get("card_url")?.as_str())
+        .filter(|link| !link.is_empty())
+}
+
+/// The broadcast or the Space of `tweet` that [`post`] shows (its own, or
+/// that of the post it quotes) while it has not ended, or would show once X
+/// has told of it ([`Playing::untold`]): what a feed asks about again, so
+/// that its stored post does not call it live for good, nor keep a bare link
+/// to a Space ([`super::timeline`]).
+pub(super) fn unfinished(tweet: &Tweet) -> Option<&Playing> {
+    let shown = tweet.retweeted_tweet.as_deref().unwrap_or(tweet);
+    let own = || {
+        let taken = shown.article.is_some()
+            || shown
+                .quoted_tweet_id_str
+                .as_deref()
+                .is_some_and(|id| !id.is_empty());
+        shown.playing.as_ref().filter(|_| !taken)
+    };
+    let quoted = || {
+        let quoted = shown
+            .quoted_tweet
+            .as_deref()
+            .filter(|_| shown.article.is_none())?;
+        let taken = quoted.article.is_some() || quoted.quoted_tweet.is_some();
+        quoted.playing.as_ref().filter(|_| !taken)
+    };
+    own().or_else(quoted).filter(|playing| {
+        playing.untold()
+            || (playing.state() != PlayingState::Ended && playing_quote(playing).is_some())
+    })
+}
+
+/// Puts `playing` as it stands now in the place of the quote that shows it
+/// in `payload` (an [`XPost`] as stored): the post's quote, or the one inside
+/// it. With `missing`, the post was stored without it (a Space X had not
+/// told of then): it takes the place [`post`] would have given it (the
+/// post's quote, or the quoted post's), and its link leaves the text there.
+/// Whether anything changed.
+pub(super) fn replace_playing(payload: &mut Value, playing: &Playing, missing: bool) -> bool {
+    let Some(quote) = playing_quote(playing) else {
+        return false;
+    };
+    let Ok(new) = serde_json::to_value(&quote) else {
+        return false;
+    };
+    if !payload.is_object() {
+        return false;
+    }
+    let is_it = |quote: &Value| quote["kind"].is_string() && quote["url"] == new["url"];
+    // A quoted post: one with an author, and no kind of its own.
+    let is_post = |quote: &Value| quote["author"].is_object() && quote["kind"].is_null();
+    if payload["quote"].is_null() {
+        if missing {
+            drop_link(payload, "body", &playing.id);
+            payload["quote"] = new;
+        }
+        return missing;
+    }
+    let outer = &mut payload["quote"];
+    if is_it(outer) {
+        let changed = *outer != new;
+        *outer = new;
+        changed
+    } else if is_it(&outer["quote"]) {
+        let changed = outer["quote"] != new;
+        outer["quote"] = new;
+        changed
+    } else if missing && is_post(outer) && outer["quote"].is_null() {
+        drop_link(outer, "text", &playing.id);
+        outer["quote"] = new;
+        true
+    } else {
+        false
+    }
+}
+
+/// Takes the link to the broadcast or the Space `id` out of the text in
+/// `holder[field]` (a [`FeedText`] as stored), as [`post`] leaves it out of a
+/// post that shows one: the space around it goes with it, and a text that
+/// was the link alone goes whole.
+fn drop_link(holder: &mut Value, field: &str, id: &str) {
+    let Some(text) = holder.get(field) else {
+        return;
+    };
+    let Ok(FeedText::Rich(mut spans)) = serde_json::from_value::<FeedText>(text.clone()) else {
+        return;
+    };
+    let (last, inside) = (format!("/{id}"), format!("/{id}/"));
+    let plain = |span: &crate::sources::FeedSpan| span.link.is_none();
+    let leads_there = |span: &crate::sources::FeedSpan| {
+        span.link.as_deref().is_some_and(|link| {
+            let path = link.split(['?', '#']).next().unwrap_or_default();
+            path.ends_with(&last) || path.contains(&inside)
+        })
+    };
+    let Some(index) = spans.iter().position(leads_there) else {
+        return;
+    };
+    spans.remove(index);
+    // As the text is made without the link (`text::feed_text`): the space
+    // that set it off goes with it, and the text on either side is one run.
+    if index > 0 && plain(&spans[index - 1]) {
+        let before = &mut spans[index - 1];
+        before.text = before.text.trim_end().to_owned();
+        if spans.get(index).is_some_and(plain) {
+            let after = spans.remove(index);
+            spans[index - 1].text.push_str(&after.text);
+        }
+    }
+    let left = super::text::tidy(spans).and_then(|left| serde_json::to_value(left).ok());
+    if let Some(fields) = holder.as_object_mut() {
+        match left {
+            Some(left) => fields.insert(field.to_owned(), left),
+            None => fields.remove(field),
+        };
+    }
+}
+
+/// A broadcast or a Space as a quote with a `kind`: whose it is, its title
+/// and what plays it, a video that is a stream (sound alone for a Space),
+/// with its length, how many watched and whether it is live. One that cannot
+/// play (not started, ended without a replay) shows its cover and says so.
+/// None when X told too little to show it: no one to name, or a Space X was
+/// not asked about.
+pub(super) fn playing_quote(playing: &Playing) -> Option<FeedQuote> {
+    let card = |key: &str| playing.card.get(key)?.as_str().and_then(filled);
+    let info = playing.info.as_ref();
+    let space = playing.kind == PlayingKind::Space;
+    if space && info.is_none() {
+        return None;
+    }
+
+    let author = match playing
+        .user
+        .as_ref()
+        .filter(|user| !user.username.is_empty())
+    {
+        Some(profile) => user(profile),
+        None => {
+            let handle = card("broadcaster_username")?;
+            person(card("broadcaster_display_name").unwrap_or_default(), handle)
+                .url(format!("https://x.com/{handle}"))
+        }
+    };
+    let title = info
+        .and_then(|info| filled(&info.title))
+        .or_else(|| card("broadcast_title"))
+        .or_else(|| card("title"))
+        .map(str::to_owned)
+        // X names a Space without a title after its host.
+        .or_else(|| space.then(|| format!("{}'s Space", author.name)));
+    let (kind, path) = match playing.kind {
+        PlayingKind::Broadcast => (FeedQuoteKind::Broadcast, "broadcasts"),
+        PlayingKind::Space => (FeedQuoteKind::Space, "spaces"),
+    };
+    let mut quote = FeedQuote::new(author)
+        .kind(kind)
+        .url(format!("https://x.com/i/{path}/{}", playing.id));
+    if let Some(title) = title {
+        quote = quote.title(title);
+    }
+    let time = |ms: Option<i64>| {
+        ms.filter(|ms| *ms > 0)
+            .and_then(DateTime::<Utc>::from_timestamp_millis)
+    };
+    let started = time(info.and_then(|info| info.start));
+    if let Some(at) = started {
+        quote = quote.published_at(at);
+    }
+
+    let state = playing.state();
+    let cover = (!space).then(|| playing_cover(playing)).flatten();
+    let key = info
+        .and_then(|info| filled(&info.media_key))
+        .or_else(|| card("broadcast_media_key"))
+        .filter(|key| stream::is_key(key));
+    let replay = info.and_then(|info| info.replay);
+    let plays = match state {
+        PlayingState::Scheduled => false,
+        PlayingState::Ended => replay != Some(false),
+        PlayingState::Live | PlayingState::Unknown => true,
+    };
+    let Some(key) = key.filter(|_| plays) else {
+        // Nothing to play: the cover, and why.
+        let scheduled = time(info.and_then(|info| info.scheduled))
+            .or_else(|| time(card("broadcast_scheduled_start_time")?.parse().ok()));
+        let why = match (state, scheduled) {
+            (PlayingState::Scheduled, Some(at)) => Some(format!(
+                "Scheduled for {}.",
+                at.format("%-d %B %Y, %H:%M UTC")
+            )),
+            (PlayingState::Scheduled, None) => Some("Not started.".to_owned()),
+            (PlayingState::Ended, _) => Some("Ended. No replay.".to_owned()),
+            _ => None,
+        };
+        if let Some(why) = why {
+            quote = quote.text(why);
+        }
+        let quote = quote.media(cover.and_then(|cover| picture(&cover)).map(FeedMedia::from));
+        // A card with nothing to say is none.
+        return (quote.title.is_some() || !quote.media.is_empty()).then_some(quote);
+    };
+
+    let mut video = FeedVideo::new(stream::path(key)).stream(true);
+    if space {
+        video = video.audio(true);
+    } else {
+        let number = |told: Option<i64>, key: &str| {
+            told.or_else(|| card(key)?.parse().ok())
+                .and_then(|size| u32::try_from(size).ok())
+                .filter(|size| *size > 0)
+        };
+        let width = number(info.and_then(|info| info.width), "broadcast_width");
+        let height = number(info.and_then(|info| info.height), "broadcast_height");
+        let size = match (width, height, &cover) {
+            (Some(_), Some(_), _) => (width, height),
+            (_, _, Some(cover)) => (cover.width, cover.height),
+            _ => (None, None),
+        };
+        video = sized(video, size, &None);
+        if let Some(poster) = cover.as_ref().and_then(|cover| http(&cover.url)) {
+            video = video.poster(poster);
+        }
+    }
+    let count = |count: Option<i64>| count.and_then(|count| u64::try_from(count).ok());
+    match state {
+        PlayingState::Live => {
+            video = video.live(true);
+            if let Some(watching) = count(info.and_then(|info| info.watching)) {
+                video = video.views(watching);
+            }
+        }
+        PlayingState::Ended => {
+            if let Some(watched) = count(info.and_then(|info| info.watched)) {
+                video = video.views(watched);
+            }
+            let length = info.and_then(|info| Some(info.end? - info.start?));
+            if let Some(length) = length.filter(|length| *length > 0) {
+                video = video.duration(length as f64 / 1000.0);
+            }
+        }
+        PlayingState::Scheduled | PlayingState::Unknown => {}
+    }
+    Some(quote.media([video.into()]))
+}
+
+/// A broadcast's picture: the largest its card has.
+fn playing_cover(playing: &Playing) -> Option<Photo> {
+    const PICTURES: [&str; 5] = [
+        "broadcast_thumbnail_original",
+        "broadcast_thumbnail_x_large",
+        "broadcast_thumbnail_large",
+        "broadcast_thumbnail",
+        "broadcast_pre_live_slate",
+    ];
+    let pictures = PICTURES.iter().filter_map(|key| {
+        let photo: Photo = serde_json::from_value(playing.card.get(*key)?.clone()).ok()?;
+        http(&photo.url).map(|_| photo)
+    });
+    // X sends some of them without a size.
+    let area =
+        |photo: &Photo| u64::from(photo.width.unwrap_or(0)) * u64::from(photo.height.unwrap_or(0));
+    let mut best: Option<Photo> = None;
+    for photo in pictures {
+        if best.as_ref().is_none_or(|best| area(&photo) > area(best)) {
+            best = Some(photo);
+        }
+    }
+    best.or_else(|| {
+        // The Periscope card's, an address alone.
+        let url = http(playing.card.get("full_size_thumbnail_url")?.as_str()?)?;
+        Some(Photo {
+            url,
+            ..Photo::default()
+        })
+    })
 }
 
 /// The preview of the page the post links to, and the `t.co` link in the text
@@ -1033,5 +1359,361 @@ mod tests {
         assert_eq!(spans[0], FeedSpan::new("Shipping R&D notes with "));
         let value = serde_json::to_value(&post).unwrap();
         assert_eq!(serde_json::from_value::<XPost>(value).unwrap(), post);
+    }
+
+    /// The posts of a reply the bridge could have made.
+    fn read(reply: serde_json::Value) -> Vec<Tweet> {
+        match super::super::read_search_reply(&reply.to_string())
+            .unwrap()
+            .0
+        {
+            super::super::SearchOutcome::Tweets(tweets) => tweets,
+            outcome => panic!("expected tweets, not {outcome:?}"),
+        }
+    }
+
+    /// A post whose card is for a broadcast, with what X tells of it.
+    fn broadcast_post(card: serde_json::Value, info: serde_json::Value) -> Tweet {
+        let mut values = json!({
+            "card_url": "https://t.co/6qNVD6l2TX",
+            "broadcast_title": "WhaleWatch",
+            "broadcast_media_key": "28_2135019140309987329",
+            "broadcast_width": "1920",
+            "broadcast_height": "1080",
+            "broadcaster_username": "whales",
+            "broadcaster_display_name": "Whales",
+            "broadcaster_twitter_id": "7",
+            "site": "USER",
+            "broadcast_thumbnail": {"url": "https://pbs.twimg.com/media/a.jpg", "width": 600, "height": 337},
+            "broadcast_thumbnail_original":
+                {"url": "https://pbs.twimg.com/media/a.jpg?name=orig", "width": 1280, "height": 720}
+        });
+        values
+            .as_object_mut()
+            .unwrap()
+            .extend(card.as_object().unwrap().clone());
+        let user = json!({
+            "id_str": "7", "username": "whales", "displayname": "Whales",
+            "url": "https://x.com/whales",
+            "profileImageUrl": "https://pbs.twimg.com/profile_images/7/w_normal.jpg"
+        });
+        read(json!({
+            "status": "ok",
+            "tweets": [{
+                "id_str": "1",
+                "url": "https://x.com/whales/status/1",
+                "date": "2026-12-21T16:30:00+00:00",
+                "user": user,
+                "rawContent": "WhaleWatch is on https://t.co/6qNVD6l2TX",
+                "links": [{
+                    "url": "https://x.com/i/broadcasts/2JQdPNdkQbZJlR",
+                    "text": "x.com/i/broadcasts/2…",
+                    "tcourl": "https://t.co/6qNVD6l2TX"
+                }],
+                "card": {"_type": "broadcast", "title": "WhaleWatch",
+                    "url": "https://x.com/i/broadcasts/2JQdPNdkQbZJlR"}
+            }],
+            "broadcasts": {"1": {
+                "kind": "broadcast", "id": "2JQdPNdkQbZJlR", "card": values, "info": info, "user": user
+            }}
+        }))
+        .remove(0)
+    }
+
+    fn quote_of(tweet: &Tweet) -> serde_json::Value {
+        serde_json::to_value(post(tweet).quote).unwrap()
+    }
+
+    #[test]
+    fn a_broadcast_shows_as_a_quote_with_a_video() {
+        let ended = broadcast_post(
+            json!({"broadcast_state": "ENDED"}),
+            json!({
+                "state": "ENDED", "status": "WhaleWatch", "media_key": "28_2135019140309987329",
+                "available_for_replay": true, "start_ms": 1797863400000i64,
+                "end_ms": 1797871787000i64, "total_watching": "31172", "total_watched": "38627",
+                "width": 1920, "height": 1080
+            }),
+        );
+        let shown = post(&ended);
+        // The card's link leaves the text.
+        assert_eq!(shown.body, Some("WhaleWatch is on".into()));
+        assert_eq!(shown.link_preview, None);
+        assert_eq!(
+            serde_json::to_value(&shown.quote).unwrap(),
+            json!({
+                "author": {
+                    "name": "Whales", "handle": "whales",
+                    "avatar": "https://pbs.twimg.com/profile_images/7/w_400x400.jpg",
+                    "url": "https://x.com/whales"
+                },
+                "kind": "broadcast",
+                "published_at": "2026-12-21T14:30:00Z",
+                "title": "WhaleWatch",
+                "media": [{
+                    "type": "video",
+                    // Resolved when played: the stream's address does not last.
+                    "url": "/api/v1/media/x/28_2135019140309987329",
+                    "poster": "https://pbs.twimg.com/media/a.jpg?name=orig",
+                    "width": 1920, "height": 1080,
+                    "duration": 8387.0,
+                    "stream": true,
+                    "views": 38627
+                }],
+                "url": "https://x.com/i/broadcasts/2JQdPNdkQbZJlR"
+            })
+        );
+        assert_eq!(unfinished(&ended), None);
+
+        // Live: no length, and how many watch.
+        let live = broadcast_post(
+            json!({"broadcast_state": "RUNNING"}),
+            json!({"state": "RUNNING", "start_ms": 1797863400000i64, "total_watching": "31172"}),
+        );
+        let media = &quote_of(&live)["media"][0];
+        assert_eq!(media["live"], true);
+        assert_eq!(media["views"], 31172);
+        assert_eq!(media["duration"], json!(null));
+        assert_eq!(unfinished(&live).unwrap().id, "2JQdPNdkQbZJlR");
+
+        // X could not be asked: the card says enough to play it.
+        let unasked = broadcast_post(json!({"broadcast_state": "RUNNING"}), json!(null));
+        let quote = quote_of(&unasked);
+        assert_eq!(quote["title"], "WhaleWatch");
+        assert_eq!(quote["published_at"], json!(null));
+        assert_eq!(
+            quote["media"],
+            json!([{
+                "type": "video", "url": "/api/v1/media/x/28_2135019140309987329",
+                "poster": "https://pbs.twimg.com/media/a.jpg?name=orig",
+                "width": 1920, "height": 1080, "stream": true, "live": true
+            }])
+        );
+    }
+
+    #[test]
+    fn a_broadcast_with_nothing_to_play_shows_its_cover_and_says_why() {
+        let scheduled = broadcast_post(
+            json!({"broadcast_state": "NOT_STARTED", "broadcast_scheduled_start_time": "1797955200000"}),
+            json!({"state": "NOT_STARTED", "scheduled_start_ms": 1797955200000i64}),
+        );
+        let quote = quote_of(&scheduled);
+        assert_eq!(quote["text"], "Scheduled for 22 December 2026, 16:00 UTC.");
+        assert_eq!(
+            quote["media"],
+            json!([{
+                "type": "image", "url": "https://pbs.twimg.com/media/a.jpg?name=orig",
+                "width": 1280, "height": 720
+            }])
+        );
+        assert!(unfinished(&scheduled).is_some());
+
+        let no_time = broadcast_post(json!({"broadcast_state": "NOT_STARTED"}), json!(null));
+        assert_eq!(quote_of(&no_time)["text"], "Not started.");
+
+        let no_replay = broadcast_post(
+            json!({"broadcast_state": "ENDED"}),
+            json!({"state": "ENDED", "available_for_replay": false}),
+        );
+        let quote = quote_of(&no_replay);
+        assert_eq!(quote["text"], "Ended. No replay.");
+        assert_eq!(quote["media"][0]["type"], "image");
+
+        // A key that is none of X's plays nothing.
+        let odd = broadcast_post(
+            json!({"broadcast_state": "RUNNING", "broadcast_media_key": "../secrets"}),
+            json!(null),
+        );
+        assert_eq!(quote_of(&odd)["media"][0]["type"], "image");
+    }
+
+    #[test]
+    fn a_broadcast_nobody_can_be_named_for_stays_a_link() {
+        let mut tweet = broadcast_post(json!({"broadcast_state": "RUNNING"}), json!(null));
+        let playing = tweet.playing.as_mut().unwrap();
+        playing.user = None;
+        // The card names the broadcaster too.
+        let author = serde_json::to_value(playing_quote(playing).unwrap().author).unwrap();
+        assert_eq!(
+            author,
+            json!({"name": "Whales", "handle": "whales", "url": "https://x.com/whales"})
+        );
+        playing.card.remove("broadcaster_username");
+        let shown = post(&tweet);
+        assert_eq!(shown.quote, None);
+        let Some(FeedText::Rich(spans)) = &shown.body else {
+            panic!("expected spans");
+        };
+        assert_eq!(
+            spans.last().unwrap().link.as_deref(),
+            Some("https://x.com/i/broadcasts/2JQdPNdkQbZJlR")
+        );
+    }
+
+    #[test]
+    fn a_space_shows_as_a_quote_with_sound() {
+        let space = |info: serde_json::Value, user: serde_json::Value| {
+            read(json!({
+                "status": "ok",
+                "tweets": [{
+                    "id_str": "1", "date": "2026-12-21T16:30:00+00:00",
+                    "user": {"id_str": "9", "username": "ada", "displayname": "Ada"},
+                    "rawContent": "Join us https://t.co/sp",
+                    "links": [{"url": "https://x.com/i/spaces/1NgEVLBlQMZQvj", "tcourl": "https://t.co/sp"}],
+                    "card": {"_type": "audiospace", "url": "https://x.com/i/spaces/1NgEVLBlQMZQvj"}
+                }],
+                "broadcasts": {"1": {
+                    "kind": "space", "id": "1NgEVLBlQMZQvj",
+                    "card": {"id": "1NgEVLBlQMZQvj", "card_url": "https://t.co/sp"},
+                    "info": info, "user": user
+                }}
+            }))
+            .remove(0)
+        };
+        let host = json!({"id_str": "9", "username": "ada", "displayname": "Ada", "blue": true});
+        let live = space(
+            json!({"state": "Running", "title": null, "media_key": "28_3",
+                "started_at": 1797933560391i64, "total_live_listeners": 12}),
+            host.clone(),
+        );
+        assert_eq!(post(&live).body, Some("Join us".into()));
+        assert_eq!(
+            quote_of(&live),
+            json!({
+                "author": {"name": "Ada", "handle": "ada",
+                    "badges": [{"label": "Verified", "icon": "check", "tone": "info"}]},
+                "kind": "space",
+                "published_at": "2026-12-22T09:59:20.391Z",
+                // X names a Space without a title after its host.
+                "title": "Ada's Space",
+                "media": [{"type": "video", "url": "/api/v1/media/x/28_3", "stream": true,
+                    "live": true, "views": 12, "audio": true}],
+                "url": "https://x.com/i/spaces/1NgEVLBlQMZQvj"
+            })
+        );
+
+        let ended = space(
+            json!({"state": "Ended", "title": "Office hours", "media_key": "28_3",
+                "is_space_available_for_replay": false, "total_replay_watched": 0}),
+            host.clone(),
+        );
+        let quote = quote_of(&ended);
+        assert_eq!(quote["title"], "Office hours");
+        assert_eq!(quote["text"], "Ended. No replay.");
+        assert_eq!(quote["media"], json!(null));
+
+        // A Space X was not asked about is unknown but for its id: the link stays.
+        let unasked = space(json!(null), json!(null));
+        let shown = post(&unasked);
+        assert_eq!(shown.quote, None);
+        assert!(matches!(shown.body, Some(FeedText::Rich(_))));
+        // It is asked about later. Told of, the stored post shows it, as if
+        // it had been read so: the link leaves its text.
+        let mut told = unfinished(&unasked).unwrap().clone();
+        assert!(told.untold());
+        let mut payload = item(&unasked).unwrap().payload;
+        assert!(!replace_playing(&mut payload, &told, true));
+        assert_eq!(payload, item(&unasked).unwrap().payload);
+        told.info = live.playing.as_ref().unwrap().info.clone();
+        told.user = live.playing.as_ref().unwrap().user.clone();
+        assert!(!told.untold());
+        assert!(replace_playing(&mut payload, &told, true));
+        assert_eq!(payload, item(&live).unwrap().payload);
+        assert!(!replace_playing(&mut payload, &told, true));
+        // And so is one without a host to name.
+        let hostless = space(
+            json!({"state": "Running", "media_key": "28_3"}),
+            json!(null),
+        );
+        assert_eq!(post(&hostless).quote, None);
+    }
+
+    #[test]
+    fn a_quoted_posts_broadcast_shows_inside_it() {
+        let inner = broadcast_post(json!({"broadcast_state": "RUNNING"}), json!(null));
+        let mut tweet = by_id("1900000000000000001");
+        tweet.quoted_tweet_id_str = Some("1".into());
+        tweet.quoted_tweet = Some(Box::new(inner));
+        let quote = quote_of(&tweet);
+        assert_eq!(quote["text"], "WhaleWatch is on");
+        assert_eq!(quote["kind"], json!(null));
+        assert_eq!(quote["quote"]["kind"], "broadcast");
+        assert_eq!(quote["quote"]["media"][0]["live"], true);
+        assert_eq!(unfinished(&tweet).unwrap().id, "2JQdPNdkQbZJlR");
+
+        // Once it has ended, the stored post is told so, where it shows it.
+        let mut payload = item(&tweet).unwrap().payload;
+        let mut ended = tweet
+            .quoted_tweet
+            .as_ref()
+            .unwrap()
+            .playing
+            .clone()
+            .unwrap();
+        ended.info = serde_json::from_value(json!({
+            "state": "ENDED", "start_ms": 1000, "end_ms": 61000, "total_watched": 5
+        }))
+        .unwrap();
+        assert!(replace_playing(&mut payload, &ended, false));
+        let media = &payload["quote"]["quote"]["media"][0];
+        assert_eq!(media["live"], json!(null));
+        assert_eq!(media["duration"], 60.0);
+        assert_eq!(media["views"], 5);
+        // Told again, nothing changes; and a post showing another is left alone.
+        assert!(!replace_playing(&mut payload, &ended, false));
+        let mut other = ended.clone();
+        other.id = "another".into();
+        assert!(!replace_playing(&mut payload, &other, false));
+        let mut plain = item(&by_id("1900000000000000001")).unwrap().payload;
+        assert!(!replace_playing(&mut plain, &ended, false));
+
+        // A quoted post's Space that X tells of only later goes inside it, and
+        // its link leaves the quoted post's text, whatever stood around it.
+        let mut quoting = by_id("1900000000000000001");
+        quoting.quoted_tweet_id_str = Some("9".into());
+        quoting.quoted_tweet = Some(Box::new(
+            read(json!({
+                "status": "ok",
+                "tweets": [{
+                    "id_str": "9",
+                    "user": {"id_str": "9", "username": "ada", "displayname": "Ada"},
+                    "rawContent": "Join us https://t.co/sp tonight, @bo https://t.co/other",
+                    "links": [
+                        {"url": "https://x.com/i/spaces/1sPaCe/peek?s=20", "tcourl": "https://t.co/sp"},
+                        {"url": "https://example.com/a", "text": "example.com/a", "tcourl": "https://t.co/other"}
+                    ],
+                    "mentionedUsers": [{"id_str": "3", "username": "bo", "displayname": "Bo"}]
+                }],
+                "broadcasts": {"9": {"kind": "space", "id": "1sPaCe", "card": {"id": "1sPaCe"}}}
+            }))
+            .remove(0),
+        ));
+        let mut payload = item(&quoting).unwrap().payload;
+        assert_eq!(payload["quote"]["quote"], json!(null));
+        let mut told = unfinished(&quoting).unwrap().clone();
+        told.info =
+            serde_json::from_value(json!({"state": "Running", "media_key": "28_5"})).unwrap();
+        told.user =
+            serde_json::from_value(json!({"username": "ada", "displayname": "Ada"})).unwrap();
+        // Not into a post that is not known to have been stored without it.
+        assert!(!replace_playing(&mut payload, &told, false));
+        assert!(replace_playing(&mut payload, &told, true));
+        assert_eq!(payload["quote"]["quote"]["kind"], "space");
+        assert_eq!(
+            payload["quote"]["text"],
+            json!([
+                {"text": "Join us tonight, "},
+                {"text": "@bo", "link": "https://x.com/bo"},
+                {"text": " "},
+                {"text": "example.com/a", "link": "https://example.com/a"}
+            ])
+        );
+        assert_eq!(payload["body"], item(&quoting).unwrap().payload["body"]);
+
+        // A post that quotes something shows that, not its own card's broadcast.
+        let mut own = broadcast_post(json!({"broadcast_state": "RUNNING"}), json!(null));
+        own.quoted_tweet_id_str = Some("5".into());
+        assert_eq!(quote_of(&own)["unavailable"], "unknown");
+        assert_eq!(unfinished(&own), None);
     }
 }

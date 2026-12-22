@@ -84,8 +84,8 @@ impl Source for XHomeSource {
 
     async fn run(&self, ctx: FeedContext) -> anyhow::Result<()> {
         let Config { timeline } = ctx.config_as()?;
-        let (pacer, queue) = (self.api.pacer(), timeline.queue());
-        timeline::poll(&ctx, timeline.order(), pacer, queue, |reach| {
+        let queue = timeline.queue();
+        timeline::poll(&ctx, timeline.order(), &*self.api, queue, |reach| {
             let request = HomeRequest {
                 timeline,
                 max_pages: reach.max_pages,

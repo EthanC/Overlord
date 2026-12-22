@@ -6,8 +6,30 @@ import GalleryVideo from './GalleryVideo.svelte';
 
 const MINUTE = 60_000;
 
-let app: Record<string, unknown>;
+let app: Record<string, unknown> | undefined;
 let onexpand: ReturnType<typeof vi.fn<(time: number) => void>>;
+type Props = ComponentProps<typeof GalleryVideo>;
+
+/** Shows the tile of `video` in place of the one shown. */
+async function show(video: Props['video'], rest: Partial<Props> = {}) {
+	if (app) await unmount(app);
+	document.body.innerHTML = '';
+	playing.clear();
+	const props: Props = {
+		video,
+		label: 'Video',
+		tooltip: '',
+		column: 'auto',
+		row: 'auto',
+		onexpand,
+		...rest
+	};
+	// The bar's tooltips need their provider, as the layout gives it. A snippet, like a component,
+	// is a function of the node it renders before.
+	const children = ((anchor: never) => void GalleryVideo(anchor, props)) as unknown as Snippet;
+	app = mount(Tooltip.Provider, { target: document.body, props: { children } });
+	flushSync();
+}
 /** The videos playing: jsdom plays none, so `play` and `pause` only send their events. */
 const playing = new Set<HTMLMediaElement>();
 
@@ -25,7 +47,7 @@ function pass(ms: number) {
 	flushSync();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
 	vi.useFakeTimers();
 	class Observer {
 		observe() {}
@@ -49,23 +71,12 @@ beforeEach(() => {
 		this.dispatchEvent(new Event('pause'));
 	});
 	onexpand = vi.fn<(time: number) => void>();
-	const props: ComponentProps<typeof GalleryVideo> = {
-		video: { url: '/clip.mp4', poster: '/clip.webp', duration: 10 },
-		label: 'Video',
-		tooltip: '',
-		column: 'auto',
-		row: 'auto',
-		onexpand
-	};
-	// The bar's tooltips need their provider, as the layout gives it. A snippet, like a component,
-	// is a function of the node it renders before.
-	const children = ((anchor: never) => void GalleryVideo(anchor, props)) as unknown as Snippet;
-	app = mount(Tooltip.Provider, { target: document.body, props: { children } });
-	flushSync();
+	await show({ url: '/clip.mp4', poster: '/clip.webp', duration: 10 });
 });
 
 afterEach(async () => {
-	await unmount(app);
+	if (app) await unmount(app);
+	app = undefined;
 	document.body.innerHTML = '';
 	playing.clear();
 	vi.restoreAllMocks();
@@ -142,5 +153,115 @@ describe('GalleryVideo', () => {
 
 		pass(5 * MINUTE);
 		expect(document.activeElement).toBe(visible ? button('Play Video') : document.body);
+	});
+});
+
+/** What the page shows, as text. */
+const text = () => document.body.textContent?.replace(/\s+/g, ' ').trim();
+/** Whether the browser says it plays HLS by itself. */
+const native = (plays: boolean) =>
+	vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue(plays ? 'maybe' : '');
+
+describe('a stream', () => {
+	const STREAM = '/api/v1/media/x/28_1';
+	const POST = 'https://x.com/i/broadcasts/1';
+
+	it('loads nothing before it is played, poster or not', async () => {
+		native(true);
+		await show({ url: STREAM, stream: true });
+		expect(video().preload).toBe('none');
+		await show({ url: '/clip.mp4' });
+		expect(video().preload).toBe('metadata');
+	});
+
+	it('says "Live" in place of a length, then how many watch', async () => {
+		native(true);
+		await show({ url: STREAM, stream: true, live: true, views: 31172 }, { postUrl: POST });
+		expect(text()).toBe('Live 31.2K watching');
+		// It plays here, and then opens in the viewer.
+		click('Play Video');
+		expect(playing.has(video())).toBe(true);
+		click('Open Video in viewer');
+		expect(onexpand).toHaveBeenCalledOnce();
+
+		await show({ url: STREAM, stream: true, duration: 8387, views: 38627 });
+		expect(text()).toBe('2:19:47 38.6K views');
+		// Once it has played, what is left of it, and no count.
+		click('Play Video');
+		video().pause();
+		flushSync();
+		expect(text()).toBe('2:19:47');
+	});
+
+	it('shows a count alone when that is all it knows', async () => {
+		native(true);
+		await show({ url: STREAM, stream: true, views: 5 });
+		expect(text()).toBe('5 views');
+	});
+
+	it('opens its post where the browser plays no stream by itself', async () => {
+		native(false);
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		await show({ url: STREAM, stream: true, live: true }, { postUrl: POST });
+		click('Open Video in a new tab');
+		expect(open).toHaveBeenCalledWith(POST, '_blank', 'noopener,noreferrer');
+		expect(playing.size).toBe(0);
+		expect(onexpand).not.toHaveBeenCalled();
+
+		// Without a post to open, it is tried here. A file plays anywhere.
+		await show({ url: STREAM, stream: true });
+		expect(button('Play Video')).toBeDefined();
+		await show({ url: '/clip.mp4' }, { postUrl: POST });
+		expect(button('Play Video')).toBeDefined();
+		expect(open).toHaveBeenCalledOnce();
+	});
+
+	it('opens its post once it has failed to play', async () => {
+		native(true);
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		await show({ url: STREAM, stream: true }, { postUrl: POST });
+		click('Play Video');
+		video().dispatchEvent(new Event('error'));
+		flushSync();
+		click('Open Video in a new tab');
+		expect(open).toHaveBeenCalledWith(POST, '_blank', 'noopener,noreferrer');
+
+		// A file that fails has nowhere else to play.
+		await show({ url: '/clip.mp4' }, { postUrl: POST });
+		click('Play Video');
+		video().dispatchEvent(new Event('error'));
+		flushSync();
+		expect(button('Open Video in viewer')?.disabled).toBe(true);
+	});
+});
+
+describe('sound alone', () => {
+	it('plays and pauses in place, and never opens the viewer', async () => {
+		await show({ url: '/talk.mp4', audio: true, duration: 3725, views: 1200 }, { label: 'Audio' });
+		// No picture to show.
+		expect(video().classList.contains('hidden')).toBe(true);
+		expect(text()).toBe('1:02:05 1.2K listeners');
+		click('Play Audio');
+		expect(playing.has(video())).toBe(true);
+		expect(text()).toBe('0:00 / 1:02:05 1.2K listeners');
+		click('Pause Audio');
+		expect(playing.has(video())).toBe(false);
+		click('Play Audio');
+		expect(playing.has(video())).toBe(true);
+		expect(onexpand).not.toHaveBeenCalled();
+		expect(button('Open Audio in viewer')).toBeUndefined();
+	});
+
+	it('says "Live" while it is', async () => {
+		await show(
+			{ url: '/api/v1/media/x/28_2', audio: true, stream: true, live: true, views: 12 },
+			{
+				label: 'Audio'
+			}
+		);
+		vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
+		expect(text()).toBe('Live 12 listening');
+		click('Play Audio');
+		expect(text()).toBe('Live 12 listening');
 	});
 });

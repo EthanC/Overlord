@@ -1,9 +1,11 @@
 //! API error type. Every handler returns `Result<_, AppError>`; errors are
 //! rendered as `{"error": {"code": "...", "message": "..."}}`.
 
+use std::time::Duration;
+
 use axum::{
     Json,
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header::RETRY_AFTER},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -19,6 +21,13 @@ pub enum AppError {
     Forbidden(String),
     #[error("{0}")]
     Conflict(String),
+    /// What was asked for cannot be had for now (an upstream rate limit);
+    /// `retry_after` says for how long, if known (the `Retry-After` header).
+    #[error("{message}")]
+    Unavailable {
+        message: String,
+        retry_after: Option<Duration>,
+    },
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -45,7 +54,8 @@ pub struct ApiErrorBody {
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct ApiError {
-    /// Stable machine-readable code: `not_found`, `bad_request`, `forbidden`, `conflict` or `internal`.
+    /// Stable machine-readable code: `not_found`, `bad_request`, `forbidden`, `conflict`,
+    /// `unavailable` or `internal`.
     pub code: String,
     pub message: String,
 }
@@ -57,6 +67,7 @@ impl IntoResponse for AppError {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden"),
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
+            Self::Unavailable { .. } => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         };
         let message = match &self {
@@ -72,7 +83,16 @@ impl IntoResponse for AppError {
                 message,
             },
         };
-        (status, Json(body)).into_response()
+        let mut response = (status, Json(body)).into_response();
+        if let Self::Unavailable {
+            retry_after: Some(wait),
+            ..
+        } = &self
+        {
+            let seconds = HeaderValue::from(wait.as_secs().max(1));
+            response.headers_mut().insert(RETRY_AFTER, seconds);
+        }
+        response
     }
 }
 

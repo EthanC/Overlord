@@ -93,6 +93,23 @@ pub async fn upsert(db: &PgPool, feed_id: Uuid, items: Vec<NewItem>) -> sqlx::Re
     Ok(Upserted { items, inserted })
 }
 
+/// The item of a feed stored under `external_id`, as it would be emitted
+/// again.
+pub async fn get(db: &PgPool, feed_id: Uuid, external_id: &str) -> sqlx::Result<Option<NewItem>> {
+    let row: Option<(DateTime<Utc>, Value)> = sqlx::query_as(
+        "SELECT published_at, payload FROM feed_items WHERE feed_id = $1 AND external_id = $2",
+    )
+    .bind(feed_id)
+    .bind(external_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(published_at, payload)| NewItem {
+        external_id: external_id.to_owned(),
+        published_at,
+        payload,
+    }))
+}
+
 /// The order of a feed: by `published_at`, then `id`, both descending.
 fn newest_first(a: &FeedItem, b: &FeedItem) -> std::cmp::Ordering {
     b.published_at.cmp(&a.published_at).then(b.id.cmp(&a.id))

@@ -6,7 +6,8 @@
 	(`GalleryVideo`). Animated images carry a badge ("GIF") that plays and pauses them; they
 	play on their own only if the dashboard autoplays animations (never under reduced motion,
 	nor while the viewer is open). The box's size comes from the
-	payload, not the media, so rows do not change height as they load.
+	payload, not the media, so rows do not change height as they load. A lone video of sound
+	alone (an audio room's) is a row 3rem high instead: there is no picture to give room to.
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
@@ -27,6 +28,7 @@
 		GALLERY_MAX_HEIGHT_REM,
 		galleryLabel,
 		galleryLayout,
+		isAudio,
 		singleAspect,
 		tileLabel,
 		tileTooltip
@@ -55,6 +57,8 @@
 	const aspect = $derived(
 		tiles.length === 1 && tiles[0] ? singleAspect(tiles[0].item) : GALLERY_ASPECT
 	);
+	/** Whether the gallery is one video of sound alone: a row, not a picture's box. */
+	const audioOnly = $derived(tiles.length === 1 && !!tiles[0] && isAudio(tiles[0].item));
 	/** Items without a tile of their own, counted on the last tile. */
 	const hidden = $derived(media.slice(tiles.length));
 	/** URLs that failed to load. */
@@ -73,17 +77,19 @@
 		aria-label={galleryLabel(media)}
 		class={[
 			'grid max-w-full gap-0.5 overflow-hidden rounded-lg border border-border bg-border',
+			audioOnly && 'h-12',
 			className
 		]}
 		style:grid-template-columns="repeat({layout.columns}, minmax(0, 1fr))"
 		style:grid-template-rows="repeat({layout.rows}, minmax(0, 1fr))"
-		style:aspect-ratio={aspect}
+		style:aspect-ratio={audioOnly ? undefined : aspect}
 		style:width="min(100%, {GALLERY_MAX_HEIGHT_REM * aspect}rem)"
 	>
 		{#each tiles as { item, ...tile } (tile.index)}
 			{@const more = tile.index === tiles.length - 1 ? layout.hidden : 0}
 			{@const tooltip = tileTooltip(item.alt, more > 0 ? hidden : [])}
-			{@const label = tileLabel(tile.index, media.length, item.type, item.alt, more)}
+			{@const kind = isAudio(item) ? 'audio' : item.type}
+			{@const label = tileLabel(tile.index, media.length, kind, item.alt, more)}
 			{@const column = `${tile.column} / span ${tile.columnSpan}`}
 			{@const row = `${tile.row} / span ${tile.rowSpan}`}
 			{@const still = item.type === 'video' ? item.poster : item.url}
@@ -99,6 +105,7 @@
 						{tooltip}
 						{column}
 						{row}
+						{postUrl}
 						onexpand={(time) => mediaViewer.show(media, tile.index, { time, postUrl })}
 					/>
 				{/key}
@@ -142,8 +149,9 @@
 									class="size-full object-cover transition-opacity group-hover:opacity-90"
 									onerror={() => failed.add(still)}
 								/>
-							{:else}
-								<!-- A video without a poster: its first frame. -->
+							{:else if item.type === 'video' && !item.stream}
+								<!-- A video without a poster: its first frame. Not a stream's, which is
+								     asked for only when played. -->
 								<video
 									src={item.url}
 									preload="metadata"

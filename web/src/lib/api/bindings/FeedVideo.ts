@@ -2,7 +2,9 @@
 
 /**
  * One video of an item's gallery. Browsers play MP4 (H.264/AAC) and WebM
- * (VP9/AV1/Opus) files; streaming manifests (HLS, DASH) are not supported.
+ * (VP9/AV1/Opus) files. A streaming manifest is played only as a `stream`
+ * (HLS), and only by a browser with an HLS player of its own; DASH is not
+ * supported.
  */
 export type FeedVideo = { 
 /**
@@ -36,4 +38,26 @@ alt?: string,
  * Whether the video starts over when it ends, as a GIF does: set it for
  * GIFs a source delivers as video files (X's are MP4s).
  */
-loop?: boolean, };
+loop?: boolean, 
+/**
+ * Whether `url` is a stream (an HLS playlist) rather than a file, as a
+ * broadcast is. The web app loads nothing of one before it is played,
+ * plays it with the browser's own HLS player (where there is none, a
+ * click opens the item's link instead) and offers no download of it.
+ */
+stream?: boolean, 
+/**
+ * Whether it is being broadcast now: the tile says "Live" in place of a
+ * length. Emit the item again once it has ended.
+ */
+live?: boolean, 
+/**
+ * How many have watched it, or are watching while it is `live`, if
+ * known: shown on the tile before it plays.
+ */
+views?: number, 
+/**
+ * Whether it is sound alone, as an audio room's recording is: a short
+ * tile without a picture, which plays in place.
+ */
+audio?: boolean, };

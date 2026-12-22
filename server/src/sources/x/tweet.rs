@@ -6,7 +6,8 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Deserializer, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
+use serde_json::Value;
 
 /// A post. `id_str` is the id: X's ids exceed what a JSON number holds safely.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -52,6 +53,11 @@ pub struct Tweet {
     pub article: Option<Article>,
     /// The code points of `full_text` that X displays: `[start, end]`.
     pub display_text_range: Option<Vec<usize>>,
+    /// The broadcast or the Space the post's card is for, of which twscrape
+    /// keeps little: the bridge reads it off X's page and asks X for the rest
+    /// ([`Tweet::attach_playing`]).
+    #[serde(skip)]
+    pub playing: Option<Playing>,
 }
 
 impl Tweet {
@@ -100,11 +106,24 @@ impl Tweet {
             original.attach_poll_extras(polls);
         }
     }
+
+    /// Gives this post, and every post inside it (the one it reposts, the
+    /// one it quotes, and theirs), the broadcast or the Space its card is
+    /// for, from `playing` (by post id).
+    pub fn attach_playing(&mut self, playing: &HashMap<String, Playing>) {
+        self.playing = playing.get(&self.id).cloned();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_playing(playing);
+        }
+    }
 }
 
 /// A post's author. twscrape stands in a placeholder for an author X sent
 /// without a profile: no picture, sometimes no name or handle.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct User {
     #[serde(rename = "id_str", deserialize_with = "nullable")]
@@ -290,13 +309,180 @@ pub struct PollExtras {
     pub ends_at: Option<DateTime<Utc>>,
 }
 
+/// A broadcast (video) or a Space (an audio room) that a post's card is for,
+/// as the bridge tells it (its `broadcasts`, by post id): what X's card
+/// holds, and what X says of it when asked. It is kept in a feed's saved
+/// state while it has not ended ([`super::timeline`]), so it is written as it
+/// is read.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playing {
+    pub kind: PlayingKind,
+    /// X's id of the broadcast or the Space: `x.com/i/broadcasts/<id>`,
+    /// `x.com/i/spaces/<id>`.
+    #[serde(deserialize_with = "nullable")]
+    pub id: String,
+    /// The card's values as X sends them, by key: a string, a boolean, or a
+    /// picture (`url`, `width`, `height`). A broadcast's card has its title,
+    /// state, size, pictures, media key and who broadcasts it
+    /// ([`PLAYING_CARD_KEYS`] are those Overlord reads); a Space's only its id.
+    #[serde(deserialize_with = "nullable")]
+    pub card: HashMap<String, Value>,
+    /// What X says of it when asked; none when it could not be (X's rate
+    /// limit, more Spaces than a poll asks for).
+    #[serde(deserialize_with = "lenient")]
+    pub info: Option<PlayingInfo>,
+    /// Whose it is: the broadcaster's profile, or the Space's host; none when
+    /// the bridge did not find it.
+    #[serde(deserialize_with = "lenient")]
+    pub user: Option<User>,
+}
+
+/// The card values [`Playing::card`] is read by; the others are dropped, so a
+/// feed's saved state does not carry them.
+pub const PLAYING_CARD_KEYS: [&str; 16] = [
+    "card_url",
+    "title",
+    "broadcast_title",
+    "broadcast_state",
+    "broadcast_media_key",
+    "broadcast_width",
+    "broadcast_height",
+    "broadcast_scheduled_start_time",
+    "broadcaster_username",
+    "broadcaster_display_name",
+    "broadcast_thumbnail_original",
+    "broadcast_thumbnail_x_large",
+    "broadcast_thumbnail_large",
+    "broadcast_thumbnail",
+    "broadcast_pre_live_slate",
+    "full_size_thumbnail_url",
+];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlayingKind {
+    /// A video broadcast.
+    #[default]
+    Broadcast,
+    /// A Space: an audio room.
+    Space,
+}
+
+/// What X says of a broadcast (`broadcasts/show`) or of a Space (the
+/// metadata of `AudioSpaceById`), under one set of names: X's own differ
+/// between the two, and both are read. Times are milliseconds since the
+/// Unix epoch, which X sends as numbers or as strings.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayingInfo {
+    /// A broadcast's `NOT_STARTED`, `RUNNING` or `ENDED`; a Space's
+    /// `NotStarted`, `Running`, `Ended`, `Canceled` or `TimedOut`.
+    #[serde(deserialize_with = "nullable")]
+    pub state: String,
+    #[serde(alias = "status", deserialize_with = "nullable")]
+    pub title: String,
+    /// What it plays by ([`super::XApi::stream`]).
+    #[serde(deserialize_with = "nullable")]
+    pub media_key: String,
+    /// Whether it can be played after it has ended.
+    #[serde(
+        alias = "available_for_replay",
+        alias = "is_space_available_for_replay"
+    )]
+    pub replay: Option<bool>,
+    #[serde(alias = "start_ms", alias = "started_at", deserialize_with = "number")]
+    pub start: Option<i64>,
+    #[serde(alias = "end_ms", alias = "ended_at", deserialize_with = "number")]
+    pub end: Option<i64>,
+    #[serde(
+        alias = "scheduled_start_ms",
+        alias = "scheduled_start",
+        deserialize_with = "number"
+    )]
+    pub scheduled: Option<i64>,
+    /// How many watch or listen now.
+    #[serde(
+        alias = "total_watching",
+        alias = "total_live_listeners",
+        deserialize_with = "number"
+    )]
+    pub watching: Option<i64>,
+    /// How many have watched it, or listened to its replay.
+    #[serde(
+        alias = "total_watched",
+        alias = "total_replay_watched",
+        deserialize_with = "number"
+    )]
+    pub watched: Option<i64>,
+    #[serde(deserialize_with = "number")]
+    pub width: Option<i64>,
+    #[serde(deserialize_with = "number")]
+    pub height: Option<i64>,
+}
+
+/// Where a broadcast or a Space stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayingState {
+    /// Announced, not started.
+    Scheduled,
+    Live,
+    /// Over: ended, or called off.
+    Ended,
+    /// X did not say, or said something Overlord does not know.
+    Unknown,
+}
+
+impl Playing {
+    /// Where it stands: by what X said when asked, else by its card.
+    pub fn state(&self) -> PlayingState {
+        let told = self.info.as_ref().map(|info| info.state.as_str());
+        let state = told
+            .filter(|state| !state.is_empty())
+            .or_else(|| self.card.get("broadcast_state")?.as_str())
+            .unwrap_or_default();
+        match state.replace('_', "").to_ascii_lowercase().as_str() {
+            "notstarted" | "scheduled" | "prelive" => PlayingState::Scheduled,
+            "running" | "live" => PlayingState::Live,
+            "ended" | "timedout" | "canceled" | "cancelled" => PlayingState::Ended,
+            _ => PlayingState::Unknown,
+        }
+    }
+
+    /// Whether it is a Space X has not told of: its card gives its id alone,
+    /// so nothing shows for it until X has been asked, which a read does
+    /// for the Spaces of its newest posts and later polls do for the rest.
+    pub fn untold(&self) -> bool {
+        self.kind == PlayingKind::Space && self.info.is_none()
+    }
+
+    /// Makes its state unknown: for one stored as live or scheduled that is
+    /// asked about no longer, and must not say so for good.
+    pub fn forget_state(&mut self) {
+        self.info.get_or_insert_with(PlayingInfo::default).state = "unknown".into();
+    }
+}
+
+/// Reads a number that X sends as one or as a string of one; anything else is
+/// none.
+fn number<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(match Value::deserialize(deserializer)? {
+        Value::Number(number) => number.as_i64().or(number.as_f64().map(|n| n as i64)),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    })
+}
+
 /// Reads a list of pictures, each one that is no picture as none: one odd
 /// entry must not cost the others, nor move them to another choice.
 fn pictures<'de, D>(deserializer: D) -> Result<Vec<Option<Photo>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let entries: Vec<serde_json::Value> = nullable(deserializer)?;
+    let entries: Vec<Value> = nullable(deserializer)?;
     Ok(entries
         .into_iter()
         .map(|entry| serde_json::from_value(entry).ok())
@@ -560,5 +746,99 @@ mod tests {
         };
         assert_eq!(card.vanity_url, "example.com");
         assert_eq!(card.photo.unwrap().url, "https://pbs.twimg.com/card.jpg");
+    }
+
+    #[test]
+    fn reads_what_x_says_of_a_broadcast_and_of_a_space() {
+        // A broadcast's record, and a Space's metadata: one set of names.
+        let broadcast: PlayingInfo = serde_json::from_value(json!({
+            "state": "ENDED", "status": "Launch day", "media_key": "28_1",
+            "available_for_replay": true, "start_ms": 1797863400000i64, "end_ms": "1797871787000",
+            "total_watching": "31172", "total_watched": "38627", "width": 1920, "height": 1080
+        }))
+        .unwrap();
+        assert_eq!(broadcast.title, "Launch day");
+        assert_eq!(broadcast.replay, Some(true));
+        assert_eq!(broadcast.start, Some(1_797_863_400_000));
+        assert_eq!(broadcast.end, Some(1_797_871_787_000));
+        assert_eq!(broadcast.watched, Some(38_627));
+        let space: PlayingInfo = serde_json::from_value(json!({
+            "state": "Running", "title": null, "media_key": "28_2",
+            "is_space_available_for_replay": false, "started_at": 1797933560391i64,
+            "ended_at": null, "scheduled_start": "soon", "total_live_listeners": 12
+        }))
+        .unwrap();
+        assert_eq!(space.title, "");
+        assert_eq!(space.replay, Some(false));
+        assert_eq!(space.start, Some(1_797_933_560_391));
+        assert_eq!((space.end, space.scheduled), (None, None));
+        assert_eq!(space.watching, Some(12));
+        // It is written as it is read: a feed keeps it in its saved state.
+        let saved = serde_json::to_value(&broadcast).unwrap();
+        assert_eq!(
+            serde_json::from_value::<PlayingInfo>(saved).unwrap(),
+            broadcast
+        );
+
+        let playing =
+            |value: serde_json::Value| -> Playing { serde_json::from_value(value).unwrap() };
+        let state = |value| playing(value).state();
+        assert_eq!(
+            state(json!({"info": {"state": "RUNNING"}})),
+            PlayingState::Live
+        );
+        assert_eq!(
+            state(json!({"info": {"state": "NotStarted"}})),
+            PlayingState::Scheduled
+        );
+        assert_eq!(
+            state(json!({"info": {"state": "TimedOut"}})),
+            PlayingState::Ended
+        );
+        // Without a record, the card's.
+        let card = json!({"card": {"broadcast_state": "NOT_STARTED"}, "info": null});
+        assert_eq!(state(card.clone()), PlayingState::Scheduled);
+        assert_eq!(
+            state(json!({"kind": "space", "id": "1"})),
+            PlayingState::Unknown
+        );
+        // A record that cannot be read is none, and costs no card.
+        let odd =
+            playing(json!({"id": "1", "card": {"broadcast_state": "ENDED"}, "info": 7, "user": 7}));
+        assert_eq!((odd.info.clone(), odd.user.clone()), (None, None));
+        assert_eq!(odd.state(), PlayingState::Ended);
+
+        let mut live = playing(json!({"card": {"broadcast_state": "RUNNING"}}));
+        live.forget_state();
+        assert_eq!(live.state(), PlayingState::Unknown);
+        let saved = serde_json::to_value(&live).unwrap();
+        assert_eq!(serde_json::from_value::<Playing>(saved).unwrap(), live);
+    }
+
+    #[test]
+    fn a_broadcast_goes_to_the_post_its_card_is_on() {
+        let mut tweet: Tweet = serde_json::from_value(json!({
+            "id_str": "1",
+            "retweetedTweet": {"id_str": "2", "quotedTweet": {"id_str": "3"}},
+            "quotedTweet": {"id_str": "4"}
+        }))
+        .unwrap();
+        let of = |id: &str| Playing {
+            id: id.into(),
+            ..Playing::default()
+        };
+        let playing = HashMap::from([("3".to_owned(), of("a")), ("4".to_owned(), of("b"))]);
+        tweet.attach_playing(&playing);
+        assert_eq!(tweet.playing, None);
+        let reposted = tweet.retweeted_tweet.as_deref().unwrap();
+        assert_eq!(reposted.playing, None);
+        assert_eq!(
+            reposted.quoted_tweet.as_deref().unwrap().playing,
+            Some(of("a"))
+        );
+        assert_eq!(
+            tweet.quoted_tweet.as_deref().unwrap().playing,
+            Some(of("b"))
+        );
     }
 }

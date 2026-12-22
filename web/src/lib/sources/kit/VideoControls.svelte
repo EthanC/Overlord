@@ -3,7 +3,7 @@
 	time, a seek slider and a speaker that mutes, with a volume flyout on hover (`VolumeMenu`;
 	none for a video known to have no sound). `children` adds buttons at the end (speed and full
 	screen). The seek slider's arrow keys skip `SKIP_SECONDS`. A gallery tile has its own, smaller
-	bar (`GalleryVideo`).
+	bar (`GalleryVideo`). A live video has no times and nowhere to seek: it says "Live".
 -->
 <script lang="ts">
 	import Pause from '@lucide/svelte/icons/pause';
@@ -58,9 +58,13 @@
 
 <div class={cn('flex min-w-0 items-center gap-2', className)}>
 	{@render button(playLabel, () => player.toggle(), PlayIcon)}
-	<span class="shrink-0 text-muted-foreground type-figure" aria-hidden="true">
-		{formatTime(player.currentTime)} / {formatTime(player.duration)}
-	</span>
+	{#if player.live}
+		<span class="shrink-0 text-muted-foreground type-figure">Live</span>
+	{:else}
+		<span class="shrink-0 text-muted-foreground type-figure" aria-hidden="true">
+			{formatTime(player.currentTime)} / {formatTime(player.duration)}
+		</span>
+	{/if}
 	<Slider
 		type="single"
 		min={0}
@@ -68,7 +72,9 @@
 		step={1}
 		disabled={player.duration <= 0}
 		aria-label="Seek"
-		aria-valuetext="{spokenTime(player.currentTime)} of {spokenTime(player.duration)}"
+		aria-valuetext={player.live
+			? 'Live'
+			: `${spokenTime(player.currentTime)} of ${spokenTime(player.duration)}`}
 		class="min-w-0 flex-1"
 		bind:value={
 			() => Math.round(player.progress * SEEK_STEPS),

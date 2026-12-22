@@ -2,7 +2,13 @@
 // "Quoted post unavailable" in its place, and the post that one quotes in turn, shown inside it.
 // Pure, so it is unit-tested.
 
-import type { FeedMedia, FeedQuote, FeedQuoteUnavailable, JsonValue } from '#lib/api/types.ts';
+import type {
+	FeedMedia,
+	FeedQuote,
+	FeedQuoteKind,
+	FeedQuoteUnavailable,
+	JsonValue
+} from '#lib/api/types.ts';
 import { galleryMedia } from './gallery';
 import { clamp } from './note';
 import { feedUser, isHttp, type ShownUser } from './post-context';
@@ -17,6 +23,8 @@ export const MAX_QUOTE_TITLE = 200;
 /** A quoted post ready to show: an author, and a title, text or media. */
 export interface ShownQuotedPost {
 	kind: 'post';
+	/** What it is when it is no post (the payload's `kind`): a broadcast, or an audio room. */
+	form?: FeedQuoteKind;
 	author: ShownUser;
 	/** ISO 8601, when the date parses. */
 	publishedAt?: string;
@@ -45,6 +53,19 @@ export type ShownQuote = ShownQuotedPost | ShownUnavailableQuote;
 
 const REASONS: readonly FeedQuoteUnavailable[] = ['unknown', 'deleted', 'private', 'blocked'];
 
+const FORMS: readonly FeedQuoteKind[] = ['broadcast', 'space'];
+
+/** What a quoted post is called, by what it is: in its name, and on the button that opens it. */
+export function quoteNouns(quote: Pick<ShownQuotedPost, 'form' | 'title'>): {
+	name: string;
+	open: string;
+} {
+	if (quote.form === 'broadcast') return { name: 'Broadcast', open: 'Open broadcast' };
+	if (quote.form === 'space') return { name: 'Space', open: 'Open Space' };
+	if (quote.title) return { name: 'Article', open: 'Open article' };
+	return { name: 'Quoted post', open: 'Open quoted post' };
+}
+
 /** The line under "Quoted post unavailable" for each reason; none without one. */
 export const UNAVAILABLE_REASON: Record<FeedQuoteUnavailable, string | undefined> = {
 	unknown: undefined,
@@ -61,7 +82,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * Accepts anything. A quote marked `unavailable` (an unknown reason reads as `unknown`) is
  * unavailable, and so is one that cannot be shown: no author with a name or handle, or no title,
  * text or media that can be shown. A title is put on one line, trimmed and cut short. A date that does not parse and a link that is not `http(s)`
- * are dropped. Its own `quote` (the post it quotes in turn) is read the same way, but whatever
+ * are dropped. Its `kind` (what it is when it is no post) is its `form`; an unknown one is
+ * none. Its own `quote` (the post it quotes in turn) is read the same way, but whatever
  * that one quotes is left out.
  */
 export function feedQuote(value: JsonValue | FeedQuote | undefined): ShownQuote | undefined {
@@ -88,6 +110,8 @@ function readQuote(value: unknown, nesting: boolean): ShownQuote | undefined {
 			: undefined;
 	if (!title && text.length === 0 && media.length === 0) return unavailable('unknown');
 	const quote: ShownQuotedPost = { kind: 'post', author, media };
+	const form = FORMS.find((known) => known === value.kind);
+	if (form) quote.form = form;
 	if (title) quote.title = title;
 	if (text.length > 0) quote.text = text;
 	if (typeof value.published_at === 'string' && !Number.isNaN(Date.parse(value.published_at))) {

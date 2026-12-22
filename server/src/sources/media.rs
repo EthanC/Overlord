@@ -94,7 +94,9 @@ impl FeedImage {
 }
 
 /// One video of an item's gallery. Browsers play MP4 (H.264/AAC) and WebM
-/// (VP9/AV1/Opus) files; streaming manifests (HLS, DASH) are not supported.
+/// (VP9/AV1/Opus) files. A streaming manifest is played only as a `stream`
+/// (HLS), and only by a browser with an HLS player of its own; DASH is not
+/// supported.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct FeedVideo {
@@ -128,6 +130,28 @@ pub struct FeedVideo {
     #[serde(rename = "loop", default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub looped: bool,
+    /// Whether `url` is a stream (an HLS playlist) rather than a file, as a
+    /// broadcast is. The web app loads nothing of one before it is played,
+    /// plays it with the browser's own HLS player (where there is none, a
+    /// click opens the item's link instead) and offers no download of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub stream: bool,
+    /// Whether it is being broadcast now: the tile says "Live" in place of a
+    /// length. Emit the item again once it has ended.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub live: bool,
+    /// How many have watched it, or are watching while it is `live`, if
+    /// known: shown on the tile before it plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub views: Option<u64>,
+    /// Whether it is sound alone, as an audio room's recording is: a short
+    /// tile without a picture, which plays in place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub audio: bool,
 }
 
 impl FeedVideo {
@@ -140,7 +164,34 @@ impl FeedVideo {
             duration: None,
             alt: None,
             looped: false,
+            stream: false,
+            live: false,
+            views: None,
+            audio: false,
         }
+    }
+
+    /// Marks `url` as a stream, not a file (see [`FeedVideo::stream`]).
+    pub fn stream(mut self, stream: bool) -> Self {
+        self.stream = stream;
+        self
+    }
+
+    /// Marks it as being broadcast now (see [`FeedVideo::live`]).
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
+    pub fn views(mut self, views: u64) -> Self {
+        self.views = Some(views);
+        self
+    }
+
+    /// Marks it as sound alone (see [`FeedVideo::audio`]).
+    pub fn audio(mut self, audio: bool) -> Self {
+        self.audio = audio;
+        self
     }
 
     /// Plays the video over and over (see [`FeedVideo::looped`]).
@@ -194,6 +245,15 @@ mod tests {
             FeedVideo::new("https://example.com/d.mp4")
                 .looped(true)
                 .into(),
+            FeedVideo::new("/api/v1/media/x/28_1")
+                .stream(true)
+                .live(true)
+                .views(31_172)
+                .into(),
+            FeedVideo::new("/api/v1/media/x/28_2")
+                .stream(true)
+                .audio(true)
+                .into(),
         ];
         let value = serde_json::to_value(&media).unwrap();
         assert_eq!(
@@ -208,7 +268,15 @@ mod tests {
                     "duration": 12.5,
                     "alt": "A clip"
                 },
-                {"type": "video", "url": "https://example.com/d.mp4", "loop": true}
+                {"type": "video", "url": "https://example.com/d.mp4", "loop": true},
+                {
+                    "type": "video",
+                    "url": "/api/v1/media/x/28_1",
+                    "stream": true,
+                    "live": true,
+                    "views": 31172
+                },
+                {"type": "video", "url": "/api/v1/media/x/28_2", "stream": true, "audio": true}
             ])
         );
         let back: Vec<FeedMedia> = serde_json::from_value(value).unwrap();

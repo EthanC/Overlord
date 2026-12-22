@@ -220,6 +220,13 @@ function mediaEntry(entry: JsonValue): FeedMedia | undefined {
 		const duration = dimension(entry.duration);
 		if (duration) video.duration = duration;
 		if (entry.loop === true) video.loop = true;
+		if (entry.stream === true) video.stream = true;
+		if (entry.live === true) video.live = true;
+		if (entry.audio === true) video.audio = true;
+		const { views } = entry;
+		if (typeof views === 'number' && Number.isFinite(views) && views >= 0) {
+			video.views = Math.floor(views);
+		}
 		media = video;
 	} else {
 		return undefined;
@@ -266,6 +273,10 @@ const NOUNS: Record<MediaKind, [string, string]> = {
 	video: ['video', 'videos']
 };
 
+/** Whether `item` is sound alone: a video with `audio`. */
+export const isAudio = (item: Pick<FeedMedia, 'type'> & { audio?: boolean }): boolean =>
+	item.type === 'video' && item.audio === true;
+
 const plural = (count: number, kind: MediaKind) => `${count} ${NOUNS[kind][count === 1 ? 0 : 1]}`;
 
 /** "2 images and 1 video": how many of each kind `media` holds. */
@@ -277,11 +288,32 @@ export function mediaCount(media: readonly Pick<FeedMedia, 'type'>[]): string {
 	return `${plural(images, 'image')} and ${plural(videos, 'video')}`;
 }
 
-/** Accessible name of a gallery: "Video", or "Gallery of 2 images and 1 video". */
-export function galleryLabel(media: readonly Pick<FeedMedia, 'type'>[]): string {
+/** Accessible name of a gallery: "Video", "Audio", or "Gallery of 2 images and 1 video". */
+export function galleryLabel(
+	media: readonly (Pick<FeedMedia, 'type'> & { audio?: boolean })[]
+): string {
 	const [only] = media;
-	if (media.length === 1 && only) return only.type === 'video' ? 'Video' : 'Image';
+	if (media.length === 1 && only) {
+		return isAudio(only) ? 'Audio' : only.type === 'video' ? 'Video' : 'Image';
+	}
 	return `Gallery of ${mediaCount(media)}`;
+}
+
+/**
+ * How many a video says have seen it, in words: "38.6K views", or "31.2K watching" while it is
+ * `live`; of sound alone, "1.2K listeners" and "12 listening". `undefined` without a count.
+ * `format` writes the number (`formatCount`).
+ */
+export function viewsLabel(
+	video: Pick<FeedVideo, 'views' | 'live' | 'audio'>,
+	format: (count: number) => string
+): string | undefined {
+	const { views } = video;
+	if (views === undefined) return undefined;
+	const count = format(views);
+	if (video.live) return `${count} ${video.audio ? 'listening' : 'watching'}`;
+	const noun = video.audio ? 'listener' : 'view';
+	return `${count} ${noun}${views === 1 ? '' : 's'}`;
 }
 
 /**
@@ -300,15 +332,18 @@ export function tileTooltip(
 	return `${count} more: ${mediaCount(hidden)}`;
 }
 
-/** Accessible name of the tile showing item `index` of `count`: "Video 2 of 4: A cat". */
+/**
+ * Accessible name of the tile showing item `index` of `count`: "Video 2 of 4: A cat". A video of
+ * sound alone is `'audio'`.
+ */
 export function tileLabel(
 	index: number,
 	count: number,
-	kind: MediaKind = 'image',
+	kind: MediaKind | 'audio' = 'image',
 	alt?: string,
 	hidden = 0
 ): string {
-	const noun = kind === 'video' ? 'Video' : 'Image';
+	const noun = kind === 'audio' ? 'Audio' : kind === 'video' ? 'Video' : 'Image';
 	const position = count > 1 ? `${noun} ${index + 1} of ${count}` : noun;
 	const name = alt ? `${position}: ${alt}` : position;
 	return hidden > 0 ? `${name}, and ${hidden} more` : name;

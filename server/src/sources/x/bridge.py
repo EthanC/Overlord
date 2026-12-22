@@ -52,6 +52,69 @@ QUOTE_TTL = 24 * 60 * 60
 MAX_QUOTES = 2000
 # Most choices twscrape reads off a poll's card.
 MAX_POLL_CHOICES = 20
+# The cards of what plays: X's video broadcasts (the older Periscope card
+# among them) and Spaces, its audio rooms. A card's name ends with its kind.
+PLAYING_CARDS = {"broadcast": "broadcast", "periscope_broadcast": "broadcast", "audiospace": "space"}
+# X's record of broadcasts: their state, times, viewers and media key. twscrape
+# has no operation for it, so it is asked through its `QueueClient`, as a
+# place's trends are; one request takes this many ids.
+SHOW_QUEUE = "BroadcastShow"
+SHOW_URL = "https://x.com/i/api/1.1/broadcasts/show.json"
+SHOW_BATCH = 100
+# What Overlord reads of a broadcast's record.
+SHOW_KEYS = (
+    "state",
+    "status",
+    "media_key",
+    "available_for_replay",
+    "start_ms",
+    "end_ms",
+    "scheduled_start_ms",
+    "total_watching",
+    "total_watched",
+    "width",
+    "height",
+    "twitter_user_id",
+)
+# A Space's card holds its id and nothing else. The operation that tells the
+# rest (and, unlike the newer one of the same name, its media key) comes from
+# X's web client, as the home timeline's do, with the variables it sends.
+OP_SPACE = "HPEisOmj1epUNLCWTYhUWw/AudioSpaceById"
+SPACE_VARIABLES = {
+    "isMetatagsQuery": True,
+    "withReplays": True,
+    "withListeners": True,
+    "withDownvotePerspective": False,
+    "withReactionsMetadata": False,
+    "withReactionsPerspective": False,
+    "withSuperFollowsUserFields": True,
+    "withSuperFollowsTweetFields": True,
+    "withBirdwatchPivots": False,
+    "withScheduledSpaces": True,
+}
+# What Overlord reads of a Space's metadata.
+SPACE_KEYS = (
+    "state",
+    "title",
+    "media_key",
+    "is_space_available_for_replay",
+    "started_at",
+    "ended_at",
+    "scheduled_start",
+    "total_live_listeners",
+    "total_replay_watched",
+)
+# Spaces are asked for one request each, at most this many a call; the next
+# poll goes on. One that has ended is kept for a day, since nothing of it
+# changes; any other for a minute, so that its end is noticed.
+MAX_SPACE_LOOKUPS = 10
+SPACE_TTL = 60
+ENDED_SPACE_TTL = 24 * 60 * 60
+MAX_SPACES = 1000
+# Where a broadcast or a Space plays from, by its media key.
+STREAM_QUEUE = "LiveVideoStream"
+STREAM_URL = "https://x.com/i/api/1.1/live_video_stream/status/"
+STREAM_PARAMS = {"client": "web", "use_syndication_guest_id": "false", "cookie_set_host": "x.com"}
 
 _api = None
 # One request at a time: a second one would find the account busy.
@@ -62,6 +125,9 @@ _profiles = {}
 # Post id -> (monotonic time stored, the post as `_bare` gives it, or None for
 # one X would not show or twscrape could not read), oldest first.
 _quotes = {}
+# Space id -> (monotonic time stored, `(info, host)` as `_space` gives them,
+# or None for one X would not show), oldest first.
+_spaces = {}
 # Queue -> X's rate limit on it, as the last response that told it did:
 # `{"limit", "remaining", "reset"}` (requests a window allows, requests left
 # in this one, and when it ends in seconds since the Unix epoch).
@@ -134,7 +200,9 @@ async def search(args: str) -> str:
     reply to that are known (see `_reply_profiles`); `quotes`, by id, the
     posts that quoted posts quote in turn and X left out (see
     `_nested_quotes`); `polls`, by post id, what twscrape leaves out of the
-    posts' polls, their choices' pictures and their end (see `_polls`);
+    posts' polls, their choices' pictures and their end (see `_poll`);
+    `broadcasts`, by post id, the broadcasts and Spaces the posts' cards are
+    for, with what X tells of each (see `_playing`);
     `budget`, X's rate limit on searches as its last response told it (see
     `_budgets`; null before X has told one), by which Overlord paces the
     feeds that refresh as often as X allows.
@@ -188,7 +256,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
     from twscrape.models import parse_tweets
 
     since_id = options.get("since_id")
-    tweets, polls = {}, {}
+    tweets, polls, playing = {}, {}, {}
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -201,7 +269,12 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                     known, new = False, 0
                     raw = page.json()
                     ads = _promoted_ids(raw)
-                    polls.update(_polls(raw))
+                    for post, card in _cards(raw):
+                        poll, plays = _poll(card), _plays(card)
+                        if poll:
+                            polls[post] = poll
+                        if plays:
+                            playing[post] = plays
                     for tweet in parse_tweets(page):
                         if tweet.id in ads:
                             continue
@@ -220,9 +293,15 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
             # twscrape drops the response that says nothing is left.
             if queue in _budgets:
                 _budgets[queue]["remaining"] = 0
-        users = await _reply_profiles(tweets.values())
+        await _playing(playing)
+        owners = [entry["owner"] for entry in playing.values() if entry.get("owner")]
+        users = await _reply_profiles(tweets.values(), owners)
         quotes = await _nested_quotes(tweets)
 
+    for entry in playing.values():
+        owner = entry.pop("owner", None)
+        if owner:
+            entry["user"] = users.get(owner)
     found = [tweet.dict() for tweet in tweets.values()]
     reply = {
         "status": "ok",
@@ -230,9 +309,59 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "users": users,
         "quotes": quotes,
         "polls": polls,
+        "broadcasts": playing,
         "budget": _budgets.get(queue),
     }
     return json.dumps(reply, default=_json_default)
+
+
+async def states(args: str) -> str:
+    """How broadcasts and Spaces stand now, for posts stored while they had
+    not ended, or before X had told of them: `{"status": "ok", "broadcasts":
+    {id: info}, "spaces": {id: info}, "hosts": {id: user}}`, the `info` of
+    `_playing` for the ids asked in `broadcasts` and `spaces`, and whose each
+    Space is. One X does not tell of is left out; the Spaces are asked for
+    in the order given, at most `MAX_SPACE_LOOKUPS`. Nothing here fails: what
+    cannot be asked now is asked again by a later poll."""
+    options = json.loads(args)
+    spaces, hosts = {}, {}
+    async with _lock:
+        broadcasts = await _show(_ids(options.get("broadcasts")))
+        budget = [MAX_SPACE_LOOKUPS]
+        for id in _ids(options.get("spaces")):
+            found = await _space(id, budget)
+            if found:
+                spaces[id] = found[0]
+                if found[1]:
+                    hosts[id] = found[1]
+    reply = {"status": "ok", "broadcasts": broadcasts, "spaces": spaces, "hosts": hosts}
+    return json.dumps(reply)
+
+
+async def stream(args: str) -> str:
+    """Where the broadcast or Space with `media_key` plays from now: `{"status":
+    "ok", "url": ...}`, an HLS playlist (a live one's while it runs, its
+    replay's after), or null when X has nothing to play (not started, ended
+    without a replay, gone: X answers 404, which twscrape gives up on). Or
+    `rate_limited` or `unauthorized`, as `search` does."""
+    from twscrape import NoAccountError
+    from twscrape.queue_client import QueueClient
+
+    key = json.loads(args)["media_key"]
+    url = None
+    if isinstance(key, str) and key and all(c.isdigit() or c == "_" for c in key):
+        async with _lock:
+            try:
+                queue = QueueClient(_api.pool, STREAM_QUEUE, _api.debug, proxy=_api.proxy)
+                async with queue as client:
+                    reply = await client.get(STREAM_URL + key, params=STREAM_PARAMS)
+                source = reply.json().get("source") if reply is not None else None
+                url = source.get("location") if isinstance(source, dict) else None
+            except NoAccountError:
+                return json.dumps(await _unavailable(STREAM_QUEUE))
+            except Exception:
+                url = None
+    return json.dumps({"status": "ok", "url": url if isinstance(url, str) else None})
 
 
 async def trends(args: str) -> str:
@@ -305,24 +434,166 @@ def _promoted_ids(raw) -> set:
     return found
 
 
-def _polls(raw) -> dict:
-    """What the polls on a page (`raw`, as X sent it) hold that twscrape's
-    `PollCard` drops, by the id of the post asking each (a reposted or quoted
-    post has its own): see `_poll`. A post's card is beside its `rest_id`."""
-    found, stack = {}, [raw]
+def _cards(raw) -> list:
+    """The cards on a page (`raw`, as X sent it): the id of the post each is
+    on (a reposted or quoted post has its own) and the card's `legacy`. A
+    post's card is beside its `rest_id`."""
+    found, stack = [], [raw]
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
             card = node.get("card")
             legacy = card.get("legacy") if isinstance(card, dict) else None
             if isinstance(legacy, dict) and "rest_id" in node:
-                poll = _poll(legacy)
-                if poll:
-                    found[str(node["rest_id"])] = poll
+                found.append((str(node["rest_id"]), legacy))
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
     return found
+
+
+def _plays(card: dict):
+    """What `card` (a card's `legacy`) is for, when that is a broadcast or a
+    Space, or None: `{"kind": "broadcast" or "space", "id": ..., "card":
+    {...}}`. twscrape keeps a broadcast card's title, link and picture and of
+    a Space's only its link, so `card` holds the card's values as X sends them,
+    by key: a string, a boolean, or a picture's `image_value` (`url`, `width`,
+    `height`). `id` is X's id of the broadcast or the Space."""
+    kind = PLAYING_CARDS.get(str(card.get("name", "")).rpartition(":")[2])
+    if not kind:
+        return None
+    values = {}
+    for binding in card.get("binding_values") or []:
+        value = binding.get("value") if isinstance(binding, dict) else None
+        if not isinstance(value, dict):
+            continue
+        for held in ("string_value", "boolean_value", "image_value"):
+            if held in value:
+                values[binding.get("key")] = value[held]
+                break
+    if kind == "space":
+        id = values.get("id")
+    else:
+        # The Periscope card names its broadcast only in its link.
+        link = values.get("broadcast_url") or values.get("url")
+        last = link.split("?")[0].rstrip("/").rpartition("/")[2] if isinstance(link, str) else None
+        id = values.get("broadcast_id") or last
+    ids = _ids([id])
+    return {"kind": kind, "id": ids[0], "card": values} if ids else None
+
+
+def _ids(ids) -> list:
+    """Those of `ids` that can be X's ids of broadcasts and Spaces, each once."""
+    found = []
+    for id in ids if isinstance(ids, list) else []:
+        plain = isinstance(id, str) and id.replace("_", "").replace("-", "").isalnum()
+        if plain and id.isascii() and len(id) <= 64 and id not in found:
+            found.append(id)
+    return found
+
+
+async def _playing(found: dict):
+    """Adds to each of `found` (what `_plays` gave, by post id) what X tells
+    of the broadcast or the Space beyond its card: `info` (its state, title,
+    start and end, how many watch or watched, whether it can be replayed, and
+    the media key it plays by; a broadcast's from `_show`, a Space's from
+    `_space`; None when X did not tell) and whose it is: a Space's `user`
+    (its host, None when unknown) or a broadcast's `owner`, the user id whose
+    profile the caller looks up."""
+    wanted = _ids([entry["id"] for entry in found.values() if entry["kind"] == "broadcast"])
+    shown = await _show(wanted) if wanted else {}
+    budget = [MAX_SPACE_LOOKUPS]
+    # The newest post first: when not every Space can be asked about, those
+    # at the top of the feed are, and the rest wait for a later poll.
+    newest = lambda post: int(post) if str(post).isdigit() else 0
+    for post in sorted(found, key=newest, reverse=True):
+        entry = found[post]
+        if entry["kind"] == "space":
+            space = await _space(entry["id"], budget)
+            entry["info"], entry["user"] = space or (None, None)
+            continue
+        info = entry["info"] = shown.get(entry["id"])
+        owner = entry["card"].get("broadcaster_twitter_id") or (info or {}).get("twitter_user_id")
+        entry["owner"] = str(owner) if owner and str(owner).isdigit() else None
+
+
+async def _show(ids: list) -> dict:
+    """X's record of each of the broadcasts `ids` (`SHOW_KEYS` of it), by id,
+    asked `SHOW_BATCH` at a time. A request that fails (X's limit on it, most
+    likely) leaves the rest out: a broadcast then shows by its card alone."""
+    from twscrape.queue_client import QueueClient
+
+    found = {}
+    for start in range(0, len(ids), SHOW_BATCH):
+        params = {"ids": ids[start : start + SHOW_BATCH], "include_events": "true"}
+        try:
+            queue = QueueClient(_api.pool, SHOW_QUEUE, _api.debug, proxy=_api.proxy)
+            async with queue as client:
+                reply = await client.get(SHOW_URL, params=params)
+            records = reply.json().get("broadcasts") if reply is not None else None
+        except Exception:
+            break
+        for id, record in (records if isinstance(records, dict) else {}).items():
+            # X answers `{}` for an id it does not know.
+            if isinstance(record, dict) and record:
+                found[id] = {key: record[key] for key in SHOW_KEYS if key in record}
+    return found
+
+
+async def _space(id: str, budget: list):
+    """The Space `id`: `(info, host)`, its metadata (`SPACE_KEYS` of it) and
+    its host under the names of twscrape's `User.dict()`, or None when X does
+    not show it or could not be asked. Kept as `_spaces` says; asking takes
+    one of `budget[0]` requests, and none is made once they are spent or X's
+    limit was met (which spends them)."""
+    from twscrape import NoAccountError
+
+    entry = _spaces.get(id)
+    if entry is not None:
+        ended = entry[1] is not None and str(entry[1][0].get("state", "")).lower() == "ended"
+        if time.monotonic() - entry[0] <= (ENDED_SPACE_TTL if ended else SPACE_TTL):
+            return entry[1]
+    if budget[0] <= 0:
+        return entry[1] if entry else None
+    budget[0] -= 1
+    try:
+        reply = await _api._gql_item(OP_SPACE, {"id": id, **SPACE_VARIABLES})
+        space = reply.json()["data"]["audioSpace"] if reply is not None else None
+        metadata = space["metadata"]
+        info = {key: metadata[key] for key in SPACE_KEYS if key in metadata}
+        found = (info, _host(metadata.get("creator_results")))
+    except NoAccountError:
+        budget[0] = 0
+        return entry[1] if entry else None
+    except Exception:
+        found = None
+    return _keep(_spaces, MAX_SPACES, id, found)[1]
+
+
+def _host(results):
+    """A Space's host (its `creator_results`) under the names of twscrape's
+    `User.dict()`, as far as Overlord reads them; None without a handle. X
+    sends a user's name and picture in `legacy`, or in the newer objects
+    beside it."""
+    user = results.get("result") if isinstance(results, dict) else None
+    if not isinstance(user, dict):
+        return None
+    part = lambda name: user.get(name) if isinstance(user.get(name), dict) else {}
+    legacy, core, verification = part("legacy"), part("core"), part("verification")
+    username = legacy.get("screen_name") or core.get("screen_name")
+    if not username:
+        return None
+    blue = user.get("is_blue_verified", verification.get("is_blue_verified"))
+    return {
+        "id_str": str(user.get("rest_id") or ""),
+        "url": f"https://x.com/{username}",
+        "username": username,
+        "displayname": legacy.get("name") or core.get("name") or "",
+        "profileImageUrl": legacy.get("profile_image_url_https") or part("avatar").get("image_url") or "",
+        "protected": legacy.get("protected", part("privacy").get("protected")),
+        "blue": blue,
+        "blueType": legacy.get("verified_type") or verification.get("verified_type"),
+    }
 
 
 def _poll(card: dict):
@@ -358,11 +629,12 @@ def _poll(card: dict):
     return poll or None
 
 
-async def _reply_profiles(tweets) -> dict:
+async def _reply_profiles(tweets, also=()) -> dict:
     """The profiles of the people `tweets` (or the posts they repost) reply
-    to, by user id: from the pages read and earlier searches, else asked of X,
-    up to `MAX_PROFILE_LOOKUPS`. A failed lookup leaves the rest for later:
-    a missing picture is not worth failing the search."""
+    to, and of the users `also` (ids: those whose broadcasts the posts' cards
+    are for), by user id: from the pages read and earlier searches, else
+    asked of X, up to `MAX_PROFILE_LOOKUPS`. A failed lookup leaves the rest
+    for later: a missing picture is not worth failing the search."""
     ids = []
     for tweet in tweets:
         for post in (tweet, tweet.retweetedTweet):
@@ -370,6 +642,7 @@ async def _reply_profiles(tweets) -> dict:
             to = post.inReplyToUser if post and post.inReplyToTweetIdStr else None
             if to and to.id_str and to.id_str not in ids:
                 ids.append(to.id_str)
+    ids.extend(id for id in also if id not in ids)
 
     found, lookups, can_ask = {}, 0, True
     for id in ids:

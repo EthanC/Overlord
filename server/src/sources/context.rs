@@ -151,6 +151,14 @@ impl FeedContext {
         Ok(count)
     }
 
+    /// The item the feed holds under `external_id`, for a source that must
+    /// change one it emitted earlier and no longer has (a broadcast that has
+    /// since ended): change its payload and [`FeedContext::emit`] it again.
+    /// None when the feed holds no such item (any more).
+    pub async fn item(&self, external_id: &str) -> anyhow::Result<Option<NewItem>> {
+        Ok(db::items::get(&self.env.db, self.feed_id, external_id).await?)
+    }
+
     /// Replaces the feed's list (a source with [`super::SourceOutput::List`])
     /// and pushes it to subscribers if it changed. Keeps the first
     /// [`list::MAX_LIST_ITEMS`] items, drops repeated ids and extra actions

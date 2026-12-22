@@ -45,6 +45,7 @@ quote?: FeedQuote,
  */
 link_preview?: FeedLinkPreview, 
 /**
- * The post's poll. X does not say when voting ends.
+ * The post's poll, with the pictures of its choices and when voting
+ * ends, where X gives them.
  */
 poll?: FeedPoll, metrics: XMetrics, };

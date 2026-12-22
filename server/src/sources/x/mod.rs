@@ -354,7 +354,7 @@ enum SearchReply {
         #[serde(default)]
         quotes: HashMap<String, Value>,
         /// What twscrape leaves out of the posts' polls (each choice's
-        /// picture), by post id.
+        /// picture, and when voting ends), by post id.
         #[serde(default)]
         polls: HashMap<String, Value>,
         /// The rate limit of the queue read, as X last told it.
@@ -390,7 +390,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
-            // And such a poll only its pictures.
+            // And such a poll only its pictures and its end.
             let polls: HashMap<String, tweet::PollExtras> = polls
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
@@ -599,7 +599,8 @@ mod tests {
         assert_eq!(nested(&tweets[3]), None);
 
         // So does what twscrape leaves out of a poll, by the post's id: each
-        // choice's picture, for a post's poll and that of the post it reposts.
+        // choice's picture and when voting ends, for a post's poll and that of
+        // the post it reposts.
         let poll = json!({
             "_type": "poll",
             "options": [{"label": "A"}, {"label": "B"}, {"label": "C"}]
@@ -616,14 +617,20 @@ mod tests {
             "polls": {
                 // A picture that is none leaves the others with their choices;
                 // one more than there are choices is nobody's.
-                "1": {"images": [
-                    {"url": "https://pbs.twimg.com/a", "width": 600, "height": 400},
-                    null,
-                    "nonsense",
-                    {"url": "https://pbs.twimg.com/d"}
-                ]},
-                "3": {"images": [null, {"url": "https://pbs.twimg.com/b"}]},
+                "1": {
+                    "images": [
+                        {"url": "https://pbs.twimg.com/a", "width": 600, "height": 400},
+                        null,
+                        "nonsense",
+                        {"url": "https://pbs.twimg.com/d"}
+                    ],
+                    "ends_at": "2026-12-23T09:09:45Z"
+                },
+                // An end that is no date is none, and costs no picture.
+                "3": {"images": [null, {"url": "https://pbs.twimg.com/b"}], "ends_at": "soon"},
                 "4": "nonsense",
+                // A poll without pictures has its end.
+                "5": {"ends_at": "2026-12-01T12:00:00+00:00"},
                 "6": {"images": [{"url": "https://pbs.twimg.com/c"}]}
             }
         });
@@ -653,6 +660,23 @@ mod tests {
         assert_eq!(pictures(&tweets[2]), [None, None, None]);
         assert_eq!(pictures(&tweets[3]), [None, None, None]);
         assert!(matches!(tweets[4].card, Some(tweet::Card::Summary(_))));
+
+        let ends = |tweet: &Tweet| -> Option<String> {
+            let Some(tweet::Card::Poll(poll)) = &tweet.card else {
+                panic!("expected a poll");
+            };
+            Some(poll.ends_at?.to_rfc3339())
+        };
+        assert_eq!(
+            ends(&tweets[0]).as_deref(),
+            Some("2026-12-23T09:09:45+00:00")
+        );
+        assert_eq!(ends(tweets[1].retweeted_tweet.as_deref().unwrap()), None);
+        assert_eq!(ends(&tweets[2]), None);
+        assert_eq!(
+            ends(&tweets[3]).as_deref(),
+            Some("2026-12-01T12:00:00+00:00")
+        );
 
         assert_eq!(
             parse_search_reply(r#"{"status": "rate_limited", "retry_after": 90}"#).unwrap(),
@@ -1260,8 +1284,8 @@ async def calls(args):
 
         // What twscrape leaves out of a poll is read off X's page: each
         // choice's picture, under either of X's names for it, by the order
-        // of the choices twscrape counts.
-        let poll_pictures = |outcome: anyhow::Result<SearchOutcome>| -> Value {
+        // of the choices twscrape counts, and when voting ends.
+        let poll_extras = |outcome: anyhow::Result<SearchOutcome>| -> Value {
             let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
                 panic!("expected tweets");
             };
@@ -1279,7 +1303,11 @@ async def calls(args):
                             None => Value::Null,
                         })
                         .collect();
-                    Some((tweet.id.clone(), json!(pictures)))
+                    let ends = poll.ends_at.map(|end| end.to_rfc3339());
+                    Some((
+                        tweet.id.clone(),
+                        json!({ "pictures": pictures, "ends": ends }),
+                    ))
                 })
                 .collect()
         };
@@ -1309,29 +1337,35 @@ async def calls(args):
                     binding("choice4_count", text("0")),
                     binding("choice4_image", image("https://pbs.twimg.com/card_img/3/d"))
                 ]},
-                // A poll without pictures, and a card that is no poll.
+                // A poll without pictures, which ends, and a card that is no
+                // poll.
                 "2": {"name": "poll2choice_text_only", "binding_values": [
                     binding("choice1_label", text("A")),
                     binding("choice1_count", text("1")),
                     binding("choice2_label", text("B")),
-                    binding("choice2_count", text("1"))
+                    binding("choice2_count", text("1")),
+                    binding("end_datetime_utc", text("2026-12-23T09:09:45Z"))
                 ]},
                 "1": {"name": "summary", "binding_values": [
                     binding("title", text("T")),
-                    binding("thumbnail_image_original", image("https://pbs.twimg.com/card_img/1/t"))
+                    binding("thumbnail_image_original", image("https://pbs.twimg.com/card_img/1/t")),
+                    binding("end_datetime_utc", text("2026-12-23T09:09:45Z"))
                 ]}
             }
         }))
         .await;
         assert_eq!(
-            poll_pictures(search(1, None).await),
+            poll_extras(search(1, None).await),
             json!({
-                "3": [
-                    ["https://pbs.twimg.com/card_img/3/a", 600, 400],
-                    null,
-                    ["https://pbs.twimg.com/card_img/3/c", 600, 400]
-                ],
-                "2": [null, null]
+                "3": {
+                    "pictures": [
+                        ["https://pbs.twimg.com/card_img/3/a", 600, 400],
+                        null,
+                        ["https://pbs.twimg.com/card_img/3/c", 600, 400]
+                    ],
+                    "ends": null
+                },
+                "2": {"pictures": [null, null], "ends": "2026-12-23T09:09:45+00:00"}
             })
         );
         script(json!({ "cards": {} })).await;

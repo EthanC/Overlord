@@ -86,7 +86,7 @@ impl Tweet {
 
     /// Gives this post's poll, and that of the post it reposts, what
     /// twscrape left out of it, from `polls` (by post id): each choice's
-    /// picture, by the choices' order.
+    /// picture, by the choices' order, and when voting ends.
     pub fn attach_poll_extras(&mut self, polls: &HashMap<String, PollExtras>) {
         if let Some(Card::Poll(card)) = &mut self.card
             && let Some(extras) = polls.get(&self.id)
@@ -94,6 +94,7 @@ impl Tweet {
             for (option, image) in card.options.iter_mut().zip(&extras.images) {
                 option.image = image.clone();
             }
+            card.ends_at = extras.ends_at;
         }
         if let Some(original) = &mut self.retweeted_tweet {
             original.attach_poll_extras(polls);
@@ -251,9 +252,13 @@ pub struct SummaryCard {
 pub struct PollCard {
     #[serde(deserialize_with = "nullable")]
     pub options: Vec<PollOption>,
-    /// Whether voting has closed. twscrape does not say when.
+    /// Whether voting has closed.
     #[serde(deserialize_with = "nullable")]
     pub finished: bool,
+    /// When voting closes or closed, which twscrape leaves out: the bridge
+    /// reads it off X's page ([`Tweet::attach_poll_extras`]).
+    #[serde(skip)]
+    pub ends_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -279,6 +284,10 @@ pub struct PollExtras {
     /// that cannot be read.
     #[serde(deserialize_with = "pictures")]
     pub images: Vec<Option<Photo>>,
+    /// When voting closes or closed (X's `end_datetime_utc`); none when X
+    /// does not say, or says it in a way that cannot be read.
+    #[serde(deserialize_with = "lenient")]
+    pub ends_at: Option<DateTime<Utc>>,
 }
 
 /// Reads a list of pictures, each one that is no picture as none: one odd

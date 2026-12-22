@@ -134,9 +134,10 @@ async def search(args: str) -> str:
     reply to that are known (see `_reply_profiles`); `quotes`, by id, the
     posts that quoted posts quote in turn and X left out (see
     `_nested_quotes`); `polls`, by post id, what twscrape leaves out of the
-    posts' polls (see `_polls`); `budget`, X's rate limit on searches as its
-    last response told it (see `_budgets`; null before X has told one), by
-    which Overlord paces the feeds that refresh as often as X allows.
+    posts' polls, their choices' pictures and their end (see `_polls`);
+    `budget`, X's rate limit on searches as its last response told it (see
+    `_budgets`; null before X has told one), by which Overlord paces the
+    feeds that refresh as often as X allows.
     """
     from twscrape.api import OP_SearchTimeline
 
@@ -326,10 +327,12 @@ def _polls(raw) -> dict:
 
 def _poll(card: dict):
     """What `card` (a card's `legacy`) holds of a poll beyond twscrape's
-    `PollCard`, or None when that is nothing: `images`, the picture of each
-    choice as X gives it (its `image_value`: `url`, `width`, `height`), None
-    for a choice without one. The choices are counted as twscrape counts
-    them, so the pictures are in the order of its options."""
+    `PollCard`, or None when that is nothing (or `card` is no poll): `images`,
+    the picture of each choice as X gives it (its `image_value`: `url`,
+    `width`, `height`), None for a choice without one, when any has one; and
+    `ends_at`, when voting closes or closed, as X writes it (ISO 8601). The
+    choices are counted as twscrape counts them, so the pictures are in the
+    order of its options."""
     values = {}
     for binding in card.get("binding_values") or []:
         if isinstance(binding, dict) and isinstance(binding.get("value"), dict):
@@ -343,7 +346,16 @@ def _poll(card: dict):
         names = (f"choice{choice}_image_original", f"choice{choice}_image")
         found = (values.get(name, {}).get("image_value") for name in names)
         images.append(next((image for image in found if isinstance(image, dict)), None))
-    return {"images": images} if any(images) else None
+    if not images:
+        return None
+
+    poll = {}
+    if any(images):
+        poll["images"] = images
+    ends_at = values.get("end_datetime_utc", {}).get("string_value")
+    if isinstance(ends_at, str):
+        poll["ends_at"] = ends_at
+    return poll or None
 
 
 async def _reply_profiles(tweets) -> dict:

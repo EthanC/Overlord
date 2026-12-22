@@ -55,7 +55,8 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_preview: Option<FeedLinkPreview>,
-    /// The post's poll. X does not say when voting ends.
+    /// The post's poll, with the pictures of its choices and when voting
+    /// ends, where X gives them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub poll: Option<FeedPoll>,
@@ -534,7 +535,11 @@ fn poll(card: &PollCard) -> Option<FeedPoll> {
         }
     });
     // One choice per voter on X, so the votes add up to the voters.
-    Some(FeedPoll::new(options).total_votes(votes(total)))
+    let poll = FeedPoll::new(options).total_votes(votes(total));
+    Some(match card.ends_at {
+        Some(end) => poll.ends_at(end),
+        None => poll,
+    })
 }
 
 fn filled(text: &str) -> Option<&str> {
@@ -888,6 +893,23 @@ mod tests {
                     {"label": "Spaces", "votes": 12}
                 ],
                 "total_votes": 42
+            })
+        );
+    }
+
+    #[test]
+    fn maps_when_a_polls_voting_ends() {
+        let mut tweet = by_id("1900000000000000008");
+        let Some(Card::Poll(card)) = &mut tweet.card else {
+            panic!("expected a poll");
+        };
+        card.ends_at = Some(Utc.with_ymd_and_hms(2026, 12, 23, 9, 9, 45).unwrap());
+        assert_eq!(
+            serde_json::to_value(post(&tweet).poll).unwrap(),
+            json!({
+                "options": [{"label": "Tabs", "votes": 30}, {"label": "Spaces", "votes": 12}],
+                "total_votes": 42,
+                "ends_at": "2026-12-23T09:09:45Z"
             })
         );
     }

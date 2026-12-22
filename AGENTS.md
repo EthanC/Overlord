@@ -1016,9 +1016,10 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   and counts and drops the rest of X's card, so `"polls"` adds, by post id, what Overlord shows
   of that (`_polls`, read off each page as X sent it, at no request): `images`, each choice's
   picture as X gives it (`choiceN_image_original`'s `image_value`: `url`, `width`, `height`;
-  null for a choice without one), in the order of twscrape's options. `read_search_reply`
-  hands them to the poll of the post, or of the post it reposts
-  (`Tweet::attach_poll_extras`). One lock serializes searches, home timelines and trends, since one account serves one request
+  null for a choice without one), in the order of twscrape's options, when a choice has one,
+  and `ends_at`, when voting closes or closed (the card's `end_datetime_utc`).
+  `read_search_reply` hands them to the poll of the post, or of the post it reposts
+  (`Tweet::attach_poll_extras`); an end it cannot read is none. One lock serializes searches, home timelines and trends, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1171,8 +1172,9 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   quote post, say), which has no "Replying to" line, keeps the handle in its text and costs
   no profile lookup. Videos use the
   best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. A poll
-  whose choices have pictures shows each as its option's `image` (the bridge's `"polls"`, X's
-  original size). twscrape does not give a poll's end time, so polls show none.
+  whose choices have pictures shows each as its option's `image` (X's original size), and a
+  poll says when its voting ends (`ends_at`): twscrape gives neither, the bridge's `"polls"`
+  does.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes

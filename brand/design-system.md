@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.9 (draft) · **Date:** 2026-12-19 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.8), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.10 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.9), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -38,7 +38,7 @@ confirmed), **in the app** (true of the code today). † marks a value derived i
 | Tokens | CSS variables in `app.css`, exposed to Tailwind by `@theme` | 13 neutrals, set once; 31 roles a theme (3 new: `dim-foreground`, `tick`, `signal`); 11 references; 2 font stacks; 4 type styles (`type-*`); 3 durations, for the new devices; Tailwind's own space, radius, shadow and type scales | The same |
 | Elements | `components/ui/`: 25 shadcn-svelte primitives, owned code | In place, 13 local changes (5 of them step 1's: fills moved off `--input`) | The same. They change by token |
 | Wrappers | `components/`: 10 Overlord components over the primitives | In place | The same |
-| Components | `widgets/` (the frame, `Report` and the two widget types), `sources/kit/` (26 components of a post) | In place. The frame has its ticks, live light (`LiveLight`) and tally; the kit's figures are mono | The same |
+| Components | `widgets/` (the frame, `Report` and the two widget types), `sources/kit/` (27 components of a post) | In place. The frame has its ticks, live light (`LiveLight`) and tally; the kit's figures are mono | The same |
 | Patterns | The widget and its states, settings in place, confirming in place, forms from a schema, menus, toasts, the media viewer, the phone's deck | In place. Empty and failing states go through `Report` | The same |
 | Templates | One page: the dashboard | In place | Unchanged |
 | Governance | `AGENTS.md`, Conventions and Definition of done | In place for code | [Section 7](#7-governance) adds the rules for look |
@@ -496,7 +496,7 @@ now: a report has one.
 
 ### The post kit
 
-`sources/kit/`: 26 components that render what a post holds. They are content. The frame's
+`sources/kit/`: 27 components that render what a post holds. They are content. The frame's
 devices stop at them, and they keep the semantic colours as a post's own.
 
 | Group | Components | What the identity changes |
@@ -504,7 +504,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place) |
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
 | Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground` |
-| Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Nothing else |
+| Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
 
 All of it in the app since step 2. Outside the kit, the same rule reaches `FeedWidget`'s
@@ -761,6 +761,9 @@ maker started as written ("Start the plan", 2026-12-14).
       post's colour.
 - [ ] **`UnavailableQuote`:** Overlord's words and an icon, inside a post. Left as it is here,
       since the devices stop at the post.
+- [ ] **The explicit veil** (0.10): the blur's 8% and the label as a `type-label` on a badge's
+      fill are the build's, the maker having named neither. See the style guide's "Decisions
+      needed".
 - [ ] **The 10 px tags** (`TermsInput`'s joiner, the gallery's badge, a user badge's tag):
       `type-label`, or left.
 - [ ] **The check in `pnpm verify`.**
@@ -809,5 +812,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.7 | 2026-12-14 | Step 6 (the marks) applied, as inline components. The phone's header keeps the dashboard's name beside the wordmark. The README and a manifest are left, outside the six steps. |
 | 0.8 | 2026-12-15 | The live light has three colours and a tooltip that counts down to what is due; `--success` is a role of the frame for it. |
 | 0.9 | 2026-12-19 | An X Search widget can mark its search's words in its posts (text, names and handles): a blue fill (`info` at 40%; grey at first, which the maker found too faint) under `foreground` text, its contrast computed on the three themes. |
+| 0.10 | 2026-12-22 | Media its source marks explicit is blurred under the word "Explicit" until it is clicked, in galleries and the viewer, unless the dashboard's "Blur Explicit Media" is off: `explicit-veil`, `explicit-box` and `ExplicitLabel`. A `filter` on the media, no `backdrop-filter`, no new colour, no motion. |
 
 **Sign-off:** none yet.

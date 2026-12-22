@@ -7,6 +7,10 @@
 	(clamped so the video never leaves the screen). Unzoomed, a horizontal swipe asks for the
 	next or previous item. Moves only change `transform`. Its controls are in the viewer's panel
 	(which hides while it is zoomed in: `zoomed`); `onplayer` hands the player over. Key it by URL: a player belongs to one video.
+
+	An explicit video not yet revealed (`concealed`) is blurred under the word "Explicit" and
+	does not start by itself: a click asks for it to be revealed (`onreveal`) instead of playing
+	it, the wheel and a pinch do nothing, and a button over it does the same for the keyboard.
 -->
 <script lang="ts">
 	import VideoOff from '@lucide/svelte/icons/video-off';
@@ -15,6 +19,8 @@
 
 	import type { FeedVideo } from '#lib/api/types.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
+	import { veilRadius } from './explicit.svelte.ts';
+	import ExplicitLabel from './ExplicitLabel.svelte';
 	import { VideoPlayer } from './video.svelte.ts';
 	import { mediaViewer } from './viewer.svelte.ts';
 	import {
@@ -38,6 +44,10 @@
 		zoomed?: boolean;
 		/** Hide the pointer (the viewer's controls are hidden while it plays). */
 		hideCursor?: boolean;
+		/** Whether the video is explicit and still blurred: a click then asks for `onreveal`. */
+		concealed?: boolean;
+		/** The video is to be revealed. */
+		onreveal?: () => void;
 		/** Receives this video's player, for the controls. */
 		onplayer: (player: VideoPlayer) => void;
 		/** A swipe asked for the next (1) or previous (-1) item. */
@@ -51,6 +61,8 @@
 		viewport,
 		zoomed = $bindable(false),
 		hideCursor = false,
+		concealed = false,
+		onreveal,
 		onplayer,
 		onswipe
 	}: Props = $props();
@@ -69,7 +81,8 @@
 				live: video.live,
 				stream: video.stream,
 				audio: video.audio,
-				autoplay: true,
+				// Revealed, it is played by whoever revealed it.
+				autoplay: !concealed,
 				startTime: mediaViewer.takeStart(index),
 				rate: mediaViewer.rate,
 				trackFrames: true
@@ -169,7 +182,7 @@
 				event.preventDefault();
 				element.setPointerCapture(event.pointerId);
 				pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-				const fingers = spread();
+				const fingers = concealed ? null : spread();
 				if (fingers) {
 					// A second finger: a pinch, not a click, drag or swipe.
 					press = null;
@@ -217,8 +230,10 @@
 				if (!current) return;
 				const dx = event.clientX - current.x;
 				const dy = event.clientY - current.y;
-				if (!current.moved) player.toggle();
-				else if (!zoomed && Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
+				if (!current.moved) {
+					if (concealed) onreveal?.();
+					else player.toggle();
+				} else if (!zoomed && Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
 					onswipe?.(dx < 0 ? 1 : -1);
 				}
 			}),
@@ -230,7 +245,7 @@
 				(event) => {
 					// Also a trackpad pinch, which browsers send as a wheel event with `ctrlKey`.
 					event.preventDefault();
-					if (pointers.size > 0) return;
+					if (pointers.size > 0 || concealed) return;
 					const next = wheelZoom(level, wheelPixels(event, viewport.height));
 					if (next !== level) zoomTo(next, fromCentre(event.clientX, event.clientY));
 				},
@@ -263,6 +278,7 @@
 			'absolute top-1/2 left-1/2 max-w-none touch-none select-none',
 			// The wheel zooms smoothly; a drag or pinch follows the pointer at once.
 			!dragging && 'transition-transform duration-200 ease-out motion-reduce:transition-none',
+			concealed && 'explicit-veil',
 			hideCursor
 				? 'cursor-none'
 				: zoomed
@@ -273,12 +289,26 @@
 		]}
 		style:width="{size.width}px"
 		style:height="{size.height}px"
+		style:--explicit-blur={concealed ? `${veilRadius(size)}px` : undefined}
 		style:transform="translate(-50%, -50%) translate({offset.x}px, {offset.y}px) scale({level})"
 		{onloadedmetadata}
 		{@attach player.attach}
 		{@attach interact}
 	></video>
-	{#if player.waiting}
+	{#if concealed}
+		<!-- The keyboard's way to reveal it; the pointer's click is the video's, below, so a swipe still works. -->
+		<button
+			type="button"
+			class="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+			style:width="{size.width}px"
+			style:height="{size.height}px"
+			aria-label="Reveal explicit video"
+			data-reveal
+			onclick={() => onreveal?.()}
+		>
+			<ExplicitLabel />
+		</button>
+	{:else if player.waiting}
 		<Spinner
 			class="pointer-events-none absolute top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-muted-foreground"
 		/>

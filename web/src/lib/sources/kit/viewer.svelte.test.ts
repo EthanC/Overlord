@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { RevealedMedia } from './explicit.svelte.ts';
 import { mediaViewer } from './viewer.svelte.ts';
 
 const images = ['a', 'b', 'c'].map((name) => ({
@@ -61,6 +62,20 @@ describe('mediaViewer', () => {
 		expect(mediaViewer.postUrl).toBe('https://example.com/posts/1');
 		mediaViewer.show(images, 0);
 		expect(mediaViewer.postUrl).toBeUndefined();
+	});
+
+	it("shares what the gallery's widget revealed, and nothing of another's", () => {
+		const widget = new RevealedMedia();
+		widget.reveal(images[0]!.url);
+		mediaViewer.show(images, 0, { revealed: widget });
+		expect(mediaViewer.revealed).toBe(widget);
+		// What the viewer reveals, the widget's gallery shows.
+		mediaViewer.revealed.reveal(images[1]!.url);
+		expect(widget.has(images[1]!.url)).toBe(true);
+		// Opened from elsewhere, it starts with nothing revealed.
+		mediaViewer.show(images, 0);
+		expect(mediaViewer.revealed).not.toBe(widget);
+		expect(mediaViewer.revealed.has(images[0]!.url)).toBe(false);
 	});
 
 	it('resets the speed when opened', () => {

@@ -80,6 +80,17 @@
 		}
 	}
 
+	async function setBlur(blur: boolean) {
+		if (blur === dashboard.blurExplicit) return;
+		try {
+			await dashboard.setBlurExplicit(blur);
+		} catch (error) {
+			toasts.error(
+				`Could not ${blur ? 'turn on' : 'turn off'} the blur of explicit media: ${errorMessage(error)}`
+			);
+		}
+	}
+
 	/** The speed while the slider is dragged; saved only when it is released. */
 	let draftMs = $state<number | null>(null);
 	const duration = $derived(draftMs ?? arrivalDuration(dashboard.arrivalMs));
@@ -202,6 +213,14 @@
 		<Switch
 			id="dashboard-autoplay"
 			bind:checked={() => dashboard.autoplayAnimations, (autoplay) => void setAutoplay(autoplay)}
+		/>
+	</div>
+
+	<div class="flex items-center justify-between gap-4">
+		<Label for="dashboard-blur-explicit">Blur Explicit Media</Label>
+		<Switch
+			id="dashboard-blur-explicit"
+			bind:checked={() => dashboard.blurExplicit, (blur) => void setBlur(blur)}
 		/>
 	</div>
 </div>

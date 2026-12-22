@@ -10,6 +10,7 @@
 	import { realtime } from '#lib/api/realtime.svelte.ts';
 	import type { SourceMeta, UpdateWidget, Widget } from '#lib/api/types.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
+	import { provideRevealed } from '#lib/sources/kit/explicit.svelte.ts';
 	import { getSourceDefinition } from '#lib/sources/registry.ts';
 	import { lightStatus } from './light';
 	import { getWidgetDefinition, resolveSettings } from './registry';
@@ -40,6 +41,8 @@
 
 	/** The status of the widget's feed, as its body reports it: the frame's live light shows it. */
 	const status = provideWidgetStatus();
+	// Explicit media revealed in this widget is revealed in this widget alone.
+	provideRevealed();
 
 	/** Whether the settings panel replaces the widget's body. */
 	let configuring = $state(false);

@@ -36,6 +36,10 @@ arrival_ms?: number,
  */
 autoplay_animations?: boolean, 
 /**
+ * Whether explicit media shows blurred until it is clicked.
+ */
+blur_explicit?: boolean, 
+/**
  * Colour theme.
  */
 theme?: DashboardTheme, };

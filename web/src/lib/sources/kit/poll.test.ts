@@ -152,6 +152,13 @@ describe('feedPoll', () => {
 		]);
 	});
 
+	it("never blurs an option's picture: `explicit` is a gallery's", () => {
+		const poll = feedPoll({
+			options: [{ label: 'A', image: { url: 'https://example.com/a.jpg', explicit: true } }]
+		});
+		expect(poll?.images).toEqual([{ type: 'image', url: 'https://example.com/a.jpg', alt: 'A' }]);
+	});
+
 	it('shows no picture that is unsafe or malformed', () => {
 		const poll = feedPoll({
 			options: [

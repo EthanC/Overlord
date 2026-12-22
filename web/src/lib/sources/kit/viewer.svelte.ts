@@ -3,6 +3,7 @@
 // from (rows far from the viewport unmount).
 
 import type { FeedMedia } from '#lib/api/types.ts';
+import { RevealedMedia } from './explicit.svelte.ts';
 
 /** Where a video opened in the viewer starts: where its inline player was. */
 export interface VideoStart {
@@ -24,17 +25,28 @@ class MediaViewerState {
 	rate = $state(1);
 	/** Link to the post the gallery belongs to (`http(s)`), for the viewer's "Copy link" button. */
 	postUrl = $state<string | undefined>();
+	/**
+	 * The explicit media revealed where the gallery is shown (its post, in its widget): the
+	 * viewer hides what is not, and what it reveals is revealed there too.
+	 */
+	revealed = $state.raw(new RevealedMedia());
 
 	/**
 	 * Opens the viewer at item `index` of `media`. `time` is where that item, a video playing
-	 * inline, was; `postUrl` the post's link, already checked (`httpUrl`).
+	 * inline, was; `postUrl` the post's link, already checked (`httpUrl`); `revealed` what has been
+	 * revealed of the gallery's explicit media where it is shown (nothing, without one).
 	 */
-	show(media: FeedMedia[], index = 0, { time, postUrl }: { time?: number; postUrl?: string } = {}) {
+	show(
+		media: FeedMedia[],
+		index = 0,
+		{ time, postUrl, revealed }: { time?: number; postUrl?: string; revealed?: RevealedMedia } = {}
+	) {
 		if (media.length === 0) return;
 		this.media = media;
 		this.index = Math.max(0, Math.min(index, media.length - 1));
 		this.start = time === undefined ? null : { index: this.index, time };
 		this.postUrl = postUrl;
+		this.revealed = revealed ?? new RevealedMedia();
 		this.rate = 1;
 		this.open = true;
 	}

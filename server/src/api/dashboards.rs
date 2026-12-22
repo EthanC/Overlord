@@ -54,6 +54,10 @@ pub struct UpdateDashboard {
     #[serde(default)]
     #[ts(optional)]
     pub autoplay_animations: Option<bool>,
+    /// Whether explicit media shows blurred until it is clicked.
+    #[serde(default)]
+    #[ts(optional)]
+    pub blur_explicit: Option<bool>,
     /// Colour theme.
     #[serde(default)]
     #[ts(optional)]
@@ -123,6 +127,7 @@ pub async fn update(
         animate_arrivals: body.animate_arrivals,
         arrival_ms: body.arrival_ms.map(validate_arrival_ms).transpose()?,
         autoplay_animations: body.autoplay_animations,
+        blur_explicit: body.blur_explicit,
         theme: body.theme,
     };
 

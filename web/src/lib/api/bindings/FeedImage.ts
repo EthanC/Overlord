@@ -30,4 +30,10 @@ alt?: string,
  * animated and others for still, so set it for animated WebP and AVIF
  * files, and to `false` for a still GIF.
  */
-animated?: boolean, };
+animated?: boolean, 
+/**
+ * Whether the picture is explicit: the web app then shows it blurred, under
+ * the word "Explicit", until it is clicked (unless the dashboard's "Blur
+ * Explicit Media" is off).
+ */
+explicit?: boolean, };

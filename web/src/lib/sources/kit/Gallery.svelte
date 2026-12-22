@@ -8,6 +8,12 @@
 	nor while the viewer is open). The box's size comes from the
 	payload, not the media, so rows do not change height as they load. A lone video of sound
 	alone (an audio room's) is a row 3rem high instead: there is no picture to give room to.
+
+	An explicit item (`explicit`) is blurred under the word "Explicit" until it is clicked, each
+	on its own, unless the dashboard blurs none (`explicit.svelte.ts`): the first click on its
+	tile reveals it, in this post of this widget alone, and does nothing else. Until then its animation is still, and it has no
+	tooltip and no badge. The "+N" tile stays blurred under its count and opens the viewer, where
+	the item is still hidden.
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
@@ -22,6 +28,8 @@
 	import { getDashboard, hasDashboard } from '#lib/dashboard/store.svelte.ts';
 	import AnimatedImage from './AnimatedImage.svelte';
 	import { AnimationPlayback } from './animation.svelte.ts';
+	import { concealed, useRevealed } from './explicit.svelte.ts';
+	import ExplicitLabel from './ExplicitLabel.svelte';
 	import {
 		animationBadge,
 		GALLERY_ASPECT,
@@ -29,6 +37,7 @@
 		galleryLabel,
 		galleryLayout,
 		isAudio,
+		revealLabel,
 		singleAspect,
 		tileLabel,
 		tileTooltip
@@ -65,6 +74,10 @@
 	const failed = new SvelteSet<string>();
 	/** The dashboard the gallery is on, if any: it decides whether animations play on their own. */
 	const dashboard = hasDashboard() ? getDashboard() : null;
+	/** Whether explicit media is blurred until it is clicked: unless the dashboard says not. */
+	const blur = $derived(dashboard?.blurExplicit ?? true);
+	/** What has been revealed in the gallery's post, in its widget: the viewer it opens shares it. */
+	const revealed = useRevealed();
 	/** Which animated images play. */
 	const playback = new AnimationPlayback(
 		() => !!dashboard?.autoplayAnimations && !prefersReducedMotion.current
@@ -95,8 +108,11 @@
 			{@const still = item.type === 'video' ? item.poster : item.url}
 			{@const badge = item.type === 'image' ? animationBadge(item) : undefined}
 			{@const broken = failed.has(item.url) || (!!still && failed.has(still))}
-			<!-- The "+N" tile stays still; the viewer takes over while it is open. -->
-			{@const playing = !!badge && more === 0 && playback.playing(item.url) && !mediaViewer.open}
+			<!-- Explicit and not revealed yet: blurred. -->
+			{@const hide = concealed(item, blur, revealed)}
+			<!-- The "+N" tile stays still, as what is blurred does; the viewer takes over while it is open. -->
+			{@const playing =
+				!!badge && more === 0 && !hide && playback.playing(item.url) && !mediaViewer.open}
 			{#if item.type === 'video' && more === 0}
 				{#key item.url}
 					<GalleryVideo
@@ -106,15 +122,23 @@
 						{column}
 						{row}
 						{postUrl}
-						onexpand={(time) => mediaViewer.show(media, tile.index, { time, postUrl })}
+						concealed={hide}
+						revealLabel={revealLabel(tile.index, media.length, 'video')}
+						onreveal={() => revealed.reveal(item.url)}
+						onexpand={(time) => mediaViewer.show(media, tile.index, { time, postUrl, revealed })}
 					/>
 				{/key}
 			{:else}
-				<!-- The description on hover ("N more images" on the "+N" tile); none without one. -->
+				<!-- A blurred tile is revealed by its first click; the "+N" tile opens the rest whatever it shows. -->
+				{@const reveals = hide && more === 0}
+				<!-- The description on hover ("N more images" on the "+N" tile); none without one, nor while blurred. -->
 				<SimpleTooltip
 					content={tooltip}
-					disabled={!tooltip}
-					onclick={() => mediaViewer.show(media, tile.index, { postUrl })}
+					disabled={!tooltip || reveals}
+					onclick={() =>
+						reveals
+							? revealed.reveal(item.url)
+							: mediaViewer.show(media, tile.index, { postUrl, revealed })}
 				>
 					{#snippet child({ props })}
 						<button
@@ -122,11 +146,12 @@
 							class={[
 								'group relative min-h-0 min-w-0 overflow-hidden bg-muted outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
 								// The "+N" tile opens the rest of the gallery rather than enlarging one picture.
-								more > 0 ? 'cursor-pointer' : 'cursor-zoom-in'
+								more > 0 || reveals ? 'cursor-pointer' : 'cursor-zoom-in',
+								hide && 'explicit-box'
 							]}
 							style:grid-column={column}
 							style:grid-row={row}
-							aria-label={label}
+							aria-label={reveals ? revealLabel(tile.index, media.length, item.type) : label}
 						>
 							{#if broken}
 								<ImageOff
@@ -146,7 +171,11 @@
 									decoding="async"
 									referrerpolicy="no-referrer"
 									draggable="false"
-									class="size-full object-cover transition-opacity group-hover:opacity-90"
+									class={[
+										'size-full object-cover transition-opacity group-hover:opacity-90',
+										// Scaled, so the tile clips the blur's soft edge.
+										hide && 'scale-140 explicit-veil'
+									]}
 									onerror={() => failed.add(still)}
 								/>
 							{:else if item.type === 'video' && !item.stream}
@@ -157,9 +186,12 @@
 									preload="metadata"
 									muted
 									playsinline
-									class="size-full object-cover"
+									class={['size-full object-cover', hide && 'scale-140 explicit-veil']}
 									onerror={() => failed.add(item.url)}
 								></video>
+							{/if}
+							{#if reveals && !broken}
+								<ExplicitLabel />
 							{/if}
 							{#if more > 0}
 								<span
@@ -172,7 +204,7 @@
 						</button>
 					{/snippet}
 				</SimpleTooltip>
-				{#if badge && more === 0 && !broken}
+				{#if badge && more === 0 && !broken && !hide}
 					<!-- Over the tile, in its grid area: the badge pauses and plays the animation. -->
 					{@const action = playback.playing(item.url) ? 'Pause' : 'Play'}
 					<SimpleTooltip content="{action} animation" onclick={() => playback.toggle(item.url)}>

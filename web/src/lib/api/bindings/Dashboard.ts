@@ -30,6 +30,11 @@ arrival_ms: number,
  */
 autoplay_animations: boolean, 
 /**
+ * Whether media a source marks as explicit shows blurred until it is
+ * clicked; otherwise it shows as any other.
+ */
+blur_explicit: boolean, 
+/**
  * Colour theme of the web app while it shows this dashboard.
  */
 theme: DashboardTheme, created_at: string, updated_at: string, };

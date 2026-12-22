@@ -138,7 +138,7 @@ pub fn post(tweet: &Tweet) -> XPost {
         repost,
         reply: reply(shown),
         body: text(shown, &hidden),
-        media: media(&shown.media),
+        media: post_media(shown),
         quote,
         link_preview,
         poll: match &shown.card {
@@ -275,6 +275,17 @@ fn picture(photo: &Photo) -> Option<FeedImage> {
         (Some(width), Some(height)) => image.size(width, height),
         _ => image,
     })
+}
+
+/// A post's pictures and videos. X marks a post as sensitive, not each of
+/// them, so all of such a post's are explicit; a post inside it goes by its
+/// own mark.
+fn post_media(tweet: &Tweet) -> Vec<FeedMedia> {
+    let explicit = tweet.possibly_sensitive == Some(true);
+    media(&tweet.media)
+        .into_iter()
+        .map(|item| item.explicit(explicit))
+        .collect()
 }
 
 fn media(media: &Media) -> Vec<FeedMedia> {
@@ -493,7 +504,7 @@ fn quoted_post(quoted: &Tweet, shown: Option<&str>) -> FeedQuote {
     // its text.
     hidden.extend(quote_link(quoted));
     hidden.extend(shown);
-    let mut quote = FeedQuote::new(user(&quoted.user)).media(media(&quoted.media));
+    let mut quote = FeedQuote::new(user(&quoted.user)).media(post_media(quoted));
     if let Some(at) = quoted.date {
         quote = quote.published_at(at);
     }
@@ -956,6 +967,51 @@ mod tests {
         // No account badge, no views.
         assert!(post.author.badges.is_empty());
         assert_eq!(post.metrics.views, None);
+    }
+
+    #[test]
+    fn a_sensitive_posts_media_are_explicit() {
+        let explicit = |media: &[FeedMedia]| -> Vec<bool> {
+            media
+                .iter()
+                .map(|item| match item {
+                    FeedMedia::Image(image) => image.explicit,
+                    FeedMedia::Video(video) => video.explicit,
+                })
+                .collect()
+        };
+        // twscrape names the field as X does, not in camel case as its others.
+        let read: Tweet = serde_json::from_value(json!({"possibly_sensitive": true})).unwrap();
+        assert_eq!(read.possibly_sensitive, Some(true));
+
+        assert_eq!(by_id("1900000000000000001").possibly_sensitive, Some(false));
+
+        let mut tweet = by_id("1900000000000000002");
+        assert_eq!(tweet.possibly_sensitive, None);
+        assert_eq!(explicit(&post(&tweet).media), [false, false, false]);
+        // X marks the post, so every picture and video of it is.
+        tweet.possibly_sensitive = Some(true);
+        assert_eq!(explicit(&post(&tweet).media), [true, true, true]);
+
+        // A quoted post goes by its own mark, not by that of the post quoting it.
+        let mut quoting = by_id("1900000000000000005");
+        quoting.possibly_sensitive = Some(true);
+        let quoted = quoting.quoted_tweet.as_mut().unwrap();
+        quoted.media = tweet.media.clone();
+        quoted.possibly_sensitive = None;
+        let quote = post(&quoting).quote.unwrap();
+        assert_eq!(explicit(&quote.media), [false, false, false]);
+        quoting.quoted_tweet.as_mut().unwrap().possibly_sensitive = Some(true);
+        let quote = post(&quoting).quote.unwrap();
+        assert_eq!(explicit(&quote.media), [true, true, true]);
+
+        // A repost shows the original, and goes by its mark.
+        let repost = Tweet {
+            retweeted_tweet: Some(Box::new(tweet.clone())),
+            possibly_sensitive: Some(false),
+            ..by_id("1900000000000000001")
+        };
+        assert_eq!(explicit(&post(&repost).media), [true, true, true]);
     }
 
     #[test]

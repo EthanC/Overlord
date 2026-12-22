@@ -715,9 +715,10 @@ fn clips(count: usize) -> Vec<FeedVideo> {
 }
 
 /// A post's gallery: images (pictures and animations) only half of the time,
-/// else one or more clips, alone or among images.
+/// else one or more clips, alone or among images. About one item in ten is
+/// marked explicit, each on its own, so a gallery may mix both.
 fn gallery() -> Vec<FeedMedia> {
-    match fastrand::u8(..100) {
+    let media: Vec<FeedMedia> = match fastrand::u8(..100) {
         0..=41 => (0..media_count()).map(|_| image().into()).collect(),
         42..=49 => vec![animation(fastrand::usize(..ANIMATIONS.len())).into()],
         50..=74 => clips(1).into_iter().map(Into::into).collect(),
@@ -734,7 +735,11 @@ fn gallery() -> Vec<FeedMedia> {
             }
             media
         }
-    }
+    };
+    media
+        .into_iter()
+        .map(|item| item.explicit(fastrand::u8(..10) == 0))
+        .collect()
 }
 
 /// The demo notes: tone, title and text.
@@ -1513,6 +1518,29 @@ mod tests {
                 .iter()
                 .any(|g| videos(g) > 0 && videos(g) < g.len())
         );
+    }
+
+    #[test]
+    fn some_gallery_items_are_explicit() {
+        let explicit = |media: &FeedMedia| match media {
+            FeedMedia::Image(image) => image.explicit,
+            FeedMedia::Video(video) => video.explicit,
+        };
+        let galleries: Vec<Vec<FeedMedia>> = (0..2000).map(|_| gallery()).collect();
+        assert!(galleries.iter().any(|g| !g.iter().any(explicit)));
+        // Each item on its own: a gallery may hold both.
+        assert!(
+            galleries
+                .iter()
+                .any(|g| g.iter().any(explicit) && !g.iter().all(explicit))
+        );
+        let flagged = |video: bool| {
+            galleries
+                .iter()
+                .flatten()
+                .any(|m| matches!(m, FeedMedia::Video(_)) == video && explicit(m))
+        };
+        assert!(flagged(true) && flagged(false));
     }
 
     #[test]

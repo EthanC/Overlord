@@ -12,6 +12,10 @@
 	(`SpeedMenu`, kept from one video to the next), M mutes (unless it has no sound) and F toggles full screen, and while it
 	plays the controls fade out until the pointer moves. Mounted by the page
 	while open; loaded on demand.
+
+	An explicit item not revealed where its gallery is (`explicit.svelte.ts`: there or here) is
+	blurred under the word "Explicit", as is its thumbnail: a click on it, the button over it,
+	Space, K or Enter reveal it, and a video starts then. Until then it has no playback controls.
 -->
 <script lang="ts">
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -34,11 +38,13 @@
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import { toasts } from '#lib/toasts.ts';
 	import { cn } from '#lib/utils.ts';
+	import { getDashboard, hasDashboard } from '#lib/dashboard/store.svelte.ts';
 	import type { IconComponent } from '#lib/widgets/types.ts';
 	import AnimatedImage from './AnimatedImage.svelte';
 	import { copyText } from './clipboard';
 	import { AnimationPlayback } from './animation.svelte.ts';
 	import { downloadMedia, imageFrameName, saveBlob, saveFrame } from './download';
+	import { concealed } from './explicit.svelte.ts';
 	import { animationBadge, isAudio, tileLabel } from './gallery';
 	import SpeedMenu from './SpeedMenu.svelte';
 	import { pauseAll, SKIP_SECONDS, stepRate, type VideoPlayer } from './video.svelte.ts';
@@ -73,12 +79,20 @@
 	/** "GIF" and the like for an animated image; `undefined` otherwise. */
 	const badge = $derived(item?.type === 'image' ? animationBadge(item) : undefined);
 
+	/** The dashboard the viewer is on, if any: it decides whether explicit media is blurred. */
+	const dashboard = hasDashboard() ? getDashboard() : null;
+	const blur = $derived(dashboard?.blurExplicit ?? true);
+	/** What has been revealed where the gallery is; what is revealed here is revealed there. */
+	const revealed = $derived(mediaViewer.revealed);
+	/** Whether the item is explicit and still blurred. */
+	const hidden = $derived(!!item && concealed(item, blur, revealed));
+
 	/** Which animated images play, while the viewer is open. */
 	const animations = new AnimationPlayback();
-	const animationPlaying = $derived(!!item && !!badge && animations.playing(item.url));
+	const animationPlaying = $derived(!!item && !!badge && !hidden && animations.playing(item.url));
 
 	function toggleAnimation() {
-		if (item && badge) animations.toggle(item.url);
+		if (item && badge && !hidden) animations.toggle(item.url);
 	}
 
 	let innerWidth = $state(0);
@@ -94,9 +108,21 @@
 
 	/** The shown video's player, once it has one. */
 	let shownPlayer = $state.raw<{ url: string; player: VideoPlayer } | null>(null);
-	const player = $derived(
+	const shownVideo = $derived(
 		item?.type === 'video' && shownPlayer?.url === item.url ? shownPlayer.player : null
 	);
+	/** The player the controls and the keys drive: none while the video is blurred. */
+	const player = $derived(hidden ? null : shownVideo);
+
+	/** Reveals the explicit item shown, and starts it if it is a video. */
+	function revealItem() {
+		if (!item || !hidden) return;
+		// The button that reveals it goes with the blur: the viewer keeps the focus it held.
+		const active = document.activeElement;
+		if (active instanceof HTMLElement && active.closest('[data-reveal]')) content?.focus();
+		revealed.reveal(item.url);
+		shownVideo?.play();
+	}
 
 	/** Whether the picture or video is zoomed in. */
 	let zoomed = $state(false);
@@ -199,12 +225,22 @@
 		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
 		// Keys in a menu (the speed's) are the menu's.
 		if (event.target instanceof Element && event.target.closest('[data-flyout]')) return;
-		const animationKeys: Record<string, () => void> = badge
-			? {
-					k: toggleAnimation,
-					...(handlesSpace(event.target) ? {} : { ' ': toggleAnimation })
-				}
-			: {};
+		if (hidden) {
+			// What would play it reveals it. A focused button keeps Space and Enter for itself.
+			const key = event.key.toLowerCase();
+			if (key === 'k' || ((key === ' ' || key === 'enter') && !handlesSpace(event.target))) {
+				event.preventDefault();
+				revealItem();
+				return;
+			}
+		}
+		const animationKeys: Record<string, () => void> =
+			badge && !hidden
+				? {
+						k: toggleAnimation,
+						...(handlesSpace(event.target) ? {} : { ' ': toggleAnimation })
+					}
+				: {};
 		const videoKeys: Record<string, () => void> = player
 			? {
 					k: () => player.toggle(),
@@ -269,7 +305,7 @@
 	let zoomable = $state<ReturnType<typeof ZoomableImage>>();
 	let savingFrame = $state(false);
 	/** Whether Save frame shows: for a video that is no stream, or an animated image. */
-	const canSaveFrame = $derived(!stream && (!!player || (item?.type === 'image' && !!badge)));
+	const canSaveFrame = $derived(!stream && (!!shownVideo || (item?.type === 'image' && !!badge)));
 
 	/** Saves the frame the video or animated image shows as a PNG. */
 	async function saveShownFrame() {
@@ -277,7 +313,7 @@
 		const fallback = `${noun}-${index + 1}`;
 		savingFrame = true;
 		try {
-			if (player?.element) await saveFrame(player.element, fallback);
+			if (shownVideo?.element) await saveFrame(shownVideo.element, fallback);
 			else if (zoomable) {
 				const { blob, frame } = await zoomable.capture();
 				saveBlob(blob, imageFrameName(item.url, fallback, frame));
@@ -389,6 +425,8 @@
 					{area}
 					{viewport}
 					hideCursor={idlePlaying}
+					concealed={hidden}
+					onreveal={revealItem}
 					onplayer={(player) => (shownPlayer = { url: item.url, player })}
 					onswipe={(direction) => mediaViewer.step(direction)}
 				/>
@@ -401,6 +439,8 @@
 					image={item}
 					playing={!badge || animationPlaying}
 					animated={!!badge}
+					concealed={hidden}
+					onreveal={revealItem}
 					{area}
 					{viewport}
 					onswipe={(direction) => mediaViewer.step(direction)}
@@ -444,12 +484,12 @@
 			)}
 		{/if}
 
-		{#if item && (item.alt || count > 1 || item.type === 'video' || badge)}
+		{#if item && (item.alt || count > 1 || ((item.type === 'video' || badge) && !hidden))}
 			<!-- Floating panel over the item: playback controls, description and thumbnails. Hidden while immersive. -->
 			<div
 				class={cn(
 					'absolute bottom-4 left-1/2 flex max-w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2 rounded-xl bg-popover/90 p-2 text-popover-foreground shadow-lg ring-1 ring-foreground/10 supports-backdrop-filter:backdrop-blur-md',
-					item.type === 'video' ? 'w-[min(42rem,calc(100%-2rem))]' : 'w-max',
+					item.type === 'video' && !hidden ? 'w-[min(42rem,calc(100%-2rem))]' : 'w-max',
 					chromeHidden
 				)}
 				data-chrome
@@ -478,7 +518,7 @@
 							</SimpleTooltip>
 						{/if}
 					</VideoControls>
-				{:else if badge}
+				{:else if badge && !hidden}
 					{@const label = animationPlaying ? 'Pause' : 'Play'}
 					<div class="flex items-center justify-center gap-2">
 						<SimpleTooltip content="{label} animation" onclick={toggleAnimation}>
@@ -521,10 +561,12 @@
 							{@const selected = i === index}
 							{@const still = thumb.type === 'video' ? thumb.poster : thumb.url}
 							{@const thumbBadge = thumb.type === 'image' ? animationBadge(thumb) : undefined}
+							{@const thumbHidden = concealed(thumb, blur, revealed)}
 							<button
 								type="button"
 								class={cn(
 									'relative size-12 shrink-0 overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring',
+									thumbHidden && 'explicit-box',
 									selected
 										? 'ring-2 ring-primary ring-offset-2 ring-offset-popover'
 										: 'opacity-60 hover:opacity-100'
@@ -547,7 +589,7 @@
 										decoding="async"
 										referrerpolicy="no-referrer"
 										draggable="false"
-										class="size-full object-cover"
+										class={['size-full object-cover', thumbHidden && 'scale-140 explicit-veil']}
 										onerror={() => (failed[still] = true)}
 									/>
 								{:else if thumb.type === 'video' && !thumb.stream}
@@ -558,7 +600,7 @@
 										preload="metadata"
 										muted
 										playsinline
-										class="size-full object-cover"
+										class={['size-full object-cover', thumbHidden && 'scale-140 explicit-veil']}
 										onerror={() => (failed[thumb.url] = true)}
 									></video>
 								{/if}

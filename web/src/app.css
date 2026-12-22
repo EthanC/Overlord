@@ -302,6 +302,20 @@
 	text-transform: uppercase;
 }
 
+/*
+ * Explicit media that has not been clicked yet (`sources/kit/explicit.svelte.ts`): blurred by a
+ * share of its box's shorter side, so a small tile and a full screen hide as much of a picture.
+ * The box is a size container (`explicit-box`), or says the radius itself (`--explicit-blur`).
+ * It is a filter on the picture, never a `backdrop-filter`: a feed row shows it at rest.
+ */
+@utility explicit-box {
+	container-type: size;
+}
+
+@utility explicit-veil {
+	filter: blur(var(--explicit-blur, 8cqmin));
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

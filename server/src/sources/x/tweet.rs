@@ -53,6 +53,10 @@ pub struct Tweet {
     pub article: Option<Article>,
     /// The code points of `full_text` that X displays: `[start, end]`.
     pub display_text_range: Option<Vec<usize>>,
+    /// Whether X marks the post's media as sensitive. It says so of the post,
+    /// not of each picture or video.
+    #[serde(rename = "possibly_sensitive")]
+    pub possibly_sensitive: Option<bool>,
     /// The broadcast or the Space the post's card is for, of which twscrape
     /// keeps little: the bridge reads it off X's page and asks X for the rest
     /// ([`Tweet::attach_playing`]).

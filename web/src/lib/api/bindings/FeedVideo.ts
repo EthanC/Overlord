@@ -60,4 +60,10 @@ views?: number,
  * Whether it is sound alone, as an audio room's recording is: a short
  * tile without a picture, which plays in place.
  */
-audio?: boolean, };
+audio?: boolean, 
+/**
+ * Whether the video is explicit: the web app then shows it blurred, under
+ * the word "Explicit", until it is clicked (unless the dashboard's "Blur
+ * Explicit Media" is off). One of sound alone has nothing to blur.
+ */
+explicit?: boolean, };

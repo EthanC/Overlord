@@ -5,6 +5,10 @@
 	Unzoomed, a horizontal swipe asks for the next or previous image. Moves only change
 	`transform`. An animated image plays while `playing` (`AnimatedImage`); `capture` gives the
 	frame shown. Key it by URL: zoom state is per image.
+
+	An explicit image not yet revealed (`concealed`) is blurred under the word "Explicit": a
+	click asks for it to be revealed (`onreveal`) instead of zooming, the wheel does nothing, and
+	a button over it does the same for the keyboard.
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
@@ -13,6 +17,8 @@
 	import type { FeedImage } from '#lib/api/types.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import AnimatedImage from './AnimatedImage.svelte';
+	import { veilRadius } from './explicit.svelte.ts';
+	import ExplicitLabel from './ExplicitLabel.svelte';
 	import {
 		clampOffset,
 		fitScale,
@@ -35,6 +41,10 @@
 		playing?: boolean;
 		/** Whether the image is animated: it then pauses on the frame shown (`AnimatedImage`). */
 		animated?: boolean;
+		/** Whether the image is explicit and still blurred: a click then asks for `onreveal`. */
+		concealed?: boolean;
+		/** The image is to be revealed. */
+		onreveal?: () => void;
 		/** A swipe asked for the next (1) or previous (-1) image. */
 		onswipe?: (direction: 1 | -1) => void;
 	}
@@ -46,6 +56,8 @@
 		zoomed = $bindable(false),
 		playing = true,
 		animated = false,
+		concealed = false,
+		onreveal,
 		onswipe
 	}: Props = $props();
 
@@ -152,7 +164,8 @@
 				const dx = event.clientX - x;
 				const dy = event.clientY - y;
 				if (!moved) {
-					zoomTo(zoomed ? 1 : zoom, fromCentre(event));
+					if (concealed) onreveal?.();
+					else zoomTo(zoomed ? 1 : zoom, fromCentre(event));
 				} else if (!zoomed && Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy)) {
 					onswipe?.(dx < 0 ? 1 : -1);
 				}
@@ -165,7 +178,7 @@
 				(event) => {
 					// Also a trackpad pinch, which browsers send as a wheel event with `ctrlKey`.
 					event.preventDefault();
-					if (press) return;
+					if (press || concealed) return;
 					const next = wheelZoom(level, wheelPixels(event, viewport.height));
 					if (next === level) return;
 					zoomTo(next, fromCentre(event));
@@ -198,10 +211,17 @@
 			// Clicks and the wheel zoom smoothly; a drag follows the pointer at once.
 			!dragging && 'transition-transform duration-200 ease-out motion-reduce:transition-none',
 			!loaded && 'opacity-0',
-			zoomed ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-zoom-in'
+			concealed
+				? 'cursor-pointer'
+				: zoomed
+					? dragging
+						? 'cursor-grabbing'
+						: 'cursor-grab'
+					: 'cursor-zoom-in'
 		]}
 		style:width={base ? `${base.width}px` : undefined}
 		style:height={base ? `${base.height}px` : undefined}
+		style:--explicit-blur={concealed && base ? `${veilRadius(base)}px` : undefined}
 		style:transform="translate(-50%, -50%) translate({offset.x}px, {offset.y}px) scale({level})"
 		{@attach interact}
 	>
@@ -215,9 +235,23 @@
 			decoding="async"
 			referrerpolicy="no-referrer"
 			draggable="false"
-			class="size-full max-w-none"
+			class={['size-full max-w-none', concealed && 'explicit-veil']}
 			{onload}
 			onerror={() => (failed = true)}
 		/>
 	</div>
+	{#if concealed && loaded && base}
+		<!-- The keyboard's way to reveal it; the pointer's click is the picture's, below, so a swipe still works. -->
+		<button
+			type="button"
+			class="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+			style:width="{base.width}px"
+			style:height="{base.height}px"
+			aria-label="Reveal explicit image"
+			data-reveal
+			onclick={() => onreveal?.()}
+		>
+			<ExplicitLabel />
+		</button>
+	{/if}
 {/if}

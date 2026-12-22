@@ -73,6 +73,7 @@ type OptimisticField =
 	| 'animate_arrivals'
 	| 'arrival_ms'
 	| 'autoplay_animations'
+	| 'blur_explicit'
 	| 'theme';
 
 export class DashboardStore {
@@ -321,6 +322,16 @@ export class DashboardStore {
 	/** Turns autoplay of animated images on or off. Applied at once; reverted if the server rejects it. */
 	setAutoplayAnimations(autoplay: boolean): Promise<void> {
 		return this.#setField('autoplay_animations', autoplay);
+	}
+
+	/** Whether media a source marks as explicit shows blurred until it is clicked. */
+	get blurExplicit(): boolean {
+		return this.dashboard?.blur_explicit ?? true;
+	}
+
+	/** Turns the blur of explicit media on or off. Applied at once; reverted if the server rejects it. */
+	setBlurExplicit(blur: boolean): Promise<void> {
+		return this.#setField('blur_explicit', blur);
 	}
 
 	/** Colour theme of the page while it shows the dashboard. */

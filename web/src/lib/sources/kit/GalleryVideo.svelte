@@ -16,6 +16,10 @@
 	(`postUrl`) instead. A video of sound alone (`video.audio`: an audio room) has no picture: the
 	tile is a row with a play button, the time and the count, a click plays and pauses it in
 	place, and it never opens the viewer.
+
+	An explicit video not yet revealed (`concealed`) is blurred, with the word "Explicit" in
+	place of the play button: the first click asks for it to be revealed (`onreveal`) and plays
+	nothing.
 -->
 <script lang="ts">
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
@@ -31,6 +35,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import { formatCount } from '#lib/time.svelte.ts';
+	import ExplicitLabel from './ExplicitLabel.svelte';
 	import { formatTime, viewsLabel } from './gallery';
 	import { canPlayStreams, VideoPlayer } from './video.svelte.ts';
 
@@ -45,11 +50,28 @@
 		row: string;
 		/** Link to the post the video belongs to, already checked: where a stream that cannot play here opens. */
 		postUrl?: string;
+		/** Whether the video is explicit and still blurred: a click then asks for `onreveal`. */
+		concealed?: boolean;
+		/** Accessible name of the tile while it is (`revealLabel`). */
+		revealLabel?: string;
+		/** The video is to be revealed. */
+		onreveal?: () => void;
 		/** Opens the viewer at this video, from `time` seconds. */
 		onexpand: (time: number) => void;
 	}
 
-	let { video, label, tooltip, column, row, postUrl, onexpand }: Props = $props();
+	let {
+		video,
+		label,
+		tooltip,
+		column,
+		row,
+		postUrl,
+		concealed = false,
+		revealLabel = 'Reveal explicit video',
+		onreveal,
+		onexpand
+	}: Props = $props();
 
 	/** How long a tap shows the controls on a touch screen, in milliseconds. */
 	const TAP_REVEAL_MS = 3000;
@@ -78,7 +100,9 @@
 	let tapped = $state(false);
 	let tapTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Whether the controls show: not before the video has first played, and never over sound alone. */
-	const active = $derived(player.started && !video.audio && (hovered || focused || tapped));
+	const active = $derived(
+		player.started && !video.audio && !concealed && (hovered || focused || tapped)
+	);
 
 	/** Whether the browser plays no stream by itself. Known once the page runs. */
 	let unplayable = $state(false);
@@ -107,6 +131,12 @@
 		});
 		observer.observe(tile);
 		return () => observer.disconnect();
+	});
+
+	// Blurred while it plays (the dashboard's blur was turned on meanwhile), it pauses: nobody
+	// watches a blur, and playing under one costs every frame.
+	$effect(() => {
+		if (concealed && !player.paused) player.pause();
 	});
 
 	// Left paused (or at its end) for long, it stops. Playing again in time calls that off.
@@ -142,19 +172,22 @@
 
 	/** A click on the tile. */
 	function press() {
-		if (external) window.open(postUrl, '_blank', 'noopener,noreferrer');
+		if (concealed) onreveal?.();
+		else if (external) window.open(postUrl, '_blank', 'noopener,noreferrer');
 		else if (player.started && !video.audio) expand();
 		else player.toggle();
 	}
 
 	const tileLabel = $derived(
-		external
-			? `Open ${label} in a new tab`
-			: video.audio
-				? `${playLabel} ${label}`
-				: player.started
-					? `Open ${label} in viewer`
-					: `Play ${label}`
+		concealed
+			? revealLabel
+			: external
+				? `Open ${label} in a new tab`
+				: video.audio
+					? `${playLabel} ${label}`
+					: player.started
+						? `Open ${label} in viewer`
+						: `Play ${label}`
 	);
 	/** What stands where the times do: "Live", or `time` if the video has a length. */
 	const figure = (time: string) => (player.live ? 'Live' : player.duration > 0 ? time : '');
@@ -162,7 +195,11 @@
 
 <div
 	bind:this={tile}
-	class="group/video @container relative min-h-0 min-w-0 overflow-hidden bg-muted"
+	class={[
+		'group/video relative min-h-0 min-w-0 overflow-hidden bg-muted',
+		// A size container answers the width queries below too.
+		concealed ? 'explicit-box' : '@container'
+	]}
 	style:grid-column={column}
 	style:grid-row={row}
 	onpointerenter={(event) => event.pointerType === 'mouse' && (hovered = true)}
@@ -189,14 +226,16 @@
 				loop={video.loop}
 				playsinline
 				disablepictureinpicture
-				class={video.audio ? 'hidden' : 'size-full object-cover'}
+				class={video.audio
+					? 'hidden'
+					: ['size-full object-cover', concealed && 'scale-140 explicit-veil']}
 				{@attach player.attach}
 			></video>
 		{/key}
 	{/if}
 
 	<!-- The whole tile plays the video, then opens the viewer; the bar sits above it. -->
-	<SimpleTooltip content={tooltip} disabled={!tooltip} onclick={press}>
+	<SimpleTooltip content={tooltip} disabled={!tooltip || concealed} onclick={press}>
 		{#snippet child({ props })}
 			<button
 				{...props}
@@ -205,7 +244,9 @@
 				class={[
 					'absolute inset-0 flex items-center outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
 					video.audio ? 'gap-2.5 px-2 text-start' : 'justify-center',
-					player.started && !video.audio && !external ? 'cursor-zoom-in' : 'cursor-pointer'
+					player.started && !video.audio && !external && !concealed
+						? 'cursor-zoom-in'
+						: 'cursor-pointer'
 				]}
 				aria-label={tileLabel}
 				disabled={player.failed && !external}
@@ -237,6 +278,8 @@
 							<span class="ms-auto truncate pe-1 text-muted-foreground type-figure">{count}</span>
 						{/if}
 					{/if}
+				{:else if concealed}
+					<ExplicitLabel />
 				{:else if player.waiting && !player.paused}
 					<Spinner class="size-6 text-popover-foreground" />
 				{:else if !player.started && !player.failed}

@@ -775,7 +775,12 @@ Rules for source authors:
   `.live(true)` while it is being broadcast (the tile says "Live" in place of a length; emit
   the item again once it has ended), `.views(n)` (how many watched it, or watch while it is
   live: "38.6K views", "31.2K watching") and `.audio(true)` for sound alone (an audio room: a
-  row with a play button in place of a picture, which plays in place). At most `MAX_MEDIA` (20) are
+  row with a play button in place of a picture, which plays in place). A picture or a video
+  that is explicit says so, each item for itself: `.explicit(true)` (on a `FeedImage`, a
+  `FeedVideo` or, for a flag that came with the post, a `FeedMedia`). The web app shows it
+  blurred until it is clicked (see "Explicit media" under
+  [Front-end behaviour](#front-end-behaviour-worth-knowing)); the flag is left out of the JSON
+  when false, so stored items need no migration. At most `MAX_MEDIA` (20) are
   shown. URLs are `http(s)` or a path on the Overlord server (`/...`, e.g. files in
   `web/static/`); images may also be `data:image/` URLs. `GenericItem` renders such a field
   (or an older `images: Vec<FeedImage>` one) as a gallery with no web code; your own renderer
@@ -1243,7 +1248,11 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   X also names a user as replied to on a post that merely starts with their `@handle` (a
   quote post, say), which has no "Replying to" line, keeps the handle in its text and costs
   no profile lookup. Videos use the
-  best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. A poll
+  best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. X marks
+  a post, not its pictures, as sensitive (`possibly_sensitive`, the one key of twscrape's
+  `Tweet` in snake case), so every picture and video of such a post is `explicit`
+  (`post_media` in `x/post.rs`); a quoted post goes by its own mark, a repost by the
+  original's. A poll
   whose choices have pictures shows each as its option's `image` (X's original size), and a
   poll says when its voting ends (`ends_at`): twscrape gives neither, the bridge's `"polls"`
   does. A post whose card is for a broadcast or a Space shows it in `quote`, as a quote of
@@ -1407,7 +1416,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `POST /sources/{id}/check` | `CheckConfig {config, text?}` | `ConfigCheck {error, budget, config}`: the error saving the config would give (`null` when valid) and its `ConfigBudget`, if the source has a limit. With `text`, the config is first set from it (`Source::apply_text`) and returned in `config`; a text over `MAX_CHECK_TEXT` (10,000) characters is not read, which `error` says. Stores nothing and asks upstream nothing |
 | `GET /dashboards` | | `Dashboard[]` |
 | `GET /dashboards/{id}` | | `{dashboard, widgets: Widget[]}`; each widget embeds its `feed` (`Feed {id, source, config, match_terms}`: `match_terms` is what the source finds the feed's items by, empty unless it searches) |
-| `PATCH /dashboards/{id}` | `UpdateDashboard {name?, locked?, widget_margin?, widget_radius?, animate_arrivals?, arrival_ms?, autoplay_animations?, theme?}` (name trimmed, 1–100 characters; `widget_margin` and `widget_radius` are `none`, `small`, `medium` or `large`; `arrival_ms` is 100–2000; `theme` is `system` or `obsidian`) | `Dashboard` |
+| `PATCH /dashboards/{id}` | `UpdateDashboard {name?, locked?, widget_margin?, widget_radius?, animate_arrivals?, arrival_ms?, autoplay_animations?, blur_explicit?, theme?}` (name trimmed, 1–100 characters; `widget_margin` and `widget_radius` are `none`, `small`, `medium` or `large`; `arrival_ms` is 100–2000; `theme` is `system` or `obsidian`) | `Dashboard` |
 | `POST /dashboards/{id}/widgets` | `CreateWidget {kind, title?, icon?, layout, settings?, feed?: {source, config}}` | `Widget` (201) |
 | `PATCH /widgets/{id}` | `UpdateWidget {title?, icon?, settings?, layout?, feed?: FeedSpec \| null}` | `Widget` |
 | `DELETE /widgets/{id}` | | 204 |
@@ -1842,7 +1851,52 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   their height. Hovering a tile shows its item's alt text in a tooltip (none without one); the
   "+N" tile's says what it stands for ("3 more images", "3 more: 2 images and 1 video").
   A picture tile (and the "+N" tile) opens the media viewer at that item. A gallery of one
-  video of sound alone (`audio`) is a row 3rem high instead, there being no picture.
+  video of sound alone (`audio`) is a row 3rem high instead, there being no picture. A tile
+  whose item is explicit is blurred until clicked (see "Explicit media").
+- **Explicit media.** A picture or video whose payload says `explicit` (`FeedImage.explicit`,
+  `FeedVideo.explicit`; each item of a gallery for itself) shows blurred under the word
+  "Explicit" until it is clicked, in galleries and in the media viewer, while the dashboard's
+  "Blur Explicit Media" (`dashboards.blur_explicit`, on by default; a switch in "Dashboard
+  Settings", applied at once and reverted if the save fails, like the others) is on. Off,
+  nothing is blurred. `concealed(item, blur, revealed)` (`kit/explicit.svelte.ts`) is the one
+  test. What has been revealed is a `RevealedMedia`: URLs in memory, never stored, so loading
+  the page again hides everything. It is kept per widget and, within it, per item:
+  `WidgetHost` provides one for its widget (`provideRevealed`), `FeedRow` narrows it to its
+  item's (`provideRevealedOf(item.id)`), and a gallery reads it as it is created
+  (`useRevealed`; one of its own outside a widget). So a reveal is of the picture clicked,
+  where it was clicked: the same post in another widget, sharing the feed or not, stays
+  hidden, and so does another post with the same picture, while the row that scrolls away and
+  comes back (its item component unmounted meanwhile) still shows it. `Gallery` hands its
+  `RevealedMedia` to the viewer (`mediaViewer.show(media, index, { revealed })`), which hides
+  what the gallery hides and reveals for both. The blur is `explicit-veil` (`app.css`): a
+  `filter: blur()` on the picture, poster or video itself, of 8% of the shorter side of the
+  box it shows in (`VEIL_SHARE`), so no shape reads at any size. In a tile that is `8cqmin`
+  (the tile is `explicit-box`, a size container, in place of its `@container`; the media is
+  also `scale-140`, so the tile clips the blur's soft edge); the viewer sets the radius in
+  pixels (`--explicit-blur`, `veilRadius` of the item's fitted size). Never a
+  `backdrop-filter` (see "Performance"): scrolling a feed of hidden tiles measured the same
+  as with the blur off. The word is `kit/ExplicitLabel.svelte` (`type-label` on the fill of a
+  tile's badges; `aria-hidden`, the control under it carries the name). Nothing animates.
+  - **Tiles.** A hidden picture tile's first click (or Enter or Space; it stays a button,
+    named "Reveal explicit image 2 of 4", `revealLabel` in `kit/gallery.ts`) reveals it and
+    does nothing else; the next opens the viewer. Hidden, its animation does not play and its
+    badge and tooltip are off. A hidden video tile shows the word in place of the play
+    button (its length badge stays): the first click reveals it and plays nothing
+    (`GalleryVideo`'s `concealed` and `onreveal`). The "+N" tile is blurred under its count
+    without the word, and a click opens the viewer, where the item is still hidden. A video
+    of sound alone has no picture to blur, so its flag is ignored.
+  - **The viewer.** A hidden item is blurred (`ZoomableImage` and `ViewerVideo` take
+    `concealed` and `onreveal`) and a click on it reveals it in place of zooming or playing;
+    the wheel and a pinch do nothing meanwhile. A hidden video does not start by itself;
+    revealing it starts it. Over the item lies a button of its size ("Reveal explicit
+    image", `data-reveal`), the keyboard's and a screen reader's way: it takes no pointer
+    events, so clicks and swipes reach the item under it. Space, K or Enter (off a button)
+    reveal too. Hidden, a video's controls and an animation's are out of the panel, and
+    thumbnails of hidden items are blurred. Download, Save frame and Copy link are as ever.
+  - Not covered: a poll option's picture (`optionImage` drops the flag), a link preview's
+    cover and avatars are never blurred. `brand/style-guide.md` forbids a filter on a post's
+    media and a label inside a post; this is its one stated exception ("Explicit media"
+    there).
 - **Formatted text.** `sources/kit/RichText.svelte` renders a `FeedText`'s blocks (`space-y-2`):
   paragraphs (line breaks kept), headings as `<h3>` to `<h6>` (widget titles are `<h2>`;
   levels 1 and 2 are 1.25em and 1.125em, the rest the text's size, all semibold, relative so
@@ -2129,7 +2183,8 @@ one post (and quoted post) in three formats one to three runs of words with one 
 each (bold, italic, underline, strikethrough, inline code, an `example.com` link), and about one
 in eight is structured: a heading now and then, a paragraph, then a bulleted or numbered list
 (sometimes with a nested list), a code block, or both, and now and then a block quote. The demo source gives about a third of its posts a gallery: generated SVG
-  pictures, animated images, short clips, or a mix; about one such post in four is media-only
+  pictures, animated images, short clips, or a mix, about one item in ten of them explicit
+  (each for itself, so galleries with one blurred tile among others turn up); about one such post in four is media-only
   (no `body`), shown as the author line and the gallery. The clips, their posters and the
   animations are files in `web/static/demo/` (generated with ffmpeg's `gradients` and `life`
   sources: H.264/AAC MP4 and WebP; `life.gif`, the APNG `spiral.png` and the animated WebP

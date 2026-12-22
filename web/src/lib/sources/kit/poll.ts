@@ -66,7 +66,9 @@ const count = (value: unknown) =>
  */
 function optionImage(value: unknown, name: string): FeedMedia | undefined {
 	if (!isRecord(value)) return undefined;
-	const [image] = galleryMedia([{ ...value, type: 'image' }] as JsonValue[]);
+	// A poll's pictures are never blurred, as thumbnails or in the viewer: `explicit` is a
+	// gallery's.
+	const [image] = galleryMedia([{ ...value, type: 'image', explicit: false }] as JsonValue[]);
 	if (!image) return undefined;
 	return image.alt ? image : { ...image, alt: name };
 }

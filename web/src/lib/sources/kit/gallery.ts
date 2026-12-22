@@ -239,6 +239,7 @@ function mediaEntry(entry: JsonValue): FeedMedia | undefined {
 	}
 	const description = text(alt);
 	if (description) media.alt = description;
+	if (entry.explicit === true) media.explicit = true;
 	return media;
 }
 
@@ -347,6 +348,15 @@ export function tileLabel(
 	const position = count > 1 ? `${noun} ${index + 1} of ${count}` : noun;
 	const name = alt ? `${position}: ${alt}` : position;
 	return hidden > 0 ? `${name}, and ${hidden} more` : name;
+}
+
+/**
+ * Accessible name of the tile showing item `index` of `count` while it is explicit and still
+ * blurred: "Reveal explicit video 2 of 4". Its description waits for the reveal.
+ */
+export function revealLabel(index: number, count: number, kind: MediaKind = 'image'): string {
+	const position = count > 1 ? `${kind} ${index + 1} of ${count}` : kind;
+	return `Reveal explicit ${position}`;
 }
 
 /** A playback time as "m:ss", or "h:mm:ss" from an hour on. Not a number counts as 0. */

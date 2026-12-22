@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.8 (draft) · **Date:** 2026-12-15 · **Owner:** ethanc, the maker
+**Version:** 0.9 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -43,6 +43,7 @@ Three marks are used throughout:
 | Voice | **Decided** by interview | No. The copy is conversational; the rate-limit line is the maker's since 2026-12-15. |
 | The noun, "observation deck" | **Decided** | Yes (2026-12-21): the README's opening line. |
 | Core belief, positioning statement, trueline | **Decided:** confirmed as written (2026-12-14) | Not applicable: none is published. |
+| Explicit media, blurred until clicked | **Decided** in kind (2026-12-22); drawing *proposed* | Yes (2026-12-22): galleries and the media viewer, and a dashboard setting that turns it off. |
 
 ---
 
@@ -573,7 +574,27 @@ one does with the frame around other people's pictures.
 | Stock, AI-generated imagery | Banned |
 | Empty and error states | A mono line that states the fact. No picture, no icon |
 | Backgrounds | Black. No texture, gradient or picture behind the grid |
-| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's |
+| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media) |
+
+### Explicit media
+
+The one filter Overlord puts on a post's media, and the one label it puts inside a post.
+**Decided,** 2026-12-22: "When a media item, whether it be an image or video, is marked
+explicit, its initial display state in the frontend is blurred with an "EXPLICIT" text over it
+- the user must click the media to remove the blur and overlaid text."
+
+| | Rule |
+|---|---|
+| What is blurred | A picture or a video its source marked explicit, and nothing else: each item of a gallery by its own mark. Overlord judges no picture itself |
+| Where | In a post's gallery and in the media viewer, its thumbnails included |
+| Until | One click on it, or Enter or Space. Then it is shown as it is, like any other, where it was clicked: the same post in another widget stays blurred. Nothing is kept: the page loaded again blurs it again |
+| The switch | "Blur Explicit Media", a dashboard setting, on at first. Off, nothing is blurred and nothing is labelled |
+| The blur *(proposed)* | A blur of 8% of the shorter side of the box the media shows in: enough that no shape reads at any size. No tint, no darkening, no colour of Overlord's |
+| The label *(proposed)* | The word "Explicit", once, centred: `label` (10 px mono capitals) on the fill the tile's other badges have. No icon, no colour, no second line |
+| Motion | None. The blur is there, then it is not |
+
+It is not a warning of Overlord's and takes no semantic colour: the source said what the
+media is, and Overlord says so in one word.
 
 ### The frame devices
 
@@ -941,7 +962,7 @@ Drawn in [`style-guide/style-guide.png`](style-guide/style-guide.png), in the sa
 | Grey for all of the chrome | A colour per source, per widget or per dashboard |
 | `signal-on-light` on light surfaces | `#FFB000` on white (1.83:1) |
 | A second sign beside every colour that carries state | A state told by hue alone |
-| Leave posts their own colours | Tint, filter or frame a post's media |
+| Leave posts their own colours | Tint, filter or frame a post's media (but for the blur over [explicit media](#explicit-media)) |
 | | Blue, a second accent, or `warning` in the chrome |
 
 ### Type
@@ -961,7 +982,7 @@ Drawn in [`style-guide/style-guide.png`](style-guide/style-guide.png), in the sa
 |---|---|
 | Give every widget the same frame, at the same weight | Let one widget style itself differently |
 | Fill the wall | Keep empty space for elegance, or stage emptiness in a screenshot |
-| Stop every device at the frame | Put ticks, rules or labels inside a post |
+| Stop every device at the frame | Put ticks, rules or labels inside a post (but for the word over [explicit media](#explicit-media)) |
 | State an empty or failing state in one mono line | Use an illustration, an icon or a mascot there |
 | Keep the shell: grid, widgets, sidebar | Restructure it to make room for the identity |
 | Show a failing feed's error above the posts it holds | Hide the posts, or turn the frame red |
@@ -1019,6 +1040,10 @@ Where this guide had to pick, or could not.
 - [ ] **The details still *proposed*** in sections 5 and 6: the phone, motion tokens, no family
       of sounds, the shader.
 - [ ] **The name outside the studio**: decide now, or when it comes up.
+- [ ] **How explicit media is drawn.** The maker asked for a blur and the word "EXPLICIT"
+      (2026-12-22) and gave neither a strength nor a look. In the app: a blur of 8% of the
+      shorter side, and the word as a `label` on the fill of a tile's badges. Both are the
+      maker's to confirm or change.
 
 ## Not verified
 
@@ -1069,5 +1094,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.7 | 2026-12-14 | The marks are applied (step 6). No value changed. On the phone the wordmark joins the dashboard's name instead of replacing it. |
 | 0.6 | 2026-12-14 | The tally is applied (step 5). No value changed. An arrival while it fades brings it back on from the brightness it has, at the rate it comes on, so it never dips. |
 | 0.8 | 2026-12-15 | The live light has three colours (**decided**): green while the feed works, amber while it is stalled, red while it fails, each with a tooltip that counts down to what is due. `success` enters the chrome for it; amber no longer means live. A rate-limit is a stall, not an error, in the maker's words. |
+| 0.9 | 2026-12-22 | Explicit media is blurred under the word "Explicit" until it is clicked (**decided**): the one exception to "no filter on a post's media" and "no label inside a post". A reveal is of one widget: "If two columns have the same post/media, revealing in one should not reveal in the other". The blur's strength and the label's look are *proposed*. |
 
 **Sign-off:** none yet.

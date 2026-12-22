@@ -16,6 +16,7 @@ import {
 	MAX_GALLERY_TILES,
 	mediaCount,
 	payloadMedia,
+	revealLabel,
 	singleAspect,
 	spokenTime,
 	tileLabel,
@@ -201,6 +202,25 @@ describe('galleryMedia', () => {
 		]);
 	});
 
+	it('keeps whether a picture or a video is explicit, each on its own', () => {
+		const value: JsonValue = [
+			{ url: 'https://example.com/a.jpg', explicit: true },
+			{ url: 'https://example.com/b.jpg' },
+			{ type: 'video', url: '/c.mp4', explicit: true },
+			{ type: 'video', url: '/d.mp4', explicit: false },
+			{ url: 'https://example.com/e.jpg', explicit: 'yes' },
+			{ url: 'https://example.com/f.jpg', explicit: 1 }
+		];
+		expect(galleryMedia(value)).toEqual([
+			{ type: 'image', url: 'https://example.com/a.jpg', explicit: true },
+			{ type: 'image', url: 'https://example.com/b.jpg' },
+			{ type: 'video', url: '/c.mp4', explicit: true },
+			{ type: 'video', url: '/d.mp4' },
+			{ type: 'image', url: 'https://example.com/e.jpg' },
+			{ type: 'image', url: 'https://example.com/f.jpg' }
+		]);
+	});
+
 	it('returns nothing for non-arrays', () => {
 		expect(galleryMedia(undefined)).toEqual([]);
 		expect(galleryMedia(null)).toEqual([]);
@@ -212,6 +232,15 @@ describe('galleryMedia', () => {
 		const media = galleryMedia(many);
 		expect(media).toHaveLength(MAX_GALLERY_MEDIA);
 		expect(media[0]?.url).toBe('https://example.com/0.jpg');
+	});
+});
+
+describe('revealLabel', () => {
+	it('names a blurred tile by what a click does, without its description', () => {
+		expect(revealLabel(1, 4)).toBe('Reveal explicit image 2 of 4');
+		expect(revealLabel(0, 3, 'video')).toBe('Reveal explicit video 1 of 3');
+		expect(revealLabel(0, 1)).toBe('Reveal explicit image');
+		expect(revealLabel(0, 1, 'video')).toBe('Reveal explicit video');
 	});
 });
 

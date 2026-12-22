@@ -46,6 +46,9 @@ pub struct Dashboard {
     /// Whether animated images in feed galleries play on their own; otherwise
     /// they show a still frame until played.
     pub autoplay_animations: bool,
+    /// Whether media a source marks as explicit shows blurred until it is
+    /// clicked; otherwise it shows as any other.
+    pub blur_explicit: bool,
     /// Colour theme of the web app while it shows this dashboard.
     pub theme: DashboardTheme,
     pub created_at: DateTime<Utc>,

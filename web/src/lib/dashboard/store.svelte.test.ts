@@ -78,6 +78,7 @@ beforeEach(() => {
 		animate_arrivals: false,
 		arrival_ms: 300,
 		autoplay_animations: false,
+		blur_explicit: true,
 		theme: 'system'
 	} as Dashboard;
 	store.widgets = [widget('a', at(0)), widget('b', at(4))];
@@ -248,6 +249,25 @@ describe('animation autoplay', () => {
 		updateDashboard.mockRejectedValue(new Error('offline'));
 		await expect(store.setAutoplayAnimations(true)).rejects.toThrow('offline');
 		expect(store.autoplayAnimations).toBe(false);
+	});
+});
+
+describe('explicit media blur', () => {
+	it('is on by default, applies at once and saves', async () => {
+		expect(new DashboardStore().blurExplicit).toBe(true);
+		expect(store.blurExplicit).toBe(true);
+		updateDashboard.mockImplementation(async (_id, patch) => ({ ...store.dashboard!, ...patch }));
+		const saving = store.setBlurExplicit(false);
+		expect(store.blurExplicit).toBe(false);
+		await saving;
+		expect(updateDashboard).toHaveBeenCalledWith('d1', { blur_explicit: false });
+		expect(store.blurExplicit).toBe(false);
+	});
+
+	it('reverts when the server rejects it', async () => {
+		updateDashboard.mockRejectedValue(new Error('offline'));
+		await expect(store.setBlurExplicit(false)).rejects.toThrow('offline');
+		expect(store.blurExplicit).toBe(true);
 	});
 });
 

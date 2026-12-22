@@ -22,6 +22,16 @@ pub enum FeedMedia {
     Video(FeedVideo),
 }
 
+impl FeedMedia {
+    /// Marks the picture or video as explicit (see [`FeedImage::explicit`]).
+    pub fn explicit(self, explicit: bool) -> Self {
+        match self {
+            Self::Image(image) => Self::Image(image.explicit(explicit)),
+            Self::Video(video) => Self::Video(video.explicit(explicit)),
+        }
+    }
+}
+
 impl From<FeedImage> for FeedMedia {
     fn from(image: FeedImage) -> Self {
         Self::Image(image)
@@ -63,6 +73,12 @@ pub struct FeedImage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub animated: Option<bool>,
+    /// Whether the picture is explicit: the web app then shows it blurred, under
+    /// the word "Explicit", until it is clicked (unless the dashboard's "Blur
+    /// Explicit Media" is off).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub explicit: bool,
 }
 
 impl FeedImage {
@@ -73,6 +89,7 @@ impl FeedImage {
             height: None,
             alt: None,
             animated: None,
+            explicit: false,
         }
     }
 
@@ -89,6 +106,12 @@ impl FeedImage {
 
     pub fn animated(mut self, animated: bool) -> Self {
         self.animated = Some(animated);
+        self
+    }
+
+    /// Marks the picture as explicit (see [`FeedImage::explicit`]).
+    pub fn explicit(mut self, explicit: bool) -> Self {
+        self.explicit = explicit;
         self
     }
 }
@@ -152,6 +175,12 @@ pub struct FeedVideo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub audio: bool,
+    /// Whether the video is explicit: the web app then shows it blurred, under
+    /// the word "Explicit", until it is clicked (unless the dashboard's "Blur
+    /// Explicit Media" is off). One of sound alone has nothing to blur.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub explicit: bool,
 }
 
 impl FeedVideo {
@@ -168,6 +197,7 @@ impl FeedVideo {
             live: false,
             views: None,
             audio: false,
+            explicit: false,
         }
     }
 
@@ -191,6 +221,12 @@ impl FeedVideo {
     /// Marks it as sound alone (see [`FeedVideo::audio`]).
     pub fn audio(mut self, audio: bool) -> Self {
         self.audio = audio;
+        self
+    }
+
+    /// Marks the video as explicit (see [`FeedVideo::explicit`]).
+    pub fn explicit(mut self, explicit: bool) -> Self {
+        self.explicit = explicit;
         self
     }
 
@@ -254,6 +290,10 @@ mod tests {
                 .stream(true)
                 .audio(true)
                 .into(),
+            FeedImage::new("https://example.com/e.jpg")
+                .explicit(true)
+                .into(),
+            FeedMedia::from(FeedVideo::new("https://example.com/f.mp4")).explicit(true),
         ];
         let value = serde_json::to_value(&media).unwrap();
         assert_eq!(
@@ -276,7 +316,9 @@ mod tests {
                     "live": true,
                     "views": 31172
                 },
-                {"type": "video", "url": "/api/v1/media/x/28_2", "stream": true, "audio": true}
+                {"type": "video", "url": "/api/v1/media/x/28_2", "stream": true, "audio": true},
+                {"type": "image", "url": "https://example.com/e.jpg", "explicit": true},
+                {"type": "video", "url": "https://example.com/f.mp4", "explicit": true}
             ])
         );
         let back: Vec<FeedMedia> = serde_json::from_value(value).unwrap();

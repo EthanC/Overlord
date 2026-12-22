@@ -7,7 +7,7 @@ use ts_rs::TS;
 use super::{
     article::article_text,
     text::{TextContext, feed_text},
-    tweet::{Card, Media, PollCard, SummaryCard, Tweet, User, UserRef},
+    tweet::{Card, Media, Photo, PollCard, SummaryCard, Tweet, User, UserRef},
 };
 use crate::sources::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedImage, FeedLinkPreview, FeedMedia, FeedPoll,
@@ -254,13 +254,19 @@ fn reply(tweet: &Tweet) -> Option<FeedReply> {
     Some(FeedReply::new([to]).url(format!("https://x.com/{path}/status/{parent}")))
 }
 
+/// `photo` as a picture, with its size when X gives it; none without an
+/// `http(s)` address.
+fn picture(photo: &Photo) -> Option<FeedImage> {
+    let image = FeedImage::new(http(&photo.url)?);
+    Some(match (photo.width, photo.height) {
+        (Some(width), Some(height)) => image.size(width, height),
+        _ => image,
+    })
+}
+
 fn media(media: &Media) -> Vec<FeedMedia> {
     let photos = media.photos.iter().filter_map(|photo| {
-        let image = FeedImage::new(http(&photo.url)?);
-        let image = match (photo.width, photo.height) {
-            (Some(width), Some(height)) => image.size(width, height),
-            _ => image,
-        };
+        let image = picture(photo)?;
         Some(FeedMedia::from(match alt(&photo.alt_text) {
             Some(alt) => image.alt(alt),
             None => image,
@@ -502,14 +508,8 @@ fn link_preview<'a>(
     if let Some(site) = filled(&card.vanity_url) {
         preview = preview.site_name(site);
     }
-    if let Some(photo) = &card.photo
-        && let Some(url) = http(&photo.url)
-    {
-        let image = FeedImage::new(url);
-        preview = preview.image(match (photo.width, photo.height) {
-            (Some(width), Some(height)) => image.size(width, height),
-            _ => image,
-        });
+    if let Some(image) = card.photo.as_ref().and_then(picture) {
+        preview = preview.image(image);
     }
     if preview.title.is_none() && preview.description.is_none() && preview.image.is_none() {
         return (None, None);
@@ -524,9 +524,14 @@ fn poll(card: &PollCard) -> Option<FeedPoll> {
     let votes = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
     let total: u64 = card.options.iter().map(|option| option.votes_count).sum();
     let options = card.options.iter().map(|option| {
-        FeedPollOption::new()
+        let shown = FeedPollOption::new()
             .label(option.label.trim())
-            .votes(votes(option.votes_count))
+            .votes(votes(option.votes_count));
+        // X describes no choice's picture; the web app does, by the label.
+        match option.image.as_ref().and_then(picture) {
+            Some(image) => shown.image(image),
+            None => shown,
+        }
     });
     // One choice per voter on X, so the votes add up to the voters.
     Some(FeedPoll::new(options).total_votes(votes(total)))
@@ -853,6 +858,38 @@ mod tests {
             })
         );
         assert_eq!(post.link_preview, None);
+    }
+
+    #[test]
+    fn maps_the_pictures_of_a_polls_choices() {
+        let mut tweet = by_id("1900000000000000008");
+        let Some(Card::Poll(card)) = &mut tweet.card else {
+            panic!("expected a poll");
+        };
+        card.options[0].image = Some(Photo {
+            url: "https://pbs.twimg.com/card_img/8/a?format=jpg&name=orig".into(),
+            width: Some(1000),
+            height: Some(800),
+            ..Photo::default()
+        });
+        // No web address: no picture.
+        card.options[1].image = Some(Photo {
+            url: "javascript:alert(1)".into(),
+            ..Photo::default()
+        });
+        assert_eq!(
+            serde_json::to_value(post(&tweet).poll).unwrap(),
+            json!({
+                "options": [
+                    {"label": "Tabs", "votes": 30, "image": {
+                        "url": "https://pbs.twimg.com/card_img/8/a?format=jpg&name=orig",
+                        "width": 1000, "height": 800
+                    }},
+                    {"label": "Spaces", "votes": 12}
+                ],
+                "total_votes": 42
+            })
+        );
     }
 
     #[test]

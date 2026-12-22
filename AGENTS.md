@@ -836,8 +836,11 @@ Rules for source authors:
 - **Poll results go in `poll: Option<FeedPoll>`** (`sources/poll.rs`): the options of a poll
   the item asks, shown inside it below its text and gallery as a bar chart. Read-only: nobody
   votes from Overlord. Each `FeedPollOption` has an optional `label`, `emoji` (shown before the
-  label, or alone) and `votes`; the poll an optional `total_votes` (the number of voters) and
-  `ends_at`. Build it with `FeedPoll::new([FeedPollOption::new().label(..).emoji(..).votes(n),
+  label, or alone), `votes` and `image` (a `FeedImage`: a picture of the choice, shown as a
+  thumbnail before its bar, which opens it in the media viewer; without an `alt` the viewer
+  describes it by the option's label); the poll an optional `total_votes` (the number of
+  voters) and `ends_at`. Build it with
+  `FeedPoll::new([FeedPollOption::new().label(..).emoji(..).votes(n).image(FeedImage::new(..).size(w, h)),
   "Spaces".into()]).total_votes(n).ends_at(..)`. An option's share is of `total_votes` when it is
   at least every option's votes (so a poll with several choices per voter may add up to more
   than 100%), else of the options' votes added up; an option without `votes` has no bar. The
@@ -1009,7 +1012,13 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   for a day (up to 2000), so a post a later poll meets again costs no request. X's limit on
   that queue stops the lookups, not the search; a post X does not show, or twscrape cannot
   read, is not asked for again that day. `read_search_reply` hands each to the quoted post
-  that names it (`Tweet::attach_nested_quotes`). One lock serializes searches, home timelines and trends, since one account serves one request
+  that names it (`Tweet::attach_nested_quotes`). twscrape's `PollCard` keeps a poll's labels
+  and counts and drops the rest of X's card, so `"polls"` adds, by post id, what Overlord shows
+  of that (`_polls`, read off each page as X sent it, at no request): `images`, each choice's
+  picture as X gives it (`choiceN_image_original`'s `image_value`: `url`, `width`, `height`;
+  null for a choice without one), in the order of twscrape's options. `read_search_reply`
+  hands them to the poll of the post, or of the post it reposts
+  (`Tweet::attach_poll_extras`). One lock serializes searches, home timelines and trends, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1161,8 +1170,9 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   X also names a user as replied to on a post that merely starts with their `@handle` (a
   quote post, say), which has no "Replying to" line, keeps the handle in its text and costs
   no profile lookup. Videos use the
-  best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. twscrape does not
-  give a poll's end time, so polls show none.
+  best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. A poll
+  whose choices have pictures shows each as its option's `image` (the bridge's `"polls"`, X's
+  original size). twscrape does not give a poll's end time, so polls show none.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
@@ -1835,7 +1845,17 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   the numbers wrap below it. Below the rows: the total ("1,234 votes", only when the source
   gives it) and when voting ends ("Ends in 3 hours", "Ended 2 days ago", `pollTiming`; the date
   in a tooltip), kept current by the shared clock. The bar fills with `clip-path`, not `width`,
-  so updated counts ease (500 ms, none under reduced motion) without layout.
+  so updated counts ease (500 ms, none under reduced motion) without layout. An option with a
+  picture (`image`) has it as a thumbnail before its bar (`kit/PollPicture.svelte`: 40 px
+  square, `rounded-md`, cropped to fit, on `bg-muted`, its size from its classes and never
+  from the loaded picture): a button ("View picture of Tabs", `cursor-zoom-in`) that opens the
+  media viewer on the poll's pictures (`ShownPoll.images`, in the options' order, each
+  described by its `alt`, else by its option's label), at that option's, with the post's link
+  for Copy link (`PollResults`' `postUrl`). Being a button, it does not open the post. In a
+  poll with a picture the rows are 40 px high, and an option without one keeps an empty box in
+  its place, so the bars line up. A picture that fails to load is an `image-off` icon and no
+  button; an animated one plays only when the dashboard autoplays animations and the system
+  does not ask for reduced motion, as a link preview's does. Thumbnails have no tooltip.
 - **Post and profile links.** `postLink(url)` (`sources/kit/link.ts`) is an attachment: it
   marks the element `data-post-link` and opens the URL with `window.open(url, '_blank',
   'noopener,noreferrer')` on a primary or middle click, unless `opensPost` says no: the click
@@ -1981,8 +2001,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   1200x630 cover picture, some without a description or a site name (showing the host). About
   one in eight of the rest asks a question (its text) with a poll (`POLLS` in `demo.rs`): two to
   six options with a label, an emoji or both; most with votes and a total, some without a total,
-  a few without votes; closed, open or without an end time. Open polls gain votes with the
-  engagement updates. Every demo post, quoted post and author links to a made-up `example.com` page
+  a few without votes; closed, open or without an end time. Two of the polls picture their
+  options with generated 600x600 SVGs: one every option, one every option but its last ("None
+  of these"). Open polls gain votes with the engagement updates. Every demo post, quoted post and author links to a made-up `example.com` page
   (`https://example.com/@handle` and `.../posts/<id>`), and every demo author has an avatar
   picture: their initials on a gradient of their hue (a 256 px SVG data URL). Most demo authors
   carry badges (`badges` in `demo.rs`): a verified check (blue, or amber for an organization), a

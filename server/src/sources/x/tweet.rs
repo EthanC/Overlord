@@ -83,6 +83,22 @@ impl Tweet {
             original.attach_nested_quotes(quotes);
         }
     }
+
+    /// Gives this post's poll, and that of the post it reposts, what
+    /// twscrape left out of it, from `polls` (by post id): each choice's
+    /// picture, by the choices' order.
+    pub fn attach_poll_extras(&mut self, polls: &HashMap<String, PollExtras>) {
+        if let Some(Card::Poll(card)) = &mut self.card
+            && let Some(extras) = polls.get(&self.id)
+        {
+            for (option, image) in card.options.iter_mut().zip(&extras.images) {
+                option.image = image.clone();
+            }
+        }
+        if let Some(original) = &mut self.retweeted_tweet {
+            original.attach_poll_extras(polls);
+        }
+    }
 }
 
 /// A post's author. twscrape stands in a placeholder for an author X sent
@@ -247,6 +263,35 @@ pub struct PollOption {
     pub label: String,
     #[serde(deserialize_with = "nullable")]
     pub votes_count: u64,
+    /// The choice's picture, which twscrape leaves out: the bridge reads it
+    /// off X's page ([`Tweet::attach_poll_extras`]).
+    #[serde(skip)]
+    pub image: Option<Photo>,
+}
+
+/// What X's card for a poll holds that twscrape's `PollCard` drops, as the
+/// bridge reads it off the page (its `polls`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PollExtras {
+    /// Each choice's picture (X's `image_value`: `url`, `width`, `height`),
+    /// in the choices' order; none for a choice without one, or for one
+    /// that cannot be read.
+    #[serde(deserialize_with = "pictures")]
+    pub images: Vec<Option<Photo>>,
+}
+
+/// Reads a list of pictures, each one that is no picture as none: one odd
+/// entry must not cost the others, nor move them to another choice.
+fn pictures<'de, D>(deserializer: D) -> Result<Vec<Option<Photo>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let entries: Vec<serde_json::Value> = nullable(deserializer)?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| serde_json::from_value(entry).ok())
+        .collect())
 }
 
 /// An X Article: a long-form post with a title, a cover picture and

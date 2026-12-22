@@ -50,6 +50,8 @@ MAX_QUOTE_LOOKUPS = 10
 # later poll meets again costs no request.
 QUOTE_TTL = 24 * 60 * 60
 MAX_QUOTES = 2000
+# Most choices twscrape reads off a poll's card.
+MAX_POLL_CHOICES = 20
 
 _api = None
 # One request at a time: a second one would find the account busy.
@@ -131,9 +133,10 @@ async def search(args: str) -> str:
     `unauthorized`. `users` holds, by id, the profiles of the people the posts
     reply to that are known (see `_reply_profiles`); `quotes`, by id, the
     posts that quoted posts quote in turn and X left out (see
-    `_nested_quotes`); `budget`, X's rate limit on searches as its last
-    response told it (see `_budgets`; null before X has told one), by which
-    Overlord paces the feeds that refresh as often as X allows.
+    `_nested_quotes`); `polls`, by post id, what twscrape leaves out of the
+    posts' polls (see `_polls`); `budget`, X's rate limit on searches as its
+    last response told it (see `_budgets`; null before X has told one), by
+    which Overlord paces the feeds that refresh as often as X allows.
     """
     from twscrape.api import OP_SearchTimeline
 
@@ -184,7 +187,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
     from twscrape.models import parse_tweets
 
     since_id = options.get("since_id")
-    tweets = {}
+    tweets, polls = {}, {}
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -195,7 +198,9 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                 async for page in pages:
                     count += 1
                     known, new = False, 0
-                    ads = _promoted_ids(page)
+                    raw = page.json()
+                    ads = _promoted_ids(raw)
+                    polls.update(_polls(raw))
                     for tweet in parse_tweets(page):
                         if tweet.id in ads:
                             continue
@@ -223,6 +228,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "tweets": found,
         "users": users,
         "quotes": quotes,
+        "polls": polls,
         "budget": _budgets.get(queue),
     }
     return json.dumps(reply, default=_json_default)
@@ -276,12 +282,12 @@ async def _place_trends(place: int) -> list:
     return found[0].get("trends") or [] if found else []
 
 
-def _promoted_ids(page) -> set:
-    """The ids of the ads on a page: X puts them in the home timeline even when
-    asked for none (`includePromotedContent`), as entries whose content has
-    `promotedMetadata`. Being old posts, they would also stop the reading at
-    `since_id` early."""
-    found, stack = set(), [page.json()]
+def _promoted_ids(raw) -> set:
+    """The ids of the ads on a page (`raw`, as X sent it): X puts them in the
+    home timeline even when asked for none (`includePromotedContent`), as
+    entries whose content has `promotedMetadata`. Being old posts, they would
+    also stop the reading at `since_id` early."""
+    found, stack = set(), [raw]
     while stack:
         node = stack.pop()
         if isinstance(node, dict):
@@ -296,6 +302,48 @@ def _promoted_ids(page) -> set:
         elif isinstance(node, list):
             stack.extend(node)
     return found
+
+
+def _polls(raw) -> dict:
+    """What the polls on a page (`raw`, as X sent it) hold that twscrape's
+    `PollCard` drops, by the id of the post asking each (a reposted or quoted
+    post has its own): see `_poll`. A post's card is beside its `rest_id`."""
+    found, stack = {}, [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            card = node.get("card")
+            legacy = card.get("legacy") if isinstance(card, dict) else None
+            if isinstance(legacy, dict) and "rest_id" in node:
+                poll = _poll(legacy)
+                if poll:
+                    found[str(node["rest_id"])] = poll
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+def _poll(card: dict):
+    """What `card` (a card's `legacy`) holds of a poll beyond twscrape's
+    `PollCard`, or None when that is nothing: `images`, the picture of each
+    choice as X gives it (its `image_value`: `url`, `width`, `height`), None
+    for a choice without one. The choices are counted as twscrape counts
+    them, so the pictures are in the order of its options."""
+    values = {}
+    for binding in card.get("binding_values") or []:
+        if isinstance(binding, dict) and isinstance(binding.get("value"), dict):
+            values[binding.get("key")] = binding["value"]
+
+    images = []
+    for choice in range(1, MAX_POLL_CHOICES + 1):
+        if f"choice{choice}_label" not in values or f"choice{choice}_count" not in values:
+            break
+        # X sends each picture under several names, at the same size.
+        names = (f"choice{choice}_image_original", f"choice{choice}_image")
+        found = (values.get(name, {}).get("image_value") for name in names)
+        images.append(next((image for image in found if isinstance(image, dict)), None))
+    return {"images": images} if any(images) else None
 
 
 async def _reply_profiles(tweets) -> dict:

@@ -353,6 +353,10 @@ enum SearchReply {
         /// sent only the id with the quoted post.
         #[serde(default)]
         quotes: HashMap<String, Value>,
+        /// What twscrape leaves out of the posts' polls (each choice's
+        /// picture), by post id.
+        #[serde(default)]
+        polls: HashMap<String, Value>,
         /// The rate limit of the queue read, as X last told it.
         #[serde(default)]
         budget: Option<Value>,
@@ -373,6 +377,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
             tweets,
             users,
             quotes,
+            polls,
             budget,
         } => {
             // A profile that cannot be read leaves only its picture out.
@@ -385,12 +390,18 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
+            // And such a poll only its pictures.
+            let polls: HashMap<String, tweet::PollExtras> = polls
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
                     Ok(mut tweet) => {
                         tweet.attach_reply_profiles(&profiles);
                         tweet.attach_nested_quotes(&quotes);
+                        tweet.attach_poll_extras(&polls);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -587,6 +598,62 @@ mod tests {
         assert_eq!(nested(&tweets[2]).as_deref(), Some("sent"));
         assert_eq!(nested(&tweets[3]), None);
 
+        // So does what twscrape leaves out of a poll, by the post's id: each
+        // choice's picture, for a post's poll and that of the post it reposts.
+        let poll = json!({
+            "_type": "poll",
+            "options": [{"label": "A"}, {"label": "B"}, {"label": "C"}]
+        });
+        let reply = json!({
+            "status": "ok",
+            "tweets": [
+                {"id_str": "1", "card": poll},
+                {"id_str": "2", "retweetedTweet": {"id_str": "3", "card": poll}},
+                {"id_str": "4", "card": poll},
+                {"id_str": "5", "card": poll},
+                {"id_str": "6", "card": {"_type": "summary", "title": "T"}}
+            ],
+            "polls": {
+                // A picture that is none leaves the others with their choices;
+                // one more than there are choices is nobody's.
+                "1": {"images": [
+                    {"url": "https://pbs.twimg.com/a", "width": 600, "height": 400},
+                    null,
+                    "nonsense",
+                    {"url": "https://pbs.twimg.com/d"}
+                ]},
+                "3": {"images": [null, {"url": "https://pbs.twimg.com/b"}]},
+                "4": "nonsense",
+                "6": {"images": [{"url": "https://pbs.twimg.com/c"}]}
+            }
+        });
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply.to_string()).unwrap() else {
+            panic!("expected tweets");
+        };
+        let pictures = |tweet: &Tweet| -> Vec<Option<String>> {
+            let Some(tweet::Card::Poll(poll)) = &tweet.card else {
+                panic!("expected a poll");
+            };
+            let url = |option: &tweet::PollOption| Some(option.image.as_ref()?.url.clone());
+            poll.options.iter().map(url).collect()
+        };
+        assert_eq!(
+            pictures(&tweets[0]),
+            [Some("https://pbs.twimg.com/a".to_owned()), None, None]
+        );
+        let Some(tweet::Card::Poll(poll)) = &tweets[0].card else {
+            panic!("expected a poll");
+        };
+        let picture = poll.options[0].image.as_ref().unwrap();
+        assert_eq!((picture.width, picture.height), (Some(600), Some(400)));
+        assert_eq!(
+            pictures(tweets[1].retweeted_tweet.as_deref().unwrap()),
+            [None, Some("https://pbs.twimg.com/b".to_owned()), None]
+        );
+        assert_eq!(pictures(&tweets[2]), [None, None, None]);
+        assert_eq!(pictures(&tweets[3]), [None, None, None]);
+        assert!(matches!(tweets[4].card, Some(tweet::Card::Summary(_))));
+
         assert_eq!(
             parse_search_reply(r#"{"status": "rate_limited", "retry_after": 90}"#).unwrap(),
             SearchOutcome::RateLimited {
@@ -656,7 +723,10 @@ mod tests {
     /// account"), the post a post quotes (`quotes`, post id to post id: X
     /// sends the post a post quotes, and of the one that one quotes its id)
     /// and what asking for a post gives in place of it (`details`, post id to
-    /// "gone", "broken" or "no account"); `calls` reports what the bridge
+    /// "gone", "broken" or "no account"), and the cards X sends with posts
+    /// (`cards`, post id to a card's `legacy`; one whose name starts with
+    /// "poll" is a poll to twscrape, with a label and a count for each of its
+    /// `choices`); `calls` reports what the bridge
     /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
     /// response has X's rate-limit headers and uses one request of it; a page
     /// that is "nothing" is a response without posts, which twscrape does not
@@ -665,7 +735,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "limit": None}
 CALLS = []
 
 class NoAccountError(Exception):
@@ -713,7 +783,20 @@ class Tweet:
         date = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
         reply = self.inReplyToUser.dict() if self.inReplyToUser else None
         quote = self.quotedTweet.dict() if self.quotedTweet else None
-        return {"id": self.id, "id_str": str(self.id), "date": date, "rawContent": f"post {self.id}", "inReplyToUser": reply, "inReplyToTweetIdStr": self.inReplyToTweetIdStr, "quotedTweetIdStr": self.quotedTweetIdStr, "quotedTweet": quote, "retweetedTweet": None}
+        return {"id": self.id, "id_str": str(self.id), "date": date, "rawContent": f"post {self.id}", "inReplyToUser": reply, "inReplyToTweetIdStr": self.inReplyToTweetIdStr, "quotedTweetIdStr": self.quotedTweetIdStr, "quotedTweet": quote, "retweetedTweet": None, "card": self.card()}
+
+    def card(self):
+        """The post's card as twscrape reads it: of a poll, the choices'
+        labels and counts, and nothing else."""
+        card = SCRIPT["cards"].get(str(self.id))
+        if not card or not card["name"].startswith("poll"):
+            return None
+        values = {binding["key"]: binding["value"] for binding in card["binding_values"]}
+        options = []
+        while f"choice{len(options) + 1}_label" in values:
+            label = values[f"choice{len(options) + 1}_label"]["string_value"]
+            options.append({"label": label, "votesCount": 1})
+        return {"_type": "poll", "options": options, "finished": False}
 
 class Page:
     """A page of a timeline: its posts, and the ads among them as X marks them."""
@@ -730,7 +813,12 @@ class Page:
             "promotedMetadata": {},
             "tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": {"rest_id": str(id)}}},
         }}
-        return {"entries": [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads]}
+        # A post's card is beside its id; one with visibility results wraps both.
+        posts = [{"rest_id": str(id), "card": {"rest_id": f"card://{id}", "legacy": card}}
+                 for id, card in SCRIPT["cards"].items() if int(id) in self.ids()]
+        results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
+                   for post in posts]
+        return {"entries": [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads], "posts": results}
 
 def parse_tweets(page):
     # twscrape yields ads like any other post.
@@ -1169,6 +1257,84 @@ async def calls(args):
         assert_eq!(nested(search(1, None).await).as_object().unwrap().len(), 15);
         assert_eq!(details().await.len(), 5);
         script(json!({ "quotes": {} })).await;
+
+        // What twscrape leaves out of a poll is read off X's page: each
+        // choice's picture, under either of X's names for it, by the order
+        // of the choices twscrape counts.
+        let poll_pictures = |outcome: anyhow::Result<SearchOutcome>| -> Value {
+            let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
+                panic!("expected tweets");
+            };
+            tweets
+                .iter()
+                .filter_map(|tweet| {
+                    let Some(tweet::Card::Poll(poll)) = &tweet.card else {
+                        return None;
+                    };
+                    let pictures: Vec<Value> = poll
+                        .options
+                        .iter()
+                        .map(|option| match &option.image {
+                            Some(image) => json!([image.url, image.width, image.height]),
+                            None => Value::Null,
+                        })
+                        .collect();
+                    Some((tweet.id.clone(), json!(pictures)))
+                })
+                .collect()
+        };
+        let binding = |key: &str, value: Value| json!({ "key": key, "value": value });
+        let text = |text: &str| json!({ "type": "STRING", "string_value": text });
+        let image = |url: &str| {
+            json!({
+                "type": "IMAGE",
+                "image_value": { "url": url, "width": 600, "height": 400 }
+            })
+        };
+        script(json!({
+            "pages": [[3, 2, 1]],
+            "cards": {
+                "3": {"name": "poll_choice_images", "binding_values": [
+                    binding("choice1_label", text("A")),
+                    binding("choice1_count", text("1")),
+                    binding("choice1_image", image("https://pbs.twimg.com/card_img/3/small")),
+                    binding("choice1_image_original", image("https://pbs.twimg.com/card_img/3/a")),
+                    binding("choice1_image_color", json!({ "type": "IMAGE_COLOR" })),
+                    binding("choice2_label", text("B")),
+                    binding("choice2_count", text("1")),
+                    binding("choice3_label", text("C")),
+                    binding("choice3_count", text("1")),
+                    binding("choice3_image", image("https://pbs.twimg.com/card_img/3/c")),
+                    // X counts four choices whatever the poll has.
+                    binding("choice4_count", text("0")),
+                    binding("choice4_image", image("https://pbs.twimg.com/card_img/3/d"))
+                ]},
+                // A poll without pictures, and a card that is no poll.
+                "2": {"name": "poll2choice_text_only", "binding_values": [
+                    binding("choice1_label", text("A")),
+                    binding("choice1_count", text("1")),
+                    binding("choice2_label", text("B")),
+                    binding("choice2_count", text("1"))
+                ]},
+                "1": {"name": "summary", "binding_values": [
+                    binding("title", text("T")),
+                    binding("thumbnail_image_original", image("https://pbs.twimg.com/card_img/1/t"))
+                ]}
+            }
+        }))
+        .await;
+        assert_eq!(
+            poll_pictures(search(1, None).await),
+            json!({
+                "3": [
+                    ["https://pbs.twimg.com/card_img/3/a", 600, 400],
+                    null,
+                    ["https://pbs.twimg.com/card_img/3/c", 600, 400]
+                ],
+                "2": [null, null]
+            })
+        );
+        script(json!({ "cards": {} })).await;
 
         // The reply has X's rate limit on searches as its last response told
         // it: none until one does.

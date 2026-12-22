@@ -60,7 +60,7 @@
 	const linkPreview = $derived(payloadLinkPreview(record));
 	/**
 	 * A `poll` field (a `FeedPoll`, `server/src/sources/poll.rs`) shows its results inside the
-	 * item, below its text and gallery.
+	 * item, below its text and gallery, with the pictures its options have.
 	 */
 	const poll = $derived(payloadPoll(record));
 </script>
@@ -105,7 +105,7 @@
 			).slice(0, 400)}</pre>
 	{/if}
 	{#if poll}
-		<PollResults {poll} class="mt-1" />
+		<PollResults {poll} postUrl={safeUrl} class="mt-1" />
 	{/if}
 	{#if linkPreview}
 		<LinkPreview preview={linkPreview} class="mt-1" />

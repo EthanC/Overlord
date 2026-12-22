@@ -134,6 +134,45 @@ describe('feedPoll', () => {
 		});
 	});
 
+	it("reads the options' pictures, in order, for the media viewer", () => {
+		const poll = feedPoll({
+			options: [
+				{ label: 'Cover A', image: { url: 'https://example.com/a.jpg', width: 600, height: 400 } },
+				{ label: 'Neither' },
+				{ emoji: '🚀', image: { url: '/demo/b.gif', alt: ' A rocket ', animated: true } },
+				{ image: { url: 'data:image/png;base64,AAAA' } }
+			]
+		});
+		expect(poll?.options.map((option) => option.imageIndex)).toEqual([0, undefined, 1, 2]);
+		// A picture without a description is described by its option.
+		expect(poll?.images).toEqual([
+			{ type: 'image', url: 'https://example.com/a.jpg', width: 600, height: 400, alt: 'Cover A' },
+			{ type: 'image', url: '/demo/b.gif', alt: 'A rocket', animated: true },
+			{ type: 'image', url: 'data:image/png;base64,AAAA', alt: 'Option 4' }
+		]);
+	});
+
+	it('shows no picture that is unsafe or malformed', () => {
+		const poll = feedPoll({
+			options: [
+				{ label: 'A', image: { url: 'javascript:alert(1)' } },
+				{ label: 'B', image: { url: 'data:text/html,<p>hi</p>' } },
+				{ label: 'C', image: 'https://example.com/c.jpg' },
+				{ label: 'D', image: { src: 'https://example.com/d.jpg' } },
+				{ label: 'E', image: null }
+			]
+		} as never);
+		expect(poll?.images).toBeUndefined();
+		expect(poll?.options.every((option) => option.imageIndex === undefined)).toBe(true);
+	});
+
+	it('takes a picture for an image whatever it says it is', () => {
+		const poll = feedPoll({
+			options: [{ label: 'A', image: { type: 'video', url: 'https://example.com/a.mp4' } }]
+		} as never);
+		expect(poll?.images).toEqual([{ type: 'image', url: 'https://example.com/a.mp4', alt: 'A' }]);
+	});
+
 	it('is none without options', () => {
 		for (const value of [
 			undefined,

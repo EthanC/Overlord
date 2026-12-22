@@ -1,8 +1,10 @@
 // Validation of poll results (`PollResults.svelte`): the options of a poll in an item, each with
-// its share of the votes, the total and when voting ends. Pure, so it is unit-tested.
+// its share of the votes and its picture, the total and when voting ends. Pure, so it is
+// unit-tested.
 
-import type { FeedPoll, JsonValue } from '#lib/api/types.ts';
+import type { FeedMedia, FeedPoll, JsonValue } from '#lib/api/types.ts';
 import { formatRelative } from '#lib/time.svelte.ts';
+import { galleryMedia } from './gallery';
 import { clamp } from './note';
 
 /** Most options shown; the rest are dropped. Mirrors `MAX_POLL_OPTIONS` in `server/src/sources/poll.rs`. */
@@ -27,11 +29,19 @@ export interface ShownPollOption {
 	percent?: number;
 	/** Whether it has the most votes (more than none); ties all lead. */
 	leading: boolean;
+	/** Where its picture is in the poll's `images`, when it has one that can be shown. */
+	imageIndex?: number;
 }
 
 /** A poll ready to show: at least one option. */
 export interface ShownPoll {
 	options: ShownPollOption[];
+	/**
+	 * The options' pictures, in the options' order, as the media viewer takes them: a click on
+	 * one opens them all. Each is described by its own `alt`, else by its option's label (or
+	 * emoji). Absent when no option has a picture.
+	 */
+	images?: FeedMedia[];
 	/** How many people voted, as the poll gives it. */
 	total?: number;
 	/** When voting ends or ended, an ISO date. */
@@ -50,6 +60,18 @@ const count = (value: unknown) =>
 	typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
 
 /**
+ * An option's picture (a `FeedImage`) that can be shown, or `undefined`: an image whatever the
+ * entry says it is, with a safe URL. Without a description of its own it gets `name`, the
+ * option's.
+ */
+function optionImage(value: unknown, name: string): FeedMedia | undefined {
+	if (!isRecord(value)) return undefined;
+	const [image] = galleryMedia([{ ...value, type: 'image' }] as JsonValue[]);
+	if (!image) return undefined;
+	return image.alt ? image : { ...image, alt: name };
+}
+
+/**
  * What the options' shares are of: `total` (the voters) when it is at least each option's votes,
  * so in a poll with several choices per voter the shares may add up to more than 100%; else the
  * options' votes added up.
@@ -64,7 +86,7 @@ function base(votes: (number | undefined)[], total: number | undefined): number 
 /**
  * A `FeedPoll` that can be shown, or `undefined`. Accepts anything: a poll without an `options`
  * array holding an object is none. Options past `MAX_POLL_OPTIONS` are dropped, labels put on one
- * line and cut short, and invalid counts or end times ignored.
+ * line and cut short, and invalid counts, end times or pictures ignored.
  */
 export function feedPoll(value: JsonValue | FeedPoll | undefined): ShownPoll | undefined {
 	if (!isRecord(value) || !Array.isArray(value.options)) return undefined;
@@ -72,12 +94,14 @@ export function feedPoll(value: JsonValue | FeedPoll | undefined): ShownPoll | u
 		.filter(isRecord)
 		.slice(0, MAX_POLL_OPTIONS)
 		.map((option, index) => {
-			const label = line(option.label, MAX_POLL_LABEL);
 			const emoji = line(option.emoji, MAX_POLL_EMOJI);
+			const label =
+				line(option.label, MAX_POLL_LABEL) ?? (emoji ? undefined : `Option ${index + 1}`);
 			return {
-				label: label ?? (emoji ? undefined : `Option ${index + 1}`),
+				label,
 				emoji,
-				votes: count(option.votes)
+				votes: count(option.votes),
+				image: optionImage(option.image, label ?? emoji ?? '')
 			};
 		});
 	if (entries.length === 0) return undefined;
@@ -88,7 +112,8 @@ export function feedPoll(value: JsonValue | FeedPoll | undefined): ShownPoll | u
 		total
 	);
 	const most = Math.max(0, ...entries.map((entry) => entry.votes ?? 0));
-	const options = entries.map(({ label, emoji, votes }): ShownPollOption => {
+	const images: FeedMedia[] = [];
+	const options = entries.map(({ label, emoji, votes, image }): ShownPollOption => {
 		const option: ShownPollOption = { leading: most > 0 && votes === most };
 		if (label) option.label = label;
 		if (emoji) option.emoji = emoji;
@@ -96,10 +121,12 @@ export function feedPoll(value: JsonValue | FeedPoll | undefined): ShownPoll | u
 			const share = of > 0 ? Math.min(1, votes / of) : 0;
 			Object.assign(option, { votes, share, percent: Math.round(share * 100) });
 		}
+		if (image) option.imageIndex = images.push(image) - 1;
 		return option;
 	});
 
 	const poll: ShownPoll = { options };
+	if (images.length > 0) poll.images = images;
 	if (total !== undefined) poll.total = total;
 	const endsAt = typeof value.ends_at === 'string' ? value.ends_at : undefined;
 	if (endsAt && Number.isFinite(Date.parse(endsAt))) poll.endsAt = endsAt;

@@ -101,7 +101,7 @@
 				<Gallery media={shown.media} postUrl={shown.url} class="mt-1.5" />
 			{/if}
 			{#if shown.poll}
-				<PollResults poll={shown.poll} class="mt-1.5" />
+				<PollResults poll={shown.poll} postUrl={shown.url} class="mt-1.5" />
 			{/if}
 			{#if shown.linkPreview}
 				<LinkPreview preview={shown.linkPreview} class="mt-1.5" />

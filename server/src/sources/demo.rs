@@ -20,8 +20,9 @@
 //! block quote. About one post in four without a gallery links to a made-up
 //! article, shown as a link preview (mostly with a generated cover picture).
 //! About one post in eight without a gallery or link asks a question with a
-//! poll, shown as its results: options with a label, an emoji or both, open
-//! or closed, its votes growing while it is open.
+//! poll, shown as its results: options with a label, an emoji or both (and, in
+//! two of the polls, a picture), open or closed, its votes growing while it is
+//! open.
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -849,8 +850,17 @@ fn link_preview() -> Option<FeedLinkPreview> {
 /// A demo poll's option: its emoji and its label.
 type PollChoice = (Option<&'static str>, Option<&'static str>);
 
-/// The demo polls: a question and its options.
-const POLLS: &[(&str, &[PollChoice])] = &[
+/// Which of a demo poll's options have a picture.
+#[derive(Clone, Copy, PartialEq)]
+enum Pictures {
+    None,
+    All,
+    /// The last option is for none of the others, and has none.
+    AllButLast,
+}
+
+/// The demo polls: a question, its options and which of them are pictured.
+const POLLS: &[(&str, &[PollChoice], Pictures)] = &[
     (
         "Tabs or spaces?",
         &[
@@ -858,6 +868,7 @@ const POLLS: &[(&str, &[PollChoice])] = &[
             (None, Some("Spaces")),
             (Some("🤷"), Some("Whatever the formatter says")),
         ],
+        Pictures::None,
     ),
     (
         "How are you feeling about the release?",
@@ -867,6 +878,7 @@ const POLLS: &[(&str, &[PollChoice])] = &[
             (Some("🔥"), None),
             (Some("😴"), None),
         ],
+        Pictures::None,
     ),
     (
         "Which language should the next workshop cover?",
@@ -878,6 +890,7 @@ const POLLS: &[(&str, &[PollChoice])] = &[
             (None, Some("Zig")),
             (None, Some("Something else (tell me in the replies)")),
         ],
+        Pictures::None,
     ),
     (
         "Coffee or tea while debugging?",
@@ -886,6 +899,7 @@ const POLLS: &[(&str, &[PollChoice])] = &[
             (Some("🍵"), Some("Tea")),
             (Some("💧"), Some("Water, I'm fine")),
         ],
+        Pictures::None,
     ),
     (
         "Ship it on a Friday?",
@@ -894,6 +908,7 @@ const POLLS: &[(&str, &[PollChoice])] = &[
             (Some("❌"), Some("No")),
             (Some("👀"), Some("Only with a rollback plan")),
         ],
+        Pictures::None,
     ),
     (
         "Best time for the team sync?",
@@ -904,8 +919,31 @@ const POLLS: &[(&str, &[PollChoice])] = &[
             (None, Some("16:30")),
             (None, Some("Can it be an email?")),
         ],
+        Pictures::None,
+    ),
+    (
+        "Which cover should the release notes use?",
+        &[
+            (None, Some("Cover A")),
+            (None, Some("Cover B")),
+            (None, Some("Cover C")),
+        ],
+        Pictures::All,
+    ),
+    (
+        "Where should the team offsite go?",
+        &[
+            (Some("🏔️"), Some("Mountains")),
+            (Some("🏖️"), Some("Coast")),
+            (Some("🏙️"), Some("City")),
+            (None, Some("None of these")),
+        ],
+        Pictures::AllButLast,
     ),
 ];
+
+/// Width and height of the picture of a demo poll's option, in pixels.
+const POLL_PICTURE: u32 = 600;
 
 /// How a demo poll's voting goes: closed (it ended up to 3 days ago), open
 /// (it ends 10 minutes to 3 days from now) or open-ended (no end time).
@@ -919,15 +957,24 @@ fn poll_end(published_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
 
 /// For about one post in eight: a question (the post's text) and its poll's
 /// results, from the demo [`POLLS`]. Most give each option's votes and the
-/// total; some only the options' votes, a few no votes at all.
+/// total; some only the options' votes, a few no votes at all. A poll that
+/// pictures its options gives each a generated square picture.
 fn poll(published_at: DateTime<Utc>) -> Option<(&'static str, FeedPoll)> {
     if fastrand::u8(..8) != 0 {
         return None;
     }
-    let (question, choices) = POLLS[fastrand::usize(..POLLS.len())];
+    let (question, choices, pictures) = POLLS[fastrand::usize(..POLLS.len())];
     let counted = fastrand::u8(..10) != 0;
-    let options = choices.iter().map(|&(emoji, label)| {
+    let pictured = match pictures {
+        Pictures::None => 0,
+        Pictures::All => choices.len(),
+        Pictures::AllButLast => choices.len() - 1,
+    };
+    let options = choices.iter().enumerate().map(|(index, &(emoji, label))| {
         let mut option = FeedPollOption::new();
+        if index < pictured {
+            option = option.image(picture_sized(POLL_PICTURE, POLL_PICTURE));
+        }
         if let Some(emoji) = emoji {
             option = option.emoji(emoji);
         }
@@ -1807,6 +1854,28 @@ mod tests {
                 .iter()
                 .any(|(_, p)| p.options.iter().any(|o| o.label.is_none()))
         );
+
+        // Some polls picture every option, some all but one, most none: each
+        // picture is a square SVG with its size and a description.
+        let pictured = |p: &FeedPoll| p.options.iter().filter(|o| o.image.is_some()).count();
+        assert!(polls.iter().any(|(_, p)| pictured(p) == p.options.len()));
+        assert!(
+            polls
+                .iter()
+                .any(|(_, p)| pictured(p) > 0 && pictured(p) < p.options.len())
+        );
+        assert!(polls.iter().any(|(_, p)| pictured(p) == 0));
+        for image in polls
+            .iter()
+            .flat_map(|(_, p)| p.options.iter().filter_map(|o| o.image.as_ref()))
+        {
+            assert!(image.url.starts_with("data:image/svg+xml,"));
+            assert_eq!(
+                (image.width, image.height),
+                (Some(POLL_PICTURE), Some(POLL_PICTURE))
+            );
+            assert!(image.alt.is_some());
+        }
     }
 
     #[test]
@@ -1819,7 +1888,7 @@ mod tests {
             let Some(FeedText::Plain(question)) = &post.body else {
                 panic!("a poll's question is plain text");
             };
-            assert!(POLLS.iter().any(|(q, _)| q == question));
+            assert!(POLLS.iter().any(|(q, ..)| q == question));
         }
     }
 

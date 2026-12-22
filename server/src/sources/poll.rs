@@ -9,6 +9,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::FeedImage;
+
 /// Most options the web app shows; it drops the rest. Keep in step with
 /// `MAX_POLL_OPTIONS` in `web/src/lib/sources/kit/poll.ts`.
 pub const MAX_POLL_OPTIONS: usize = 10;
@@ -55,6 +57,12 @@ pub struct FeedPollOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub votes: Option<u32>,
+    /// A picture of the choice, shown as a thumbnail before its bar; a click
+    /// opens it in the media viewer, with the other options' pictures.
+    /// Without an `alt`, the viewer describes it by the option's label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image: Option<FeedImage>,
 }
 
 impl FeedPoll {
@@ -94,6 +102,11 @@ impl FeedPollOption {
 
     pub fn votes(mut self, votes: u32) -> Self {
         self.votes = Some(votes);
+        self
+    }
+
+    pub fn image(mut self, image: FeedImage) -> Self {
+        self.image = Some(image);
         self
     }
 }
@@ -136,11 +149,27 @@ mod tests {
                 "ends_at": "2026-12-14T12:00:00Z"
             })
         );
+
+        let option = FeedPollOption::from("Cover A")
+            .image(FeedImage::new("https://example.com/a.jpg").size(600, 400));
+        assert_eq!(
+            serde_json::to_value(&option).unwrap(),
+            json!({
+                "label": "Cover A",
+                "image": {"url": "https://example.com/a.jpg", "width": 600, "height": 400}
+            })
+        );
     }
 
     #[test]
     fn reads_without_optional_fields() {
         let poll: FeedPoll = serde_json::from_value(json!({"options": [{}]})).unwrap();
         assert_eq!(poll, FeedPoll::new([FeedPollOption::new()]));
+
+        let poll: FeedPoll = serde_json::from_value(json!({
+            "options": [{"label": "A", "image": {"url": "/demo/a.png"}}]
+        }))
+        .unwrap();
+        assert_eq!(poll.options[0].image, Some(FeedImage::new("/demo/a.png")));
     }
 }

@@ -1,0 +1,2 @@
+# Keep the brand documents' HTML views out of GitHub's language statistics.
+brand/** linguist-documentation

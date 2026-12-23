@@ -43,6 +43,8 @@
 		animated?: boolean;
 		/** Whether the image is explicit and still blurred: a click then asks for `onreveal`. */
 		concealed?: boolean;
+		/** Whether the image could not be loaded; set by the component, read by the viewer. */
+		failed?: boolean;
 		/** The image is to be revealed. */
 		onreveal?: () => void;
 		/** A swipe asked for the next (1) or previous (-1) image. */
@@ -57,6 +59,7 @@
 		playing = true,
 		animated = false,
 		concealed = false,
+		failed = $bindable(false),
 		onreveal,
 		onswipe
 	}: Props = $props();
@@ -69,8 +72,9 @@
 		return animatedImage.capture();
 	}
 
-	// The viewer keeps its binding across images; each image starts unzoomed.
+	// The viewer keeps its bindings across images; each image starts unzoomed, and yet to load.
 	zoomed = false;
+	failed = false;
 	/** Whether the image is being dragged. */
 	let dragging = $state(false);
 
@@ -86,7 +90,6 @@
 			(image.width && image.height ? { width: image.width, height: image.height } : null)
 	);
 	let loaded = $state(false);
-	let failed = $state(false);
 
 	const fit = $derived(natural ? fitScale(natural, area) : 1);
 	const base = $derived<Size | null>(
@@ -204,8 +207,9 @@
 			class="pointer-events-none absolute top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 text-muted-foreground"
 		/>
 	{/if}
-	<!-- The box zooms and pans; the picture (or its still frame) fills it. -->
+	<!-- The box zooms and pans; the picture (or its still frame) fills it. `data-media`: the viewer's panel shows while the mouse is on it. -->
 	<div
+		data-media
 		class={[
 			'absolute top-1/2 left-1/2 touch-none select-none',
 			// Clicks and the wheel zoom smoothly; a drag follows the pointer at once.

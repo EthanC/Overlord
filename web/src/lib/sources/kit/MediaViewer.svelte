@@ -10,8 +10,10 @@
 	Arrow keys, Home/End and swipes change the item; Escape or a click beside it closes the viewer.
 	For a video or an animated image, Space or K plays and pauses; for a video, J and L skip back and on, < and > change the speed
 	(`SpeedMenu`, kept from one video to the next), M mutes (unless it has no sound) and F toggles full screen, and while it
-	plays the controls fade out until the pointer moves. Mounted by the page
-	while open; loaded on demand.
+	plays the controls fade out until the pointer moves. The panel shows only while the mouse is
+	on the item or on the panel itself (`viewer-hover.ts`): on the space beside the item, on a
+	button there or out of the window, it fades out, so the picture shows whole. Mounted by the
+	page while open; loaded on demand.
 
 	An explicit item not revealed where its gallery is (`explicit.svelte.ts`: there or here) is
 	blurred under the word "Explicit", as is its thumbnail: a click on it, the button over it,
@@ -51,6 +53,7 @@
 	import VideoControls from './VideoControls.svelte';
 	import ViewerVideo from './ViewerVideo.svelte';
 	import { mediaViewer } from './viewer.svelte.ts';
+	import { trackHover } from './viewer-hover';
 	import ZoomableImage from './ZoomableImage.svelte';
 
 	/**
@@ -139,6 +142,20 @@
 			immersive && 'pointer-events-none invisible opacity-0'
 		)
 	);
+
+	/** Whether the picture shown could not be loaded. */
+	let imageFailed = $state(false);
+	/** Whether the item could not be loaded: there is then nothing of it to point at. */
+	const broken = $derived(item?.type === 'video' ? !!shownVideo?.failed : imageFailed);
+	/** Whether the panel is to make way: the mouse rests off the item and the panel, and the keyboard is not in it. */
+	let away = $state(false);
+	/**
+	 * The panel makes way for the item while the mouse is elsewhere. It is out of sight only: in
+	 * its place, so pointing there brings it back, and with its controls, so Tab reaches them
+	 * (which brings it back too).
+	 */
+	const panelAway = $derived(away && !broken && 'opacity-0');
+	const hoverTracking = (element: HTMLElement) => trackHover(element, (value) => (away = value));
 
 	let content = $state<HTMLElement | null>(null);
 
@@ -410,6 +427,7 @@
 		{onkeydown}
 		{@attach closeOnBackdrop}
 		{@attach idleTracking}
+		{@attach hoverTracking}
 	>
 		<span class="sr-only" aria-live="polite">{copied ? 'Link copied to the clipboard' : ''}</span>
 		<Dialog.Title class="sr-only">
@@ -436,6 +454,7 @@
 				<ZoomableImage
 					bind:this={zoomable}
 					bind:zoomed
+					bind:failed={imageFailed}
 					image={item}
 					playing={!badge || animationPlaying}
 					animated={!!badge}
@@ -485,14 +504,16 @@
 		{/if}
 
 		{#if item && (item.alt || count > 1 || ((item.type === 'video' || badge) && !hidden))}
-			<!-- Floating panel over the item: playback controls, description and thumbnails. Hidden while immersive. -->
+			<!-- Floating panel over the item: playback controls, description and thumbnails. Hidden while immersive, and while the mouse is elsewhere. -->
 			<div
 				class={cn(
 					'absolute bottom-4 left-1/2 flex max-w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2 rounded-xl bg-popover/90 p-2 text-popover-foreground shadow-lg ring-1 ring-foreground/10 supports-backdrop-filter:backdrop-blur-md',
 					item.type === 'video' && !hidden ? 'w-[min(42rem,calc(100%-2rem))]' : 'w-max',
-					chromeHidden
+					chromeHidden,
+					panelAway
 				)}
 				data-chrome
+				data-panel
 			>
 				{#if player}
 					<VideoControls {player}>

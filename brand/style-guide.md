@@ -748,7 +748,7 @@ What moves today, and stays (from a search of `web/src` at `73d209d`):
 | A post arriving | `feed/FeedWidget` | The list slides down by one transform while the row fades in, over the dashboard's `arrival_ms`, `cubicOut`. The first page's rows cascade in, 60 ms apart |
 | A list reordering | `list/ListWidget` | Rows slide to their new places over `arrival_ms`, `cubicOut` |
 | A poll's bars | `kit/PollResults` | Fill by `clip-path` in 500 ms, Tailwind's `ease-out` |
-| The media viewer | `kit/MediaViewer`, `ViewerVideo`, `ZoomableImage` | Zooming eases over 200 ms; its controls fade out while a video plays |
+| The media viewer | `kit/MediaViewer`, `ViewerVideo`, `ZoomableImage` | Zooming eases over 200 ms; its controls fade out while a video plays, and its panel, by the same fade, while the mouse is off the item |
 | Inline players and galleries | `kit/GalleryVideo`, `VolumeMenu`, `Gallery` | A play button and the time fading in over 120 ms, the volume flyout over 150 ms, a play button and a tile answering the pointer |
 | Links and quoted posts | `kit/RichSpans`, `QuotedPost` | A colour change on hover |
 | The grid | `app.css`, `grid/Grid`, `GridGuides`, `AddCellButton` | Resize handles fade in over 80 ms, linear. The guides fade over 200 ms and their bright spot follows the pointer. The "+" glides between cells in 120 to 150 ms. gridstack slides widgets aside while one is dragged or resized |

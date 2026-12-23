@@ -2250,7 +2250,21 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   the description (alt text) and the thumbnails (videos marked with a play glyph). While a
   picture or video is zoomed in, the panel, previous/next, Download, Save frame and Copy link fade out (only Close stays; the
   viewer keeps the focus a hidden control had), and they return once it is zoomed all the way
-  out. Arrow keys, Home/End and swipes (unzoomed) change the item, stopping at the first and
+  out. The panel also makes way while the mouse is off the item (`kit/viewer-hover.ts`), so a
+  picture shows whole without zooming: it shows only while the mouse is on the picture or
+  video (`data-media`) or on the panel itself (`data-panel`, shown or not, so a panel below a
+  wide picture can be reached; its open speed menu holds it too). On the space beside the
+  item, on previous/next or the buttons at the top, or out of the window, it fades out after
+  250 ms (`AWAY_MS`, the time to cross from a wide picture to its panel) and is back at once.
+  It follows `pointerover`, not every move. Hidden so, it is only transparent: it keeps its
+  place and its controls, and it shows while one of them has the focus a key press moved
+  there (Tab, or the key that closed its menu; not `:focus-visible`, which a clicked
+  thumbnail gets too once an arrow key changes the item; a control removed with the focus
+  sends no event, so that focus is looked at every `AWAY_MS` while it alone holds the
+  panel). Nothing hides before the mouse
+  first moves (a viewer driven by the keyboard keeps its panel), for a touch or a pen (a
+  touch brings it back), or for an item that failed to load, which has nothing to point at.
+  Arrow keys, Home/End and swipes (unzoomed) change the item, stopping at the first and
   last (previous/next are disabled there); Escape or a click beside the item closes it. Its
   state is the `mediaViewer` singleton (`kit/viewer.svelte.ts`); `+page.svelte` mounts the
   viewer while it is open, so it survives the feed row unmounting, and preloads it when idle.

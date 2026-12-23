@@ -274,6 +274,7 @@
 		loop={video.loop}
 		playsinline
 		aria-label={video.alt ?? 'Video'}
+		data-media
 		class={[
 			'absolute top-1/2 left-1/2 max-w-none touch-none select-none',
 			// The wheel zooms smoothly; a drag or pinch follows the pointer at once.

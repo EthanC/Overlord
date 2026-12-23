@@ -457,6 +457,10 @@ struct Found {
     /// The broadcasts and Spaces the posts' cards are for, by post id.
     #[serde(default)]
     broadcasts: HashMap<String, Value>,
+    /// X's translations of the posts' texts, by post id, where X sent one
+    /// with the post.
+    #[serde(default)]
+    translations: HashMap<String, Value>,
     /// The rate limit of the queue read, as X last told it.
     #[serde(default)]
     budget: Option<Value>,
@@ -473,6 +477,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 quotes,
                 polls,
                 broadcasts,
+                translations,
                 budget,
             } = *found;
             // A profile that cannot be read leaves only its picture out.
@@ -501,6 +506,11 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                     Some((id, playing))
                 })
                 .collect();
+            // And such a translation only itself: the post shows as written.
+            let translations: HashMap<String, tweet::Translation> = translations
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
@@ -509,6 +519,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_nested_quotes(&quotes);
                         tweet.attach_poll_extras(&polls);
                         tweet.attach_playing(&playing);
+                        tweet.attach_translations(&translations);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -832,6 +843,45 @@ mod tests {
             Some("2026-12-01T12:00:00+00:00")
         );
 
+        // And X's translation of a post's text, by the post's id: for a post,
+        // the post it reposts and the post it quotes. One that cannot be
+        // read is left out, and costs no post.
+        let reply = json!({
+            "status": "ok",
+            "tweets": [
+                {"id_str": "1"},
+                {"id_str": "2", "retweetedTweet": {"id_str": "3"}},
+                {"id_str": "4", "quotedTweet": {"id_str": "5"}},
+                {"id_str": "6"}
+            ],
+            "translations": {
+                "1": {"translation": "one", "source_language": "zh", "destination_language": "en",
+                    "entities": {"urls": [{"url": "https://t.co/a", "expanded_url": "https://example.com/a"}]}},
+                "3": {"translation": "three"},
+                "5": {"translation": "five", "entities": null},
+                "6": "nonsense"
+            }
+        });
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply.to_string()).unwrap() else {
+            panic!("expected tweets");
+        };
+        let said = |tweet: &Tweet| Some(tweet.translation.as_ref()?.translation.clone());
+        assert_eq!(said(&tweets[0]).as_deref(), Some("one"));
+        let one = tweets[0].translation.as_ref().unwrap();
+        assert_eq!(one.source_language.as_deref(), Some("zh"));
+        assert_eq!(one.entities.urls[0].url, "https://t.co/a");
+        assert_eq!(said(&tweets[1]), None);
+        assert_eq!(
+            said(tweets[1].retweeted_tweet.as_deref().unwrap()).as_deref(),
+            Some("three")
+        );
+        assert_eq!(
+            said(tweets[2].quoted_tweet.as_deref().unwrap()).as_deref(),
+            Some("five")
+        );
+        assert_eq!(tweets.len(), 4);
+        assert_eq!(said(&tweets[3]), None);
+
         assert_eq!(
             parse_search_reply(r#"{"status": "rate_limited", "retry_after": 90}"#).unwrap(),
             SearchOutcome::RateLimited {
@@ -946,7 +996,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "limit": None}
 CALLS = []
 
 class NoAccountError(Exception):
@@ -1024,16 +1074,40 @@ class Page:
             "promotedMetadata": {},
             "tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": {"rest_id": str(id)}}},
         }}
-        # A post's card is beside its id; one with visibility results wraps both.
-        posts = [{"rest_id": str(id), "card": {"rest_id": f"card://{id}", "legacy": card}}
-                 for id, card in SCRIPT["cards"].items() if int(id) in self.ids()]
+        # A post's card is beside its id, and so is X's translation of it (a
+        # quoted post's too); one with visibility results wraps them all.
+        shown = [str(id) for id in self.ids()]
+        shown += [str(SCRIPT["quotes"][id]) for id in shown if id in SCRIPT["quotes"]]
+        posts = [raw_post(id) for id in shown if id in SCRIPT["cards"] or id in SCRIPT["translations"]]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
         return {"entries": [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads], "posts": results}
 
+def raw_post(id):
+    """The post `id` as X sends it: what the script says is beside its id."""
+    post = {"rest_id": str(id)}
+    if str(id) in SCRIPT["cards"]:
+        post["card"] = {"rest_id": f"card://{id}", "legacy": SCRIPT["cards"][str(id)]}
+    if str(id) in SCRIPT["translations"]:
+        post["grok_translated_post_with_availability"] = SCRIPT["translations"][str(id)]
+    return post
+
 def parse_tweets(page):
     # twscrape yields ads like any other post.
     return [Tweet(id) for id in page.ids()]
+
+class Detail:
+    """X's reply to a post asked for by its id."""
+    def __init__(self, id, outcome):
+        self.id, self.outcome = id, outcome
+
+    def json(self):
+        return {"data": {"tweetResult": {"result": raw_post(self.id)}}}
+
+def parse_tweet(reply, twid):
+    if reply.outcome == "broken":
+        raise KeyError("rest_id")
+    return None if reply.outcome == "gone" else Tweet(twid)
 
 class Account:
     def __init__(self, active=True, lock_seconds=None, error_msg=None, queue="SearchTimeline"):
@@ -1128,14 +1202,12 @@ class API:
             raise NoAccountError("No account available for queue UserByRestId")
         return User(uid, picture) if picture else None
 
-    async def tweet_details(self, twid):
+    async def tweet_details_raw(self, twid):
         CALLS.append({"tweet_details": twid})
         outcome = SCRIPT["details"].get(str(twid))
         if outcome == "no account":
             raise NoAccountError("No account available for queue TweetDetail")
-        if outcome == "broken":
-            raise KeyError("rest_id")
-        return None if outcome == "gone" else Tweet(twid)
+        return Detail(twid, outcome)
 
     async def _gql_item(self, op, kv, ft=None, toggles=None):
         CALLS.append({"op": op, "kv": kv})
@@ -1191,7 +1263,7 @@ async def calls(args):
                 .load(
                     "twscrape.models",
                     "twscrape_models_stub.py",
-                    "from twscrape import parse_tweets",
+                    "from twscrape import parse_tweet, parse_tweets",
                 )
                 .unwrap();
             runtime
@@ -1587,6 +1659,66 @@ async def calls(args):
             })
         );
         script(json!({ "cards": {} })).await;
+
+        // X's translation of a post's text is read off the page, where X
+        // sent one: of a post, of the post it quotes, and of the post that
+        // one quotes, off the reply asked for anyway.
+        let translated = |outcome: anyhow::Result<SearchOutcome>| -> Value {
+            let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
+                panic!("expected tweets");
+            };
+            let mut found = serde_json::Map::new();
+            for tweet in &tweets {
+                let quoted = tweet.quoted_tweet.as_deref();
+                let nested = quoted.and_then(|quoted| quoted.quoted_tweet.as_deref());
+                for post in [Some(tweet), quoted, nested].into_iter().flatten() {
+                    if let Some(translation) = &post.translation {
+                        let said = json!([translation.translation, translation.source_language]);
+                        found.insert(post.id.clone(), said);
+                    }
+                }
+            }
+            Value::Object(found)
+        };
+        let translation = |text: &str| {
+            json!({
+                "is_available": true,
+                "data": {
+                    "translation": text, "source_language": "ja", "destination_language": "en",
+                    "entities": {"hashtags": [], "symbols": [], "urls": [], "user_mentions": []},
+                    "associated_data": {}
+                }
+            })
+        };
+        script(json!({
+            "pages": [[3, 2, 1]],
+            "quotes": {"3": 40, "40": 400},
+            "translations": {
+                "3": translation("three"),
+                // One X has not made, and one that says nothing.
+                "2": {"is_available": false},
+                "1": translation(" "),
+                "40": translation("forty"),
+                "400": translation("four hundred")
+            }
+        }))
+        .await;
+        assert_eq!(
+            translated(search(1, None).await),
+            json!({
+                "3": ["three", "ja"], "40": ["forty", "ja"], "400": ["four hundred", "ja"]
+            })
+        );
+        assert_eq!(details().await, [json!(400)]);
+        // A post asked for is remembered with its translation; nothing is
+        // asked for the sake of one.
+        script(json!({ "translations": {} })).await;
+        assert_eq!(
+            translated(search(1, None).await),
+            json!({"400": ["four hundred", "ja"]})
+        );
+        assert_eq!(details().await, [] as [Value; 0]);
+        script(json!({ "quotes": {} })).await;
 
         // The reply has X's rate limit on searches as its last response told
         // it: none until one does.

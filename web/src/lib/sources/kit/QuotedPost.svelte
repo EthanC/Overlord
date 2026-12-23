@@ -8,7 +8,8 @@
      video in the cover's place, and named for what it is ("Broadcast by …", "Open Space").
      A quote that is unavailable shows `UnavailableQuote` instead. With `highlight`, what
      the search of the feed around it found is marked in its author's name and handle and in its
-     text.
+     text. A text that came with a translation shows that in its place (`PostText.svelte`)
+     while the post around it shows its translations.
 
      The post a quoted post quotes in turn (its own `quote`) shows at the foot of its card, laid
      out the same but smaller: no box of its own but a rule at its start, a 16 px avatar and its
@@ -23,12 +24,12 @@
 	import Gallery from './Gallery.svelte';
 	import { postLink } from './link';
 	import MarkedText from './MarkedText.svelte';
-	import { markMatches, type TermMatcher } from './match';
+	import type { TermMatcher } from './match';
 	import type { ShownUser } from './post-context';
+	import PostText from './PostText.svelte';
 	import ProfileLink from './ProfileLink.svelte';
 	import { quoteNouns, sameUser, type ShownQuote, type ShownQuotedPost } from './quote';
 	import UnavailableQuote from './UnavailableQuote.svelte';
-	import RichText from './RichText.svelte';
 	import Timestamp from './Timestamp.svelte';
 	import UserBadges from './UserBadges.svelte';
 	import ViewableAvatar from './ViewableAvatar.svelte';
@@ -43,11 +44,19 @@
 	}
 
 	let { quote, postAuthor, highlight, class: className }: Props = $props();
-
-	/** The text of `post`, with what the search found marked in it. */
-	const shownText = (post: ShownQuotedPost) =>
-		post.text && highlight ? markMatches(post.text, highlight) : post.text;
 </script>
+
+<!-- The text of `quote`, or its translation (`PostText`). `clip` cuts it to that many lines. -->
+{#snippet written(quote: ShownQuotedPost, clip: string | undefined)}
+	{#if quote.text}
+		<PostText
+			text={quote.text}
+			translation={quote.translation}
+			{highlight}
+			class={cn('text-sm break-words text-foreground/90', clip)}
+		/>
+	{/if}
+{/snippet}
 
 <!-- `quote`, as the card of the item by `around` or, `nested`, as the post inside that card,
      whose author is then `around`. -->
@@ -61,7 +70,6 @@
 		<UnavailableQuote {quote} class={className} />
 	{:else}
 		{@const author = quote.author}
-		{@const text = shownText(quote)}
 		{@const nouns = quoteNouns(quote)}
 		<!-- An article by the author of the post around it, which already names them. -->
 		{@const ownArticle = !!quote.title && sameUser(author, around)}
@@ -164,13 +172,9 @@
 						<EmojiText text={quote.title} />
 					{/if}
 				</p>
-				{#if text}
-					<RichText blocks={text} class={cn('text-sm break-words text-foreground/90', clip)} />
-				{/if}
+				{@render written(quote, clip)}
 			{:else}
-				{#if text}
-					<RichText blocks={text} class={cn('text-sm break-words text-foreground/90', clip)} />
-				{/if}
+				{@render written(quote, clip)}
 				{#if quote.media.length > 0}
 					<Gallery media={quote.media} postUrl={quote.url} class="mt-1 mb-0.5" />
 				{/if}

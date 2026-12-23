@@ -6,7 +6,7 @@ use crate::models::{Dashboard, DashboardTheme, WidgetMargin, WidgetRadius};
 macro_rules! columns {
     () => {
         "id, name, position, locked, widget_margin, widget_radius, animate_arrivals, arrival_ms,
-         autoplay_animations, blur_explicit, theme, created_at, updated_at"
+         autoplay_animations, blur_explicit, translate_posts, theme, created_at, updated_at"
     };
 }
 
@@ -86,6 +86,7 @@ pub struct DashboardChanges<'a> {
     pub arrival_ms: Option<i32>,
     pub autoplay_animations: Option<bool>,
     pub blur_explicit: Option<bool>,
+    pub translate_posts: Option<bool>,
     pub theme: Option<DashboardTheme>,
 }
 
@@ -106,6 +107,7 @@ pub async fn update(
          autoplay_animations = COALESCE($9, autoplay_animations),
          theme = COALESCE($10, theme),
          blur_explicit = COALESCE($11, blur_explicit),
+         translate_posts = COALESCE($12, translate_posts),
          updated_at = now()
          WHERE id = $1 AND user_id = $2 RETURNING ",
         columns!()
@@ -121,6 +123,7 @@ pub async fn update(
     .bind(changes.autoplay_animations)
     .bind(changes.theme)
     .bind(changes.blur_explicit)
+    .bind(changes.translate_posts)
     .fetch_optional(db)
     .await
 }

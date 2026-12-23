@@ -1,6 +1,6 @@
 <!--
 	The context menu of a feed's posts, in place of the browser's: copy the post's link, copy its
-	text. One menu serves the whole list (a menu per row would cost every row a Bits UI state):
+	text (the one it shows: its translation, or the text as written). One menu serves the whole list (a menu per row would cost every row a Bits UI state):
 	the list is its trigger, and the row under the pointer, found as the menu opens, is the post
 	it acts on. Outside a row (the list's footer) the browser's own menu shows. It opens on a
 	right click, the keyboard's context menu key and a long press on touch screens.
@@ -13,6 +13,7 @@
 	import type { FeedItem } from '#lib/api/types.ts';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.ts';
 	import { copyText } from '#lib/sources/kit/clipboard.ts';
+	import { useTranslations } from '#lib/sources/kit/translated.svelte.ts';
 	import { toasts } from '#lib/toasts.ts';
 	import { postCopy, rowIdAt, type PostCopy } from './post-menu';
 
@@ -25,8 +26,13 @@
 
 	let { items, children }: Props = $props();
 
-	/** What the menu copies: the post it was opened on; `null` outside a post. */
-	let post = $state<PostCopy | null>(null);
+	/** Which text each post of the widget shows: its translation, or the text as written. */
+	const translations = useTranslations();
+
+	/** The item the menu was opened on; `null` outside a post. */
+	let item = $state.raw<FeedItem | null>(null);
+	/** What the menu copies of it: its text as it shows when the menu's entry is picked. */
+	const post = $derived<PostCopy | null>(item ? postCopy(item, translations.shows(item.id)) : null);
 	/** The element focused before the menu opened, to return to when it closes. */
 	let returnFocus: HTMLElement | null = null;
 	let open = $state(false);
@@ -48,8 +54,7 @@
 		const list = event.currentTarget;
 		if (!(list instanceof Element)) return;
 		const id = rowIdAt(event.target, list);
-		const item = id === null ? undefined : items.find((candidate) => candidate.id === id);
-		post = item ? postCopy(item) : null;
+		item = (id === null ? undefined : items.find((candidate) => candidate.id === id)) ?? null;
 		returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	}
 

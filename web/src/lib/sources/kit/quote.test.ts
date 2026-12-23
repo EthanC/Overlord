@@ -120,6 +120,49 @@ describe('feedQuote', () => {
 		});
 	});
 
+	it("reads the translation of a quoted post's text, and of the post inside it", () => {
+		const quote = feedQuote({
+			author: { name: 'Ada' },
+			text: 'こんにちは',
+			translation: { text: 'Hello', source_language: 'ja' },
+			quote: {
+				author: { name: 'Bo' },
+				text: 'Hallo',
+				translation: { text: 'Hello', source_language: 'de' }
+			}
+		}) as ShownQuotedPost;
+		expect(quote.translation).toEqual({
+			text: [{ type: 'paragraph', spans: [{ text: 'Hello' }] }],
+			code: 'ja',
+			language: 'Japanese'
+		});
+		expect((quote.quote as ShownQuotedPost).translation?.language).toBe('German');
+
+		// None without a text to stand in for, and none that says nothing.
+		const media = [{ type: 'image', url: 'https://example.com/a.png' }];
+		const mediaOnly = feedQuote({
+			author: { name: 'Ada' },
+			media,
+			translation: { text: 'Hello' }
+		} as never) as ShownQuotedPost;
+		expect(mediaOnly.kind).toBe('post');
+		expect(mediaOnly.translation).toBeUndefined();
+		const empty = feedQuote({
+			author: { name: 'Ada' },
+			text: 'Hallo',
+			translation: { text: ' ' }
+		}) as ShownQuotedPost;
+		expect('translation' in empty).toBe(false);
+
+		// Cut like the text.
+		const long = feedQuote({
+			author: { name: 'Ada' },
+			text: 'Hallo',
+			translation: { text: 'word '.repeat(400) }
+		}) as ShownQuotedPost;
+		expect(plainText(long.translation!.text).length).toBeLessThanOrEqual(MAX_QUOTE_TEXT);
+	});
+
 	it('is unavailable without an author or without text or media', () => {
 		const unavailable = { kind: 'unavailable', reason: 'unknown' };
 		expect(feedQuote({ author: { name: 'Ada' } })).toEqual(unavailable);

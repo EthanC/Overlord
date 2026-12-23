@@ -62,6 +62,10 @@ pub struct Tweet {
     /// ([`Tweet::attach_playing`]).
     #[serde(skip)]
     pub playing: Option<Playing>,
+    /// X's translation of the post's text, which twscrape leaves out: the
+    /// bridge reads it off X's page ([`Tweet::attach_translations`]).
+    #[serde(skip)]
+    pub translation: Option<Translation>,
 }
 
 impl Tweet {
@@ -121,6 +125,20 @@ impl Tweet {
             .flatten()
         {
             inner.attach_playing(playing);
+        }
+    }
+
+    /// Gives this post, and every post inside it (the one it reposts, the
+    /// one it quotes, and theirs), X's translation of its text, from
+    /// `translations` (by post id). After [`Tweet::attach_nested_quotes`], so
+    /// that the post a quoted post quotes has its own.
+    pub fn attach_translations(&mut self, translations: &HashMap<String, Translation>) {
+        self.translation = translations.get(&self.id).cloned();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_translations(translations);
         }
     }
 }
@@ -311,6 +329,49 @@ pub struct PollExtras {
     /// does not say, or says it in a way that cannot be read.
     #[serde(deserialize_with = "lenient")]
     pub ends_at: Option<DateTime<Utc>>,
+}
+
+/// X's own translation of a post's text, as the bridge reads it off X's page
+/// (its `translations`, by post id; X's `data` of
+/// `grok_translated_post_with_availability`): into the language twscrape
+/// reads X in, English. X sends one with a post only when it has made it
+/// already, so many posts have none, and a post may get one on a later read.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Translation {
+    /// The text X displays of the post, translated: without the handles a
+    /// reply starts with and without the link for its media, but with the
+    /// `t.co` links the text itself holds.
+    #[serde(deserialize_with = "nullable")]
+    pub translation: String,
+    /// The language X took the post to be written in (`zh`, `ja`).
+    pub source_language: Option<String>,
+    /// The language it translated into (`en`).
+    pub destination_language: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub entities: TranslationEntities,
+}
+
+/// What X marks in a translated text. Only its links are read: the rest
+/// (handles, hashtags) is found in the text as in any post's.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TranslationEntities {
+    #[serde(deserialize_with = "nullable")]
+    pub urls: Vec<TranslationUrl>,
+}
+
+/// A link in a translated text, under the names X's own entities have.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct TranslationUrl {
+    /// The `t.co` link standing for it in the text.
+    #[serde(deserialize_with = "nullable")]
+    pub url: String,
+    /// Where it leads.
+    pub expanded_url: Option<String>,
+    /// How X displays it, e.g. `example.com/a…`.
+    pub display_url: Option<String>,
 }
 
 /// A broadcast (video) or a Space (an audio room) that a post's card is for,
@@ -844,5 +905,71 @@ mod tests {
             tweet.quoted_tweet.as_deref().unwrap().playing,
             Some(of("b"))
         );
+    }
+
+    #[test]
+    fn a_translation_goes_to_the_post_it_is_of() {
+        // As X sends it: more keys than are read, and some of them null.
+        let read =
+            |value: serde_json::Value| -> Translation { serde_json::from_value(value).unwrap() };
+        let whole = read(json!({
+            "translation": "Read https://t.co/abc",
+            "source_language": "ja",
+            "destination_language": "en",
+            "associated_data": {},
+            "entities": {
+                "hashtags": [], "symbols": [], "user_mentions": [],
+                "urls": [{
+                    "url": "https://t.co/abc", "expanded_url": "https://example.com/a",
+                    "display_url": "example.com/a", "indices": [5, 28]
+                }]
+            }
+        }));
+        assert_eq!(whole.translation, "Read https://t.co/abc");
+        assert_eq!(whole.source_language.as_deref(), Some("ja"));
+        assert_eq!(whole.destination_language.as_deref(), Some("en"));
+        assert_eq!(
+            whole.entities.urls,
+            [TranslationUrl {
+                url: "https://t.co/abc".into(),
+                expanded_url: Some("https://example.com/a".into()),
+                display_url: Some("example.com/a".into()),
+            }]
+        );
+        let bare = read(json!({"translation": "Hello", "source_language": null, "entities": null}));
+        assert_eq!(bare.source_language, None);
+        assert!(bare.entities.urls.is_empty());
+
+        let of = |text: &str| Translation {
+            translation: text.into(),
+            ..Translation::default()
+        };
+        let mut tweet: Tweet = serde_json::from_value(json!({
+            "id_str": "1",
+            "retweetedTweet": {"id_str": "2", "quotedTweet": {
+                "id_str": "3", "quotedTweet": {"id_str": "5"}
+            }},
+            "quotedTweet": {"id_str": "4"}
+        }))
+        .unwrap();
+        let translations = HashMap::from([
+            ("1".to_owned(), of("one")),
+            ("3".to_owned(), of("three")),
+            ("5".to_owned(), of("five")),
+        ]);
+        tweet.attach_translations(&translations);
+        assert_eq!(tweet.translation, Some(of("one")));
+        assert_eq!(tweet.quoted_tweet.as_deref().unwrap().translation, None);
+        let reposted = tweet.retweeted_tweet.as_deref().unwrap();
+        assert_eq!(reposted.translation, None);
+        let quoted = reposted.quoted_tweet.as_deref().unwrap();
+        assert_eq!(quoted.translation, Some(of("three")));
+        assert_eq!(
+            quoted.quoted_tweet.as_deref().unwrap().translation,
+            Some(of("five"))
+        );
+        // A read that finds none takes the one a post had.
+        tweet.attach_translations(&HashMap::new());
+        assert_eq!(tweet.translation, None);
     }
 }

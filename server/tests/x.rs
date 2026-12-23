@@ -27,7 +27,7 @@ use overlord::{
             TrendsRequest, TwscrapeApi, XApi, XHomeSource, XSearchSource, XStreams, XTrendsSource,
             post, stream,
             trends::{TrendMetadata, TrendUrl},
-            tweet::{TextLink, Tweet, User},
+            tweet::{TextLink, Translation, Tweet, User},
         },
     },
     state::AppState,
@@ -316,6 +316,61 @@ async fn polls_store_posts_and_resume_from_the_newest(pool: PgPool) {
     assert_rate_limited(&state, feed_id, 600).await;
     assert!(state.supervisor.is_running(feed_id));
     assert_eq!(items(&app, feed_id).await.len(), 4);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn a_post_takes_xs_translation_when_a_later_poll_reads_it_with_one(pool: PgPool) {
+    let written = |translation: Option<&str>| {
+        let mut tweet = tweet(101, 1, 0);
+        tweet.raw_content = "こんにちは".into();
+        tweet.translation = translation.map(|text| Translation {
+            translation: text.into(),
+            source_language: Some("ja".into()),
+            destination_language: Some("en".into()),
+            ..Translation::default()
+        });
+        tweet
+    };
+    let x = FakeX::new([
+        Ok(SearchOutcome::Tweets(vec![written(None)])),
+        Ok(SearchOutcome::Tweets(vec![written(Some("Hello"))])),
+    ]);
+
+    // X has not translated a post seconds old: it is stored as written.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "lang:ja" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 1).await);
+    assert!(is_ok(&state, feed_id).await);
+    let stored = items(&app, feed_id).await;
+    assert_eq!(stored[0]["payload"]["body"], "こんにちは");
+    assert_eq!(stored[0]["payload"].get("translation"), None);
+    assert!(saved_newest(&pool, feed_id, 101).await);
+    state.supervisor.shutdown().await;
+
+    // A later poll reads it again, with the translation X has made since: the
+    // stored post takes it, beside its text. Nothing was asked for it.
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 2).await);
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            items(&app, feed_id).await[0]["payload"]
+                .get("translation")
+                .is_some()
+        })
+        .await
+    );
+    let stored = items(&app, feed_id).await;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0]["payload"]["body"], "こんにちは");
+    assert_eq!(
+        stored[0]["payload"]["translation"],
+        json!({"text": "Hello", "source_language": "ja"})
+    );
+    assert_eq!(x.requests().len(), 2);
     state.supervisor.shutdown().await;
 }
 

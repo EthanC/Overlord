@@ -26,7 +26,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{FeedMedia, FeedText, FeedUser};
+use super::{FeedMedia, FeedText, FeedTranslation, FeedUser};
 
 /// Longest quoted text the web app shows, in characters; it cuts longer text
 /// short. Keep in step with `MAX_QUOTE_TEXT` in `web/src/lib/sources/kit/quote.ts`.
@@ -64,6 +64,11 @@ pub struct FeedQuote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text: Option<FeedText>,
+    /// The text in another language, as the upstream translated it: shown in
+    /// the text's place, which a button brings back ([`FeedTranslation`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub translation: Option<FeedTranslation>,
     /// The quoted post's pictures and videos, in order, shown as a gallery.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
@@ -121,6 +126,7 @@ impl FeedQuote {
             published_at: None,
             title: None,
             text: None,
+            translation: None,
             media: Vec::new(),
             quote: None,
             url: None,
@@ -136,6 +142,7 @@ impl FeedQuote {
             published_at: None,
             title: None,
             text: None,
+            translation: None,
             media: Vec::new(),
             quote: None,
             url: None,
@@ -161,6 +168,12 @@ impl FeedQuote {
 
     pub fn text(mut self, text: impl Into<FeedText>) -> Self {
         self.text = Some(text.into());
+        self
+    }
+
+    /// The text in another language, shown in its place.
+    pub fn translation(mut self, translation: FeedTranslation) -> Self {
+        self.translation = Some(translation);
         self
     }
 
@@ -215,6 +228,23 @@ mod tests {
                 "url": "https://example.com/posts/1"
             })
         );
+    }
+
+    #[test]
+    fn a_quote_holds_the_translation_of_its_text() {
+        let quote = FeedQuote::new(FeedUser::new("Ada Byte"))
+            .text("Hallo")
+            .translation(FeedTranslation::new("Hello").source_language("de"));
+        let value = serde_json::to_value(&quote).unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "author": {"name": "Ada Byte"},
+                "text": "Hallo",
+                "translation": {"text": "Hello", "source_language": "de"}
+            })
+        );
+        assert_eq!(serde_json::from_value::<FeedQuote>(value).unwrap(), quote);
     }
 
     #[test]

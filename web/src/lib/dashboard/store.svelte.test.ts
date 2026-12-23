@@ -79,6 +79,7 @@ beforeEach(() => {
 		arrival_ms: 300,
 		autoplay_animations: false,
 		blur_explicit: true,
+		translate_posts: true,
 		theme: 'system'
 	} as Dashboard;
 	store.widgets = [widget('a', at(0)), widget('b', at(4))];
@@ -268,6 +269,25 @@ describe('explicit media blur', () => {
 		updateDashboard.mockRejectedValue(new Error('offline'));
 		await expect(store.setBlurExplicit(false)).rejects.toThrow('offline');
 		expect(store.blurExplicit).toBe(true);
+	});
+});
+
+describe('post translation', () => {
+	it('is on by default, applies at once and saves', async () => {
+		expect(new DashboardStore().translatePosts).toBe(true);
+		expect(store.translatePosts).toBe(true);
+		updateDashboard.mockImplementation(async (_id, patch) => ({ ...store.dashboard!, ...patch }));
+		const saving = store.setTranslatePosts(false);
+		expect(store.translatePosts).toBe(false);
+		await saving;
+		expect(updateDashboard).toHaveBeenCalledWith('d1', { translate_posts: false });
+		expect(store.translatePosts).toBe(false);
+	});
+
+	it('reverts when the server rejects it', async () => {
+		updateDashboard.mockRejectedValue(new Error('offline'));
+		await expect(store.setTranslatePosts(false)).rejects.toThrow('offline');
+		expect(store.translatePosts).toBe(true);
 	});
 });
 

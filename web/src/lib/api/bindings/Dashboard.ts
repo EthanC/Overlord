@@ -35,6 +35,12 @@ autoplay_animations: boolean,
  */
 blur_explicit: boolean, 
 /**
+ * Whether a post that came with a translation shows it in place of its
+ * text at first; otherwise it shows as it was written. Either way the
+ * web app lets the reader switch a post between the two.
+ */
+translate_posts: boolean, 
+/**
  * Colour theme of the web app while it shows this dashboard.
  */
 theme: DashboardTheme, created_at: string, updated_at: string, };

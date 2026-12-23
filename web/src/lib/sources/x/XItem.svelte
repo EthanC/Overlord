@@ -2,7 +2,9 @@
 	Renders an `XPost` (payload type generated from server/src/sources/x/post.rs), the payload of
 	every X source: a post (`kit/Post.svelte`) with X's counts. Each X source points at this
 	component from its own `sources/<id>/index.ts`. In a widget whose `highlight_matches` option
-	is on (X Search offers it), the words its feed's search found the post by are marked.
+	is on (X Search offers it), the words its feed's search found the post by are marked. A post
+	X sent its translation with shows that in place of its text while the dashboard translates
+	posts.
 -->
 <script lang="ts">
 	import Bookmark from '@lucide/svelte/icons/bookmark';

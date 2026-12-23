@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { feedLinkPreview } from './link-preview';
 import { feedNote } from './note';
 import { feedPoll } from './poll';
-import { shownPost, UNKNOWN_AUTHOR, type PostFields } from './post';
+import { postTranslations, shownPost, UNKNOWN_AUTHOR, type PostFields } from './post';
 import { feedQuote } from './quote';
 import { feedText } from './rich-text';
+import { feedTranslation } from './translation';
 
 const AUTHOR = { name: 'Ada Byte', handle: 'adabyte', avatar_hue: 40 };
 
@@ -21,7 +22,8 @@ describe('shownPost', () => {
 			url: 'https://example.com/posts/1',
 			repost: { by: [{ name: 'Grace Loop' }] },
 			reply: { to: [{ name: 'Linus Core' }] },
-			body: 'Hello',
+			body: 'Hallo',
+			translation: { text: 'Hello', source_language: 'de' },
 			media: [{ type: 'image', url: 'https://example.com/a.png' }],
 			poll: { options: [{ label: 'Tabs', votes: 3 }, { label: 'Spaces' }] },
 			link_preview: { url: 'https://example.com/article', title: 'An article' },
@@ -40,7 +42,9 @@ describe('shownPost', () => {
 		expect(shown.author.badges).toHaveLength(1);
 		expect(shown.url).toBe('https://example.com/posts/1');
 		expect(shown.contexts.map((context) => context.kind)).toEqual(['repost', 'reply']);
-		expect(shown.body).toEqual(feedText('Hello'));
+		expect(shown.body).toEqual(feedText('Hallo'));
+		expect(shown.translation).toEqual(feedTranslation(post.translation));
+		expect(shown.translation?.language).toBe('German');
 		expect(shown.media).toHaveLength(1);
 		expect(shown.poll).toEqual(feedPoll(post.poll));
 		expect(shown.linkPreview).toEqual(feedLinkPreview(post.link_preview));
@@ -57,6 +61,7 @@ describe('shownPost', () => {
 			url: undefined,
 			contexts: [],
 			body: [],
+			translation: undefined,
 			media: [],
 			poll: undefined,
 			linkPreview: undefined,
@@ -65,6 +70,17 @@ describe('shownPost', () => {
 		});
 	});
 
+	it('shows a translation only of a text, and only one with text', () => {
+		const translation = { text: 'Hello', source_language: 'de' };
+		// A post without a body has nothing a translation could stand in for.
+		expect(shownPost({ author: AUTHOR, translation }).translation).toBeUndefined();
+		expect(shownPost({ author: AUTHOR, body: '  ', translation }).translation).toBeUndefined();
+		for (const odd of [{ text: ' ' }, 'Hello', null, 7]) {
+			const post = { author: AUTHOR, body: 'Hallo', translation: odd } as unknown as PostFields;
+			expect(shownPost(post).translation).toBeUndefined();
+		}
+		expect(shownPost({ author: AUTHOR, body: 'Hallo', translation }).translation).toBeDefined();
+	});
 	it('reads an author type of a source with a `FeedUser`’s fields', () => {
 		// The demo's: a required handle and hue.
 		const author: { name: string; handle: string; avatar_hue: number; avatar?: string } = {
@@ -97,5 +113,42 @@ describe('shownPost', () => {
 		expect(shown.poll).toBeUndefined();
 		expect(shown.note).toBeUndefined();
 		expect(shown.contexts).toEqual([]);
+	});
+});
+
+/** The languages of the translations a post quoting `quote` came with. */
+const quoting = (quote: PostFields['quote']) =>
+	postTranslations(shownPost({ author: AUTHOR, body: 'Hi', quote })).map(({ code }) => code);
+
+describe('postTranslations', () => {
+	const translation = { text: 'Hello', source_language: 'de' };
+
+	it("has the translation of the post's own text", () => {
+		const post = shownPost({ author: AUTHOR, body: 'Hallo', translation });
+		expect(postTranslations(post)).toEqual([post.translation]);
+		expect(postTranslations(shownPost({ author: AUTHOR, body: 'Hello' }))).toEqual([]);
+		// One that stands in for no text is none.
+		expect(postTranslations(shownPost({ author: AUTHOR, translation }))).toEqual([]);
+	});
+
+	it('has those of its quoted post and of the post inside that, after its own', () => {
+		const author = { name: 'Grace Loop' };
+		const inner = {
+			author,
+			text: 'こんにちは',
+			translation: { text: 'Hello', source_language: 'ja' }
+		};
+		expect(quoting({ author, text: 'Hallo', translation })).toEqual(['de']);
+		expect(quoting({ author, text: 'Hello' })).toEqual([]);
+		expect(quoting({ author, text: 'Hello', quote: inner })).toEqual(['ja']);
+		expect(quoting({ author, text: 'Hallo', translation, quote: inner })).toEqual(['de', 'ja']);
+		expect(quoting({ unavailable: 'deleted' })).toEqual([]);
+		const post = shownPost({
+			author: AUTHOR,
+			body: 'Hola',
+			translation: { text: 'Hello', source_language: 'es' },
+			quote: { author, text: 'Hallo', translation }
+		});
+		expect(postTranslations(post).map(({ code }) => code)).toEqual(['es', 'de']);
 	});
 });

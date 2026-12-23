@@ -5,7 +5,9 @@ Built into the server and run by its embedded Python (server/src/python.rs);
 takes one JSON string and returns one. The bridge maps nothing: tweets go back
 as twscrape's own models, and Rust turns them into posts; trends go back as X's
 own objects (twscrape's `Trend` model drops a story's picture and context), and
-Rust turns them into list items.
+Rust turns them into list items. What twscrape's models leave out of a post
+(a poll's pictures, a broadcast, X's translation of its text) goes back beside
+the posts as X gives it, by post id.
 """
 
 import asyncio
@@ -52,6 +54,14 @@ QUOTE_TTL = 24 * 60 * 60
 MAX_QUOTES = 2000
 # Most choices twscrape reads off a poll's card.
 MAX_POLL_CHOICES = 20
+# Where X puts its own translation of a post's text, beside the post's
+# `rest_id`: `{"is_available": ..., "data": {...}}`. twscrape asks for it (the
+# feature `responsive_web_grok_show_grok_translated_post`) into the language
+# it reads X in (its `x-twitter-client-language`, `en`), and drops it.
+TRANSLATION = "grok_translated_post_with_availability"
+# What is passed on of a translation's `data`: the text, the language X took
+# the post to be in and the one it translated into, and the links it marks.
+TRANSLATION_KEYS = ("translation", "source_language", "destination_language", "entities")
 # The cards of what plays: X's video broadcasts (the older Periscope card
 # among them) and Spaces, its audio rooms. A card's name ends with its kind.
 PLAYING_CARDS = {"broadcast": "broadcast", "periscope_broadcast": "broadcast", "audiospace": "space"}
@@ -202,7 +212,9 @@ async def search(args: str) -> str:
     `_nested_quotes`); `polls`, by post id, what twscrape leaves out of the
     posts' polls, their choices' pictures and their end (see `_poll`);
     `broadcasts`, by post id, the broadcasts and Spaces the posts' cards are
-    for, with what X tells of each (see `_playing`);
+    for, with what X tells of each (see `_playing`); `translations`, by post
+    id, X's own translations of the posts' texts, where X sent one (see
+    `_translations`);
     `budget`, X's rate limit on searches as its last response told it (see
     `_budgets`; null before X has told one), by which Overlord paces the
     feeds that refresh as often as X allows.
@@ -256,7 +268,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
     from twscrape.models import parse_tweets
 
     since_id = options.get("since_id")
-    tweets, polls, playing = {}, {}, {}
+    tweets, polls, playing, translations = {}, {}, {}, {}
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -275,6 +287,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                             polls[post] = poll
                         if plays:
                             playing[post] = plays
+                    translations.update(_translations(raw))
                     for tweet in parse_tweets(page):
                         if tweet.id in ads:
                             continue
@@ -296,7 +309,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         await _playing(playing)
         owners = [entry["owner"] for entry in playing.values() if entry.get("owner")]
         users = await _reply_profiles(tweets.values(), owners)
-        quotes = await _nested_quotes(tweets)
+        quotes = await _nested_quotes(tweets, translations)
 
     for entry in playing.values():
         owner = entry.pop("owner", None)
@@ -310,6 +323,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "quotes": quotes,
         "polls": polls,
         "broadcasts": playing,
+        "translations": translations,
         "budget": _budgets.get(queue),
     }
     return json.dumps(reply, default=_json_default)
@@ -446,6 +460,29 @@ def _cards(raw) -> list:
             legacy = card.get("legacy") if isinstance(card, dict) else None
             if isinstance(legacy, dict) and "rest_id" in node:
                 found.append((str(node["rest_id"]), legacy))
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+def _translations(raw) -> dict:
+    """X's translations of the posts on a page (`raw`, as X sent it), by post
+    id (a reposted or quoted post has its own): of each, the `TRANSLATION_KEYS`
+    of its `data`, as X gives them. X sends one only with a post it has
+    translated already (`is_available`): a post some minutes old in another
+    language than the account reads X in, mostly. Nothing is asked for: a post
+    without one may come with one on a later read."""
+    found, stack = {}, [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            held = node.get(TRANSLATION)
+            if isinstance(held, dict) and held.get("is_available") and "rest_id" in node:
+                data = held.get("data")
+                text = data.get("translation") if isinstance(data, dict) else None
+                if isinstance(text, str) and text.strip():
+                    found[str(node["rest_id"])] = {key: data.get(key) for key in TRANSLATION_KEYS}
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
@@ -663,15 +700,18 @@ async def _reply_profiles(tweets, also=()) -> dict:
     return found
 
 
-async def _nested_quotes(tweets: dict) -> dict:
+async def _nested_quotes(tweets: dict, translations: dict) -> dict:
     """The posts that the posts `tweets` quote (or the posts they repost
     quote) quote in turn, where X sent only their id, by that id: from the
     pages read (`tweets`, by post id) and earlier searches, else asked of X
-    with `tweet_details`, up to `MAX_QUOTE_LOOKUPS`. X's limit on that queue
-    leaves the rest for later: a post inside a quoted post is not worth
+    with `tweet_details_raw`, up to `MAX_QUOTE_LOOKUPS`. X's limit on that
+    queue leaves the rest for later: a post inside a quoted post is not worth
     failing the search. One X does not show, or twscrape cannot read, is not
-    asked for again while it is remembered."""
+    asked for again while it is remembered. X's translation of a post asked
+    for so, when its reply has one, joins `translations` (by post id), and is
+    remembered with the post."""
     from twscrape import NoAccountError
+    from twscrape.models import parse_tweet
 
     ids = []
     for tweet in tweets.values():
@@ -693,15 +733,22 @@ async def _nested_quotes(tweets: dict) -> dict:
                 continue
             lookups += 1
             try:
-                tweet = await _api.tweet_details(int(id))
+                # `tweet_details` (twscrape 0.21.1), keeping X's reply for
+                # what the model leaves out.
+                reply = await _api.tweet_details_raw(int(id))
+                tweet = parse_tweet(reply, int(id)) if reply else None
+                translation = _translations(reply.json()).get(id) if tweet else None
             except NoAccountError:
                 can_ask = False
                 continue
             except Exception:
                 tweet = None
-            entry = _keep(_quotes, MAX_QUOTES, id, _bare(tweet) if tweet else None)
+            kept = (_bare(tweet), translation) if tweet else None
+            entry = _keep(_quotes, MAX_QUOTES, id, kept)
         if entry[1] is not None:
-            found[id] = entry[1]
+            found[id], translation = entry[1]
+            if translation:
+                translations[id] = translation
     return found
 
 

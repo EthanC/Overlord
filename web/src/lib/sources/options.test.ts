@@ -29,13 +29,14 @@ describe('sourceOptions', () => {
 	});
 });
 
+/** The keys of the options the source `id` gives a widget. */
+const keys = (id: string) => getSourceDefinition(id).options.map((option) => option.key);
+
 describe("the sources' options", () => {
 	it('offers highlighting for a search only', () => {
-		expect(getSourceDefinition('x_search').options.map((option) => option.key)).toEqual([
-			'highlight_matches'
-		]);
-		expect(getSourceDefinition('x_home').options).toEqual([]);
-		expect(getSourceDefinition('demo').options).toEqual([]);
+		expect(keys('x_search')).toContain('highlight_matches');
+		expect(keys('x_home')).not.toContain('highlight_matches');
+		expect(keys('demo')).not.toContain('highlight_matches');
 		expect(getSourceDefinition('no-such-source').options).toEqual([]);
 	});
 

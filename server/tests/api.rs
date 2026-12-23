@@ -820,6 +820,38 @@ async fn sets_explicit_media_blur(pool: PgPool) {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+#[sqlx::test]
+async fn sets_post_translation(pool: PgPool) {
+    let (_, app) = setup(pool, common::registry()).await;
+    let dash = dashboard_id(&app).await;
+    let path = format!("/api/v1/dashboards/{dash}");
+
+    // Posts show their translations unless the dashboard says otherwise.
+    let (_, detail) = call(&app, "GET", &path, None).await;
+    assert_eq!(detail["dashboard"]["translate_posts"], true);
+
+    let body = json!({ "translate_posts": false });
+    let (status, body) = call(&app, "PATCH", &path, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["translate_posts"], false);
+    let (_, detail) = call(&app, "GET", &path, None).await;
+    assert_eq!(detail["dashboard"]["translate_posts"], false);
+
+    // Other updates leave it alone, and it leaves them.
+    let body = json!({ "blur_explicit": false, "locked": true });
+    let (_, body) = call(&app, "PATCH", &path, Some(body)).await;
+    assert_eq!(body["translate_posts"], false);
+
+    let body = json!({ "translate_posts": true });
+    let (_, body) = call(&app, "PATCH", &path, Some(body)).await;
+    assert_eq!(body["translate_posts"], true);
+    assert_eq!(body["blur_explicit"], false);
+
+    let body = json!({ "translate_posts": "yes" });
+    let (status, _) = call(&app, "PATCH", &path, Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
 /// Layouts are in the cells of one grid: 24 rows and, from the left, as many columns as
 /// the widest screen shows.
 #[sqlx::test]

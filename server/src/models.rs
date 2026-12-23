@@ -49,6 +49,10 @@ pub struct Dashboard {
     /// Whether media a source marks as explicit shows blurred until it is
     /// clicked; otherwise it shows as any other.
     pub blur_explicit: bool,
+    /// Whether a post that came with a translation shows it in place of its
+    /// text at first; otherwise it shows as it was written. Either way the
+    /// web app lets the reader switch a post between the two.
+    pub translate_posts: bool,
     /// Colour theme of the web app while it shows this dashboard.
     pub theme: DashboardTheme,
     pub created_at: DateTime<Utc>,

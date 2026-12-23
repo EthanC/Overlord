@@ -74,6 +74,7 @@ type OptimisticField =
 	| 'arrival_ms'
 	| 'autoplay_animations'
 	| 'blur_explicit'
+	| 'translate_posts'
 	| 'theme';
 
 export class DashboardStore {
@@ -332,6 +333,19 @@ export class DashboardStore {
 	/** Turns the blur of explicit media on or off. Applied at once; reverted if the server rejects it. */
 	setBlurExplicit(blur: boolean): Promise<void> {
 		return this.#setField('blur_explicit', blur);
+	}
+
+	/**
+	 * Whether a post that came with a translation shows it in place of its text at first; a
+	 * post's own button switches it either way.
+	 */
+	get translatePosts(): boolean {
+		return this.dashboard?.translate_posts ?? true;
+	}
+
+	/** Turns the translation of posts on or off. Applied at once; reverted if the server rejects it. */
+	setTranslatePosts(translate: boolean): Promise<void> {
+		return this.#setField('translate_posts', translate);
 	}
 
 	/** Colour theme of the page while it shows the dashboard. */

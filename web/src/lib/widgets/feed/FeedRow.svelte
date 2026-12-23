@@ -10,6 +10,7 @@
 
 	import type { Feed, FeedItem } from '#lib/api/types.ts';
 	import { provideRevealedOf } from '#lib/sources/kit/explicit.svelte.ts';
+	import { provideTranslationOf } from '#lib/sources/kit/translated.svelte.ts';
 	import type { SourceDefinition, SourceOptions } from '#lib/sources/types.ts';
 	import { DEFAULT_ROW_ESTIMATE, type Proximity } from './proximity';
 
@@ -33,6 +34,8 @@
 	// Explicit media revealed in this item is revealed in this item alone (a row is one item's:
 	// the list is keyed by id). Set here, since the content below comes and goes.
 	provideRevealedOf(untrack(() => item.id));
+	// Likewise which text the item shows, its translation or the text as written.
+	provideTranslationOf(untrack(() => item.id));
 
 	// After the first render the observer decides, not `eager`.
 	let near = $state(untrack(() => eager));

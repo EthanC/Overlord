@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.9 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Version:** 0.10 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -44,6 +44,7 @@ Three marks are used throughout:
 | The noun, "observation deck" | **Decided** | Yes (2026-12-21): the README's opening line. |
 | Core belief, positioning statement, trueline | **Decided:** confirmed as written (2026-12-14) | Not applicable: none is published. |
 | Explicit media, blurred until clicked | **Decided** in kind (2026-12-22); drawing *proposed* | Yes (2026-12-22): galleries and the media viewer, and a dashboard setting that turns it off. |
+| A post's translation, in place of its text | **Decided** (2026-12-22): the source's translations, a dashboard switch, a button on the post, the language in its tooltip. The button's icon and place *proposed* | Yes (2026-12-22): posts and quoted posts from X and the demo, a dashboard setting that turns it off, and a button on each such post. |
 
 ---
 
@@ -574,7 +575,7 @@ one does with the frame around other people's pictures.
 | Stock, AI-generated imagery | Banned |
 | Empty and error states | A mono line that states the fact. No picture, no icon |
 | Backgrounds | Black. No texture, gradient or picture behind the grid |
-| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media) |
+| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations) |
 
 ### Explicit media
 
@@ -595,6 +596,35 @@ explicit, its initial display state in the frontend is blurred with an "EXPLICIT
 
 It is not a warning of Overlord's and takes no semantic colour: the source said what the
 media is, and Overlord says so in one word.
+
+### Translations
+
+A post written in another language shows in English where its source sent a translation
+with it. Overlord puts no label on it: a button on the post switches it, and the button's
+tooltip says what it was translated from. **Decided**, 2026-12-22, in the maker's words:
+
+- "sourcing the translation from X itself rather than a third party", and "Show any
+  translations that are available to us, but do not make extra translation requests".
+- "Make translations a dashboard-level toggle, default to on/enabled."
+- "Add a button to posts to toggle between translation and original, do not show this button
+  on non-translated/translatable posts."
+- "Make copy post text copy whatever is being displayed at the time of click, the translation
+  or the original."
+- "Let's move the "translated from" text to the tooltip on the translate toggle button".
+
+| | Rule |
+|---|---|
+| What is translated | A post's text and a quoted post's, where the source sent a translation with the post. Overlord translates nothing itself, asks nobody to, and sends no post anywhere |
+| What is not | Names, handles, polls, link previews, articles, notes: the source sends none. A post without a translation shows as written, with no sign that one is missing |
+| What shows | The translation, in the text's place and in its type: it stands for what a person wrote, so it is Inter, `body`, `foreground`. No tint, no rule, no line under it |
+| The switch | "Translate Posts", a dashboard setting, on at first. Off, every post shows as written at first |
+| The button | On a post that came with a translation, of its own text or of a quoted post's, and on no other: one button for the post, which switches its text and its quoted posts' together. It shows whichever the dashboard's switch says, so a post can be read in translation with the switch off. Where it was switched, the post stays so until the page is loaded again or the dashboard's switch changes |
+| Its drawing *(proposed)* | A ghost icon button at the end of the post's author line, the size of a quoted post's "open" button, its icon (lucide's `languages`) in `muted-foreground`, the same whichever text shows. No colour, no fill, no badge |
+| Its tooltip | While the translation shows: "Translated from Japanese · Show original" (the language's English name; "Translated from Japanese and German" where a post's texts were in several; "Translated" alone when the source names none). While the text as written shows: "Show translation". The translator is not named. *Proposed:* the wording after the maker's "translated from" |
+| Copying | "Copy post text" copies the text that shows. Notifications give the text as written |
+| Motion | None. One text is there, then the other |
+
+The original is never lost: it stays in the post, one press away.
 
 ### The frame devices
 
@@ -1044,6 +1074,13 @@ Where this guide had to pick, or could not.
       (2026-12-22) and gave neither a strength nor a look. In the app: a blur of 8% of the
       shorter side, and the word as a `label` on the fill of a tile's badges. Both are the
       maker's to confirm or change.
+- [ ] **The translate button's drawing.** The maker asked for the button, its tooltip and the
+      dashboard's switch (2026-12-22). The build chose the rest: lucide's `languages` as a
+      ghost icon button at the end of the author line, looking the same whichever text shows;
+      one button a post, switching its quoted posts with it; the button kept on translated
+      posts while the dashboard's switch is off; the tooltip's "· Show original". On a touch
+      screen no tooltip shows, so nothing there names the language. English only, since that
+      is what X sends. All of it is the maker's to confirm or change.
 
 ## Not verified
 
@@ -1095,5 +1132,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.6 | 2026-12-14 | The tally is applied (step 5). No value changed. An arrival while it fades brings it back on from the brightness it has, at the rate it comes on, so it never dips. |
 | 0.8 | 2026-12-15 | The live light has three colours (**decided**): green while the feed works, amber while it is stalled, red while it fails, each with a tooltip that counts down to what is due. `success` enters the chrome for it; amber no longer means live. A rate-limit is a stall, not an error, in the maker's words. |
 | 0.9 | 2026-12-22 | Explicit media is blurred under the word "Explicit" until it is clicked (**decided**): the one exception to "no filter on a post's media" and "no label inside a post". A reveal is of one widget: "If two columns have the same post/media, revealing in one should not reveal in the other". The blur's strength and the label's look are *proposed*. |
+| 0.10 | 2026-12-22 | A post in another language shows its source's translation in place of its text (**decided**: "Show any translations that are available to us, but do not make extra translation requests"), while the dashboard's "Translate Posts" is on. A post that came with one has a button that switches it between the two, whose tooltip says what it was translated from; no label goes inside the post. The button's drawing is *proposed*. |
 
 **Sign-off:** none yet.

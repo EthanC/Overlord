@@ -11,14 +11,14 @@ use super::{
     stream,
     text::{TextContext, feed_text},
     tweet::{
-        Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard, Tweet, User,
-        UserRef,
+        Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard, TextLink,
+        Tweet, User, UserRef,
     },
 };
 use crate::sources::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedImage, FeedLinkPreview, FeedMedia, FeedPoll,
     FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost,
-    FeedText, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
+    FeedText, FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
 };
 
 /// Videos play inline in small tiles: take the best MP4 up to this bitrate
@@ -48,6 +48,11 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub body: Option<FeedText>,
+    /// X's own translation of the text into English, where X sent one with
+    /// the post: shown in the text's place, which a button brings back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub translation: Option<FeedTranslation>,
     /// The post's pictures, videos and GIFs (as videos), in that order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
@@ -131,13 +136,16 @@ pub fn post(tweet: &Tweet) -> XPost {
     let mut hidden: Vec<&str> = media_links(&shown.media);
     hidden.extend(quote_link);
     hidden.extend(card_link);
+    let body = text(shown, &hidden);
+    let translation = translation(shown, &hidden, body.as_ref());
 
     XPost {
         author: user(&shown.user),
         url: http(&shown.url),
         repost,
         reply: reply(shown),
-        body: text(shown, &hidden),
+        body,
+        translation,
         media: post_media(shown),
         quote,
         link_preview,
@@ -171,6 +179,57 @@ fn text(tweet: &Tweet, hidden: &[&str]) -> Option<FeedText> {
             display_start,
         },
     )
+}
+
+/// X's translation of `tweet`'s text, read as the text is (`hidden` as for
+/// [`text`], which gave `original`). None when X sent none, when the post
+/// shows no text, when nothing shows of the translation, or when it is none:
+/// into the language X took the post to be in, or saying what the text does.
+fn translation(
+    tweet: &Tweet,
+    hidden: &[&str],
+    original: Option<&FeedText>,
+) -> Option<FeedTranslation> {
+    let found = tweet.translation.as_ref()?;
+    let original = original?;
+    let language = |code: &Option<String>| code.as_deref().map(str::to_ascii_lowercase);
+    let from = language(&found.source_language);
+    if from.is_some() && from == language(&found.destination_language) {
+        return None;
+    }
+    // X names the links of the translated text itself; the post's own stand
+    // in for any it leaves out, being the same `t.co` addresses.
+    let mut links: Vec<TextLink> = found
+        .entities
+        .urls
+        .iter()
+        .filter_map(|link| {
+            Some(TextLink {
+                url: http(link.expanded_url.as_deref()?)?,
+                text: link.display_url.clone(),
+                tcourl: Some(link.url.clone()).filter(|url| !url.is_empty()),
+            })
+        })
+        .collect();
+    links.extend(tweet.links.iter().cloned());
+    let text = feed_text(
+        &found.translation,
+        TextContext {
+            links: &links,
+            hidden,
+            // X translates the text it displays: the handles a reply starts
+            // with are not in it, and the ones it keeps are the text's own.
+            display_start: 0,
+        },
+    )?;
+    if &text == original {
+        return None;
+    }
+    let translation = FeedTranslation::new(text);
+    Some(match found.source_language.as_deref() {
+        Some(code) => translation.source_language(code),
+        None => translation,
+    })
 }
 
 /// A post's author, or a reposter. twscrape's placeholder for an author X
@@ -508,7 +567,11 @@ fn quoted_post(quoted: &Tweet, shown: Option<&str>) -> FeedQuote {
     if let Some(at) = quoted.date {
         quote = quote.published_at(at);
     }
-    if let Some(text) = text(quoted, &hidden) {
+    let body = text(quoted, &hidden);
+    if let Some(translation) = translation(quoted, &hidden, body.as_ref()) {
+        quote = quote.translation(translation);
+    }
+    if let Some(text) = body {
         quote = quote.text(text);
     }
     if let Some(url) = http(&quoted.url) {
@@ -588,7 +651,7 @@ pub(super) fn replace_playing(payload: &mut Value, playing: &Playing, missing: b
     let is_post = |quote: &Value| quote["author"].is_object() && quote["kind"].is_null();
     if payload["quote"].is_null() {
         if missing {
-            drop_link(payload, "body", &playing.id);
+            drop_links(payload, "body", &playing.id);
             payload["quote"] = new;
         }
         return missing;
@@ -603,11 +666,33 @@ pub(super) fn replace_playing(payload: &mut Value, playing: &Playing, missing: b
         outer["quote"] = new;
         changed
     } else if missing && is_post(outer) && outer["quote"].is_null() {
-        drop_link(outer, "text", &playing.id);
+        drop_links(outer, "text", &playing.id);
         outer["quote"] = new;
         true
     } else {
         false
+    }
+}
+
+/// [`drop_link`] for the text in `holder[field]` and for its translation
+/// (`holder.translation`, a [`FeedTranslation`] as stored), which holds the
+/// same link. A translation goes whole where [`translation`] would make
+/// none: when nothing is left of it or of the text, or when both say the same.
+fn drop_links(holder: &mut Value, field: &str, id: &str) {
+    drop_link(holder, field, id);
+    let original = holder.get(field).cloned();
+    let Some(translation) = holder
+        .get_mut("translation")
+        .filter(|held| held.is_object())
+    else {
+        return;
+    };
+    drop_link(translation, "text", id);
+    let left = translation.get("text");
+    if (left.is_none() || original.is_none() || left == original.as_ref())
+        && let Some(fields) = holder.as_object_mut()
+    {
+        fields.remove("translation");
     }
 }
 
@@ -893,6 +978,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use serde_json::json;
 
+    use super::super::tweet::Translation;
     use super::*;
     use crate::sources::FeedSpan;
 
@@ -1771,5 +1857,248 @@ mod tests {
         own.quoted_tweet_id_str = Some("5".into());
         assert_eq!(quote_of(&own)["unavailable"], "unknown");
         assert_eq!(unfinished(&own), None);
+    }
+
+    /// X's translation of a post from Chinese, as the bridge passes it on.
+    fn translated(text: &str, urls: serde_json::Value) -> serde_json::Value {
+        json!({
+            "translation": text, "source_language": "zh", "destination_language": "en",
+            "entities": {"hashtags": [], "symbols": [], "urls": urls, "user_mentions": []}
+        })
+    }
+
+    #[test]
+    fn a_translation_is_read_as_the_text_is() {
+        // A reply with a picture: X translates the text it displays, without
+        // the handle answered and the picture's link, and names the links
+        // that are left.
+        let tweets = read(json!({
+            "status": "ok",
+            "tweets": [{
+                "id_str": "1", "date": "2026-12-21T16:30:00+00:00",
+                "user": {"id_str": "9", "username": "ada", "displayname": "Ada"},
+                "rawContent": "@bo 好吧 &amp; @cy 看 https://t.co/a #猫 https://t.co/pic",
+                "inReplyToTweetIdStr": "5",
+                "inReplyToUser": {"id_str": "3", "username": "bo", "displayname": "Bo"},
+                "displayTextRange": [4, 30],
+                "links": [{"url": "https://example.com/a", "text": "example.com/a", "tcourl": "https://t.co/a"}],
+                "media": {"photos": [
+                    {"shortUrl": "https://t.co/pic", "url": "https://pbs.twimg.com/media/p.jpg"}
+                ]}
+            }],
+            "translations": {"1": translated(
+                "Okay &amp; @cy look at https://t.co/a #cat",
+                json!([{
+                    "url": "https://t.co/a", "expanded_url": "https://example.com/a",
+                    "display_url": "example.com/a", "indices": [22, 36]
+                }])
+            )}
+        }));
+        let shown = post(&tweets[0]);
+        assert_eq!(
+            serde_json::to_value(&shown.body).unwrap(),
+            json!([
+                {"text": "好吧 & "},
+                {"text": "@cy", "link": "https://x.com/cy"},
+                {"text": " 看 "},
+                {"text": "example.com/a", "link": "https://example.com/a"},
+                {"text": " "},
+                {"text": "#猫", "link": "https://x.com/hashtag/%E7%8C%AB"}
+            ])
+        );
+        assert_eq!(
+            serde_json::to_value(&shown.translation).unwrap(),
+            json!({
+                "text": [
+                    {"text": "Okay & "},
+                    {"text": "@cy", "link": "https://x.com/cy"},
+                    {"text": " look at "},
+                    {"text": "example.com/a", "link": "https://example.com/a"},
+                    {"text": " "},
+                    {"text": "#cat", "link": "https://x.com/hashtag/cat"}
+                ],
+                "source_language": "zh"
+            })
+        );
+        // It is in the stored post, beside the text.
+        let payload = item(&tweets[0]).unwrap().payload;
+        assert_eq!(payload["translation"]["source_language"], "zh");
+        assert_eq!(payload["body"][0]["text"], "好吧 & ");
+    }
+
+    #[test]
+    fn a_translation_keeps_no_link_the_text_leaves_out() {
+        // The link to the quoted post, which X leaves in the translation and
+        // names among its links: out, as it is out of the text.
+        let mut tweet = by_id("1900000000000000005");
+        tweet.translation = Some(
+            serde_json::from_value(translated(
+                "Vale la pena https://t.co/quote5",
+                json!([{
+                    "url": "https://t.co/quote5",
+                    "expanded_url": "https://x.com/graceloop/status/1890000000000000000",
+                    "display_url": "x.com/graceloop/status…"
+                }]),
+            ))
+            .unwrap(),
+        );
+        let shown = post(&tweet);
+        assert_eq!(shown.body, Some("Worth a read".into()));
+        assert_eq!(
+            shown.translation,
+            Some(FeedTranslation::new("Vale la pena").source_language("zh"))
+        );
+
+        // A link X does not name with the translation is the post's own.
+        let mut tweet = by_id("1900000000000000001");
+        tweet.translation = Some(
+            serde_json::from_value(translated("Notes: https://t.co/notes", json!([]))).unwrap(),
+        );
+        assert_eq!(
+            serde_json::to_value(post(&tweet).translation.unwrap().text).unwrap(),
+            json!([
+                {"text": "Notes: "},
+                {"text": "example.com/notes", "link": "https://example.com/notes?ref=x"}
+            ])
+        );
+        // And one that leads nowhere safe stays text.
+        tweet.translation = Some(
+            serde_json::from_value(translated(
+                "Notes: https://t.co/bad",
+                json!([{"url": "https://t.co/bad", "expanded_url": "javascript:alert(1)"}]),
+            ))
+            .unwrap(),
+        );
+        assert_eq!(
+            post(&tweet).translation.unwrap().text,
+            "Notes: https://t.co/bad".into()
+        );
+    }
+
+    #[test]
+    fn a_translation_that_is_none_is_left_out() {
+        let of = |translation: serde_json::Value| -> Option<FeedTranslation> {
+            let mut tweet = by_id("1900000000000000008");
+            tweet.translation = Some(serde_json::from_value(translation).unwrap());
+            post(&tweet).translation
+        };
+        assert_eq!(
+            of(translated("Tabs o espacios?", json!([]))),
+            Some(FeedTranslation::new("Tabs o espacios?").source_language("zh"))
+        );
+        // Without a language, it names none.
+        assert_eq!(
+            of(json!({"translation": "Tabs o espacios?"})),
+            Some(FeedTranslation::new("Tabs o espacios?"))
+        );
+        // The text over again, nothing at all, and into the language X took
+        // the post to be in.
+        assert_eq!(of(translated("Tabs or spaces?", json!([]))), None);
+        assert_eq!(of(translated("  ", json!([]))), None);
+        assert_eq!(
+            of(json!({
+                "translation": "Tabs, or spaces?", "source_language": "EN", "destination_language": "en"
+            })),
+            None
+        );
+        // A post that shows no text has none to stand in for: its media alone.
+        let mut media_only = by_id("1900000000000000003");
+        media_only.translation =
+            Some(serde_json::from_value(translated("A picture", json!([]))).unwrap());
+        let shown = post(&media_only);
+        assert_eq!((shown.body, shown.translation), (None, None));
+        // And a post without one is stored without the field.
+        let plain = item(&by_id("1900000000000000008")).unwrap().payload;
+        assert_eq!(plain.get("translation"), None);
+    }
+
+    #[test]
+    fn reposted_and_quoted_posts_have_their_own_translations() {
+        let said = |text: &str| -> Translation {
+            serde_json::from_value(translated(text, json!([]))).unwrap()
+        };
+        // A repost shows the original, with the original's translation.
+        let mut repost = by_id("1900000000000000004");
+        repost.translation = Some(said("RT @graceloop: wrong"));
+        repost.retweeted_tweet.as_mut().unwrap().translation = Some(said("Der Gedanke"));
+        assert_eq!(
+            post(&repost).translation,
+            Some(FeedTranslation::new("Der Gedanke").source_language("zh"))
+        );
+
+        // A quoted post's is in the quote, and so is that of the post it
+        // quotes in turn; the post's own is its own.
+        let mut quoting = by_id("1900000000000000011");
+        let quoted = quoting.quoted_tweet.as_mut().unwrap();
+        quoted.translation = Some(said("Das passt https://t.co/q12"));
+        let nested = quoted
+            .quoted_tweet
+            .as_mut()
+            .expect("the fixture nests a quote");
+        nested.translation = Some(said("Ganz innen"));
+        let shown = post(&quoting);
+        assert_eq!(shown.translation, None);
+        let quote = serde_json::to_value(shown.quote).unwrap();
+        assert_eq!(quote["text"], "This matches what I hear");
+        assert_eq!(
+            quote["translation"],
+            json!({"text": "Das passt", "source_language": "zh"})
+        );
+        assert_eq!(quote["quote"]["translation"]["text"], "Ganz innen");
+    }
+
+    #[test]
+    fn a_spaces_link_leaves_a_stored_translation_too() {
+        let stored = |translation: serde_json::Value| -> (serde_json::Value, Playing) {
+            let unasked = read(json!({
+                "status": "ok",
+                "tweets": [{
+                    "id_str": "1", "date": "2026-12-21T16:30:00+00:00",
+                    "user": {"id_str": "9", "username": "ada", "displayname": "Ada"},
+                    "rawContent": "参加 https://t.co/sp",
+                    "links": [{"url": "https://x.com/i/spaces/1NgEVLBlQMZQvj", "tcourl": "https://t.co/sp"}],
+                    "card": {"_type": "audiospace", "url": "https://x.com/i/spaces/1NgEVLBlQMZQvj"}
+                }],
+                "broadcasts": {"1": {
+                    "kind": "space", "id": "1NgEVLBlQMZQvj",
+                    "card": {"id": "1NgEVLBlQMZQvj", "card_url": "https://t.co/sp"}
+                }},
+                "translations": {"1": translation}
+            }))
+            .remove(0);
+            let mut told = unfinished(&unasked).unwrap().clone();
+            told.info =
+                serde_json::from_value(json!({"state": "Running", "media_key": "28_3"})).unwrap();
+            told.user =
+                serde_json::from_value(json!({"username": "ada", "displayname": "Ada"})).unwrap();
+            (item(&unasked).unwrap().payload, told)
+        };
+        let link = json!([{
+            "url": "https://t.co/sp", "expanded_url": "https://x.com/i/spaces/1NgEVLBlQMZQvj",
+            "display_url": "x.com/i/spaces/1NgEV…"
+        }]);
+
+        // Stored with the link in both; X tells of the Space, and both lose it.
+        let (mut payload, told) = stored(translated("Join us https://t.co/sp", link.clone()));
+        assert!(matches!(
+            payload["translation"]["text"],
+            serde_json::Value::Array(_)
+        ));
+        assert!(replace_playing(&mut payload, &told, true));
+        assert_eq!(payload["body"], "参加");
+        assert_eq!(
+            payload["translation"],
+            json!({"text": "Join us", "source_language": "zh"})
+        );
+        assert_eq!(payload["quote"]["kind"], "space");
+
+        // One that then says what the text does, or nothing, goes whole.
+        let (mut payload, told) = stored(translated("参加 https://t.co/sp", link.clone()));
+        assert!(replace_playing(&mut payload, &told, true));
+        assert_eq!(payload.get("translation"), None);
+        let (mut payload, told) = stored(translated("https://t.co/sp", link));
+        assert!(replace_playing(&mut payload, &told, true));
+        assert_eq!(payload["body"], "参加");
+        assert_eq!(payload.get("translation"), None);
     }
 }

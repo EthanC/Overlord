@@ -12,15 +12,22 @@
 	import { payloadPoll } from './kit/poll';
 	import PollResults from './kit/PollResults.svelte';
 	import PostContext from './kit/PostContext.svelte';
+	import PostText from './kit/PostText.svelte';
 	import { feedUser, postContexts } from './kit/post-context';
 	import QuotedPost from './kit/QuotedPost.svelte';
-	import { payloadQuote } from './kit/quote';
-	import RichText from './kit/RichText.svelte';
+	import { payloadQuote, quoteTranslations } from './kit/quote';
 	import { payloadText } from './kit/rich-text';
 	import Timestamp from './kit/Timestamp.svelte';
+	import TranslateButton from './kit/TranslateButton.svelte';
+	import { useTranslation } from './kit/translated.svelte.ts';
+	import { payloadTranslation } from './kit/translation';
 	import type { SourceItemProps } from './types';
 
 	let { item, payload }: SourceItemProps<JsonValue> = $props();
+
+	// Which text the item shows is one choice, shared by its text, its quoted posts' and its
+	// button: outside a feed row this makes it the item's own.
+	useTranslation();
 
 	const record = $derived(
 		payload && typeof payload === 'object' && !Array.isArray(payload)
@@ -37,6 +44,11 @@
 	const title = $derived(pick('title', 'name', 'headline'));
 	/** Plain or formatted (a `FeedText`, `server/src/sources/rich_text.rs`). */
 	const body = $derived(payloadText(record, ['body', 'text', 'content', 'summary', 'description']));
+	/**
+	 * A `translation` field (a `FeedTranslation`) is the text in English, shown in its place
+	 * while the dashboard translates posts.
+	 */
+	const translation = $derived(body.length > 0 ? payloadTranslation(record) : undefined);
 	/** The item's page: its title, its timestamp and the item (outside its links and controls) open it. */
 	const safeUrl = $derived(httpUrl(pick('url', 'link', 'href')));
 	/**
@@ -53,6 +65,11 @@
 	const contexts = $derived(postContexts(record));
 	/** A `quote` field (a `FeedQuote`, `server/src/sources/quote.rs`) shows inside the item. */
 	const quote = $derived(payloadQuote(record));
+	/** The translations the item came with: with one, it has the button that switches it. */
+	const translations = $derived([
+		...(translation ? [translation] : []),
+		...quoteTranslations(quote)
+	]);
 	/**
 	 * A `link_preview` field (a `FeedLinkPreview`, `server/src/sources/link_preview.rs`) shows
 	 * inside the item, below its text and gallery.
@@ -91,9 +108,13 @@
 			<p class="min-w-0 flex-1 truncate text-xs text-dim-foreground">{item.external_id}</p>
 		{/if}
 		<Timestamp iso={item.published_at} href={safeUrl} />
+		{#if translations.length > 0}
+			<!-- Switches the item between its translations and its texts as written. -->
+			<TranslateButton {translations} class="-my-1 -me-1.5 shrink-0 self-center" />
+		{/if}
 	</div>
 	{#if body.length > 0}
-		<RichText blocks={body} class="break-words text-foreground/90" />
+		<PostText text={body} {translation} class="break-words text-foreground/90" />
 	{/if}
 	{#if media.length > 0}
 		<Gallery {media} postUrl={safeUrl} class="mt-1" />

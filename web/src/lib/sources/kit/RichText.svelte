@@ -9,10 +9,12 @@
 
 	interface Props {
 		blocks: readonly ShownBlock[];
+		/** The language the text is in (a BCP 47 tag), where it is known and not the page's. */
+		lang?: string;
 		class?: string;
 	}
 
-	let { blocks, class: className }: Props = $props();
+	let { blocks, lang, class: className }: Props = $props();
 
 	/** Widget titles are `<h2>`, so a post's headings start at `<h3>`. */
 	const headingTag = (level: HeadingLevel) => `h${Math.min(level + 2, 6)}`;
@@ -67,4 +69,4 @@
 	{/each}
 {/snippet}
 
-<div class={cn('min-w-0 space-y-2', className)}>{@render blockList(blocks, 0)}</div>
+<div {lang} class={cn('min-w-0 space-y-2', className)}>{@render blockList(blocks, 0)}</div>

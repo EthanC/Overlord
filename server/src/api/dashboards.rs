@@ -58,6 +58,10 @@ pub struct UpdateDashboard {
     #[serde(default)]
     #[ts(optional)]
     pub blur_explicit: Option<bool>,
+    /// Whether a post that came with a translation shows it at first.
+    #[serde(default)]
+    #[ts(optional)]
+    pub translate_posts: Option<bool>,
     /// Colour theme.
     #[serde(default)]
     #[ts(optional)]
@@ -128,6 +132,7 @@ pub async fn update(
         arrival_ms: body.arrival_ms.map(validate_arrival_ms).transpose()?,
         autoplay_animations: body.autoplay_animations,
         blur_explicit: body.blur_explicit,
+        translate_posts: body.translate_posts,
         theme: body.theme,
     };
 

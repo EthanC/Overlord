@@ -38,6 +38,7 @@ export type { FeedSpec } from './bindings/FeedSpec';
 export type { FeedState } from './bindings/FeedState';
 export type { FeedStatus } from './bindings/FeedStatus';
 export type { FeedText } from './bindings/FeedText';
+export type { FeedTranslation } from './bindings/FeedTranslation';
 export type { FeedUser } from './bindings/FeedUser';
 export type { FeedVideo } from './bindings/FeedVideo';
 export type { FieldInput } from './bindings/FieldInput';

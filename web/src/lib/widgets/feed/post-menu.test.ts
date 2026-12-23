@@ -33,6 +33,39 @@ describe('postCopy', () => {
 		expect(postCopy(item({ body })).text).toBe('Read this\n\none\n\nlet x = 1;');
 	});
 
+	it('takes the text the post shows: its translation, or the text as written', () => {
+		const post = item({
+			body: 'こんにちは',
+			translation: { text: 'Hello', source_language: 'ja' }
+		});
+		expect(postCopy(post, true).text).toBe('Hello');
+		expect(postCopy(post, false).text).toBe('こんにちは');
+		// As written unless told the translation shows.
+		expect(postCopy(post).text).toBe('こんにちは');
+	});
+
+	it('takes the text as written where no translation shows', () => {
+		// A post without one.
+		expect(postCopy(item({ body: 'Hello' }), true).text).toBe('Hello');
+		// One that is empty, or no translation at all.
+		expect(postCopy(item({ body: 'Hallo', translation: { text: ' ' } }), true).text).toBe('Hallo');
+		expect(postCopy(item({ body: 'Hallo', translation: 'Hello' }), true).text).toBe('Hallo');
+		// A translation stands in for a text: without one there is nothing to copy.
+		expect(postCopy(item({ translation: { text: 'Hello' } }), true).text).toBe('');
+	});
+
+	it('puts the paragraphs of a translation apart too', () => {
+		const translation: JsonValue = {
+			text: [
+				{ type: 'paragraph', spans: [{ text: 'One ' }, { text: 'two', bold: true }] },
+				{ type: 'paragraph', spans: [{ text: 'Three' }] }
+			]
+		};
+		expect(postCopy(item({ body: 'Eins zwei\n\nDrei', translation }), true).text).toBe(
+			'One two\n\nThree'
+		);
+	});
+
 	it('has no text or link for a media-only post', () => {
 		expect(postCopy(item({ media: [] }))).toEqual({ text: '' });
 		expect(postCopy(item('not a record'))).toEqual({ text: '' });

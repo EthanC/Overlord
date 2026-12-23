@@ -40,6 +40,10 @@ autoplay_animations?: boolean,
  */
 blur_explicit?: boolean, 
 /**
+ * Whether a post that came with a translation shows it at first.
+ */
+translate_posts?: boolean, 
+/**
  * Colour theme.
  */
 theme?: DashboardTheme, };

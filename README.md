@@ -85,6 +85,7 @@ X has no free API for this. Overlord reads X as its website does, through [vladk
 - X is read only while the dashboard is open somewhere, a background tab included. Reading stops 1 minute after the last tab closes. It resumes when the dashboard is opened, reading back at most 100 posts.
 - X Search takes a form or X's own search syntax, up to 500 characters. **Highlight matching text**, in a widget's settings, marks the search's words in its posts.
 - X Home leaves out ads.
+- A post in another language shows X's own translation into English, where X sends one with the post. A button on the post switches it between the translation and the original, and its tooltip names the language. A post seconds old has none yet; it takes one when a later refresh reads it again. **Translate Posts**, in Dashboard Settings, turns it off: posts then show as written, and the button shows the translation. **Copy post text** copies the text that shows.
 
 ## Configuration
 

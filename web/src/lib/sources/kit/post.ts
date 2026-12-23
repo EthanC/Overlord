@@ -9,6 +9,7 @@ import type {
 	FeedReply,
 	FeedRepost,
 	FeedText,
+	FeedTranslation,
 	FeedUser
 } from '#lib/api/types.ts';
 import type { IconComponent } from '#lib/widgets/types.ts';
@@ -18,8 +19,9 @@ import { feedLinkPreview, type ShownLinkPreview } from './link-preview';
 import { feedNote, type ShownNote } from './note';
 import { feedPoll, type ShownPoll } from './poll';
 import { feedUser, postContexts, type ShownPostContext, type ShownUser } from './post-context';
-import { feedQuote, type ShownQuote } from './quote';
+import { feedQuote, quoteTranslations, type ShownQuote } from './quote';
 import { feedText, type ShownBlock } from './rich-text';
+import { feedTranslation, type ShownTranslation } from './translation';
 
 /**
  * The fields of a payload that a post shows, under the names the kit's types have in the
@@ -34,6 +36,8 @@ export interface PostFields {
 	repost?: FeedRepost;
 	reply?: FeedReply;
 	body?: FeedText;
+	/** The `body` in another language, as the source's upstream translated it. */
+	translation?: FeedTranslation;
 	media?: FeedMedia[];
 	poll?: FeedPoll;
 	link_preview?: FeedLinkPreview;
@@ -62,11 +66,23 @@ export interface ShownPost {
 	/** "Reposted by …", then "Replying to …". */
 	contexts: ShownPostContext[];
 	body: ShownBlock[];
+	/** The body's translation; none for a post without a body. */
+	translation?: ShownTranslation;
 	media: FeedMedia[];
 	poll?: ShownPoll;
 	linkPreview?: ShownLinkPreview;
 	quote?: ShownQuote;
 	note?: ShownNote;
+}
+
+/**
+ * The translations `post` came with: its own text's, then its quoted posts'. A post with one
+ * has a button that switches it between its translations and its texts as written.
+ */
+export function postTranslations(
+	post: Pick<ShownPost, 'translation' | 'quote'>
+): ShownTranslation[] {
+	return [...(post.translation ? [post.translation] : []), ...quoteTranslations(post.quote)];
 }
 
 /** The author of a post whose payload gives neither a name nor a handle. */
@@ -77,11 +93,14 @@ export const UNKNOWN_AUTHOR: ShownUser = { name: 'Unknown', hue: 220 };
  * the kit, which drops what is malformed or unsafe.
  */
 export function shownPost(post: PostFields): ShownPost {
+	const body = feedText(post.body);
 	return {
 		author: feedUser(post.author) ?? UNKNOWN_AUTHOR,
 		url: httpUrl(post.url),
 		contexts: postContexts(post),
-		body: feedText(post.body),
+		body,
+		// A translation stands in for a text: without one it has no place.
+		translation: body.length > 0 ? feedTranslation(post.translation) : undefined,
 		media: galleryMedia(post.media),
 		poll: feedPoll(post.poll),
 		linkPreview: feedLinkPreview(post.link_preview),

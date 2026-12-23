@@ -4,7 +4,10 @@
 	metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
 	layout of a source whose items are posts: its renderer passes the payload and the metrics.
 	With `highlight`, what its feed's search found is marked in its author's name and handle, in
-	its text, and in its quoted post's.
+	its text, and in its quoted post's. A text that came with a translation shows that in its
+	place (`PostText.svelte`), the quoted posts' too, while the dashboard translates posts; a
+	post with one has a button at the end of its author line that switches it between the two
+	and whose tooltip says what it was translated from (`TranslateButton.svelte`).
 -->
 <script lang="ts">
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
@@ -13,16 +16,18 @@
 	import { postLink } from './link';
 	import LinkPreview from './LinkPreview.svelte';
 	import MarkedText from './MarkedText.svelte';
-	import { markMatches, type TermMatcher } from './match';
+	import type { TermMatcher } from './match';
 	import Metric from './Metric.svelte';
 	import Note from './Note.svelte';
 	import PollResults from './PollResults.svelte';
-	import { shownPost, type PostFields, type PostMetric } from './post';
+	import { postTranslations, shownPost, type PostFields, type PostMetric } from './post';
 	import PostContext from './PostContext.svelte';
+	import PostText from './PostText.svelte';
 	import ProfileLink from './ProfileLink.svelte';
 	import QuotedPost from './QuotedPost.svelte';
-	import RichText from './RichText.svelte';
 	import Timestamp from './Timestamp.svelte';
+	import TranslateButton from './TranslateButton.svelte';
+	import { useTranslation } from './translated.svelte.ts';
 	import UserBadges from './UserBadges.svelte';
 	import ViewableAvatar from './ViewableAvatar.svelte';
 
@@ -39,12 +44,17 @@
 
 	let { item, post, metrics = [], highlight }: Props = $props();
 
+	// Which text the post shows is one choice, shared by its text, its quoted posts' and its
+	// button: outside a feed row this makes it the post's own.
+	useTranslation();
+
 	/** Where a metric that gives way in a narrow post is left out. */
 	const DROP = { first: '@max-[18rem]:hidden', second: '@max-[14rem]:hidden' } as const;
 
 	const shown = $derived(shownPost(post));
 	const author = $derived(shown.author);
-	const body = $derived(highlight ? markMatches(shown.body, highlight) : shown.body);
+	/** The translations the post came with: with one, it has the button that switches it. */
+	const translations = $derived(postTranslations(shown));
 	/** A row that drops metrics where the post is narrow closes up there too. */
 	const crowded = $derived(metrics.some((metric) => metric.drop));
 </script>
@@ -93,9 +103,18 @@
 				</ProfileLink>
 				<span class="text-xs text-dim-foreground" aria-hidden="true">·</span>
 				<Timestamp iso={item.published_at} href={shown.url} />
+				{#if translations.length > 0}
+					<!-- Past the line's own height on both sides, so it makes the line no taller. -->
+					<TranslateButton {translations} class="-my-1 ms-auto -me-1.5 shrink-0 self-center" />
+				{/if}
 			</div>
-			{#if body.length > 0}
-				<RichText blocks={body} class="break-words" />
+			{#if shown.body.length > 0}
+				<PostText
+					text={shown.body}
+					translation={shown.translation}
+					{highlight}
+					class="break-words"
+				/>
 			{/if}
 			{#if shown.media.length > 0}
 				<Gallery media={shown.media} postUrl={shown.url} class="mt-1.5" />

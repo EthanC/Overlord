@@ -26,6 +26,7 @@ pub mod rich_text;
 pub mod schema;
 pub mod supervisor;
 pub mod ticker;
+pub mod translation;
 pub mod x;
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -54,6 +55,7 @@ pub use rich_text::{FeedBlock, FeedListItem, FeedSpan, FeedText};
 pub use schema::{ConfigField, FieldInput, SelectOption, TermsJoin};
 pub use supervisor::Supervisor;
 pub use ticker::Ticker;
+pub use translation::FeedTranslation;
 
 /// Describes a source to the front-end: identity and configuration form.
 #[derive(Debug, Clone, Serialize, TS)]

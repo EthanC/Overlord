@@ -91,6 +91,17 @@
 		}
 	}
 
+	async function setTranslate(translate: boolean) {
+		if (translate === dashboard.translatePosts) return;
+		try {
+			await dashboard.setTranslatePosts(translate);
+		} catch (error) {
+			toasts.error(
+				`Could not ${translate ? 'turn on' : 'turn off'} the translation of posts: ${errorMessage(error)}`
+			);
+		}
+	}
+
 	/** The speed while the slider is dragged; saved only when it is released. */
 	let draftMs = $state<number | null>(null);
 	const duration = $derived(draftMs ?? arrivalDuration(dashboard.arrivalMs));
@@ -221,6 +232,14 @@
 		<Switch
 			id="dashboard-blur-explicit"
 			bind:checked={() => dashboard.blurExplicit, (blur) => void setBlur(blur)}
+		/>
+	</div>
+
+	<div class="flex items-center justify-between gap-4">
+		<Label for="dashboard-translate-posts">Translate Posts</Label>
+		<Switch
+			id="dashboard-translate-posts"
+			bind:checked={() => dashboard.translatePosts, (translate) => void setTranslate(translate)}
 		/>
 	</div>
 </div>

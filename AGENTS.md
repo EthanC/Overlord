@@ -135,7 +135,8 @@ server/                      Rust crate `overlord` (lib + bin)
                              a source resolves on demand plays from now
   src/realtime/              Hub and the WS protocol
   src/sources/               Source trait, registry, config schema, supervisor, kit types
-                             (rich text, media, list.rs: list items), resolve.rs (media
+                             (rich text, media, translation.rs: a text's translation,
+                             list.rs: list items), resolve.rs (media
                              a source resolves when it is played), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
@@ -760,6 +761,25 @@ Rules for source authors:
   it `None` (the demo's `body`). Making an existing `FeedText` field optional keeps stored
   items readable. A renderer then shows the author line followed directly by the gallery
   (`GenericItem` and `Post` skip empty text).
+- **A translation of the text goes in `translation: Option<FeedTranslation>`**
+  (`sources/translation.rs`), beside the text it translates: a post's `body`, or a quoted
+  post's `text` (`FeedQuote::translation`, each quoted post its own). It has the `text` in
+  English (a `FeedText`, plain or formatted) and an optional `source_language`, the language
+  the post was written in as a BCP 47 code (`ja`, `pt-BR`; a code that cannot be a language
+  tag is left out). Build it with `FeedTranslation::new(text).source_language("ja")`. A source
+  passes on a translation its upstream made (X's own, of a post): it translates nothing
+  itself and asks upstream for none, and the text stays in the payload as it was written.
+  Leave out one that says what the text says. The web app shows it in the text's place while
+  the dashboard translates posts, and gives the post a button that switches it between the
+  two (see "Translations" under [Front-end behaviour](#front-end-behaviour-worth-knowing)); it
+  shows none for a post without text, and cuts a quoted post's like its text. The field is
+  left out of the JSON when absent, so stored items need no migration. `GenericItem` shows
+  such a field with no web code and `Post` reads it; your own renderer calls
+  `useTranslation()` (`kit/translated.svelte.ts`) as it is created, passes the text's blocks
+  and `feedTranslation(payload.translation)` (`kit/translation.ts`, `undefined` without text)
+  to `<PostText text={...} translation={...} />` in place of `RichText`, and shows
+  `<TranslateButton translations={...} />` when the post came with any (`postTranslations`,
+  `kit/post.ts`: its own text's and its quoted posts').
 - **Pictures and videos go in `media: Vec<FeedMedia>`** (`sources/media.rs`), in display
   order. `FeedMedia` is tagged by `type`: `FeedMedia::Image(FeedImage)` (`url`, plus
   `width`/`height` when known, which reserve the gallery's space before it loads, `alt`, and
@@ -934,8 +954,8 @@ them as `options`. `x_search` has one, `highlight_matches`.
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
-names (`url`, `repost`, `reply`, `body`, `media`, `poll`, `link_preview`, `quote`, `note`; all
-but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
+names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `poll`, `link_preview`,
+`quote`, `note`; all but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
 (`kit/Post.svelte`), as `demo/DemoItem.svelte` and `x/XItem.svelte` are. `Post` reads every
 field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what is malformed or
 unsafe) and lays the post out: the context lines, the author line, the text, gallery, poll,
@@ -944,7 +964,7 @@ order (`PostMetric`: an `icon`, a `value`, a `label` and, for one that gives way
 post is narrow, `drop`). What "Rules for source authors" says a renderer of your own passes to
 each part, `Post` does.
 
-A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `Gallery`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `ProfileLink`, `UserBadges`, `postLink`) and follows
+A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `ProfileLink`, `UserBadges`, `postLink`) and follows
 `kit/Post.svelte` for tokens. For pictures and videos, pass
 `galleryMedia(payload.media)` (`kit/gallery.ts`, which drops entries that are malformed or
 have an unsafe URL) to `<Gallery media={...} />`, with the post's `httpUrl` as `postUrl` (the
@@ -1037,7 +1057,7 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   quotes in turn only the id (`quotedRefResult`; X's own client gets it with another query),
   so twscrape leaves it out unless the page holds that post anyway. `"quotes"` adds those
   posts (`Tweet.dict()` without what they quote or repost, by post id; `_nested_quotes`): a
-  post read on this poll's pages, else one asked of X with `tweet_details` (the `TweetDetail`
+  post read on this poll's pages, else one asked of X with `tweet_details_raw` (the `TweetDetail`
   queue), at most 10 a search (`MAX_QUOTE_LOOKUPS`; the next poll goes on) and kept in memory
   for a day (up to 2000), so a post a later poll meets again costs no request. X's limit on
   that queue stops the lookups, not the search; a post X does not show, or twscrape cannot
@@ -1066,7 +1086,23 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   there down: the watch, under `x_search`), kept in memory for a minute while
   it has not ended and for a day once it has. X's limit on either queue leaves `info` out and
   fails nothing. `read_search_reply` hands each to the post its card is on
-  (`Tweet::attach_playing`, as `Tweet.playing`: a `Playing`). `states({broadcasts, spaces})`
+  (`Tweet::attach_playing`, as `Tweet.playing`: a `Playing`). X sends its own translation of
+  a post's text with the post (`grok_translated_post_with_availability`, beside its
+  `rest_id`), which twscrape asks for (its `GQL_FEATURES` turn
+  `responsive_web_grok_show_grok_translated_post` on, and its `x-twitter-client-language`,
+  `en`, is the language translated into) and then drops. `"translations"` adds, by post id,
+  what X sent (`_translations`, read off each page as X sent it, at no request): of every
+  post whose `is_available` is true, a reposted or quoted one too, the `translation`, the
+  `source_language`, the `destination_language` and the `entities` of its `data`, as X gives
+  them. X sends one only where it has made it already: nearly every post some minutes old in
+  another language, none seconds old (20 of 20 popular Chinese posts, 0 of 20 new ones, when
+  measured on 2026-12-22), so a new post gets its translation when a later poll reads it
+  again. Overlord asks X to translate nothing (`2/grok/translation.json`, which X's own client
+  asks for the rest, is never requested). The post a quoted post quotes is asked for anyway (the
+  `"quotes"` above, now through `tweet_details_raw`), and `TweetDetail` translates the post
+  asked for: its translation joins `"translations"` and is remembered with the post.
+  `read_search_reply` hands each to its post (`Tweet::attach_translations`, as
+  `Tweet.translation`: a `Translation`). `states({broadcasts, spaces})`
   asks the same two questions for ids alone (the Spaces in the order given, at most 10) and
   returns `{"status": "ok", "broadcasts": {id: info}, "spaces": {id: info}, "hosts": {id:
   user}}`, leaving out what X did not tell: how the broadcasts of stored posts stand now, and
@@ -1224,9 +1260,19 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
 - **`XPost`** (`x/post.rs`) is the payload of every X source, built from the kit's types: an
   `author` (`FeedUser`: name, handle, the 400 px avatar, profile link and badges, which are a
   blue check for X Premium, an amber one for an organization, a grey one for a government
-  account and a lock for a protected one), `url`, `repost`, `reply`, `body`, `media`, `quote`,
-  `link_preview`, `poll` and `metrics` (`XMetrics`: replies, reposts, quotes, likes,
-  bookmarks, views). A repost is shown as the original post with "Reposted by". A post that
+  account and a lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
+  `media`, `quote`, `link_preview`, `poll` and `metrics` (`XMetrics`: replies, reposts,
+  quotes, likes, bookmarks, views). A repost is shown as the original post with "Reposted
+  by". A post X sent its translation with has it in `translation` (a `FeedTranslation`:
+  English, with the language X took the post to be in), and so has each quoted post
+  (`FeedQuote.translation`), a repost the original's: `translation` in `x/post.rs` reads X's
+  text as `text` reads the post's (`x/text.rs`, with the links X names in the translation,
+  else the post's own). X translates the text it displays, so the handles a reply starts with
+  and the media's link are not in it, while the links to a quoted post, a card or a broadcast
+  are, and leave it as they leave the text (when a Space is told of later too:
+  `drop_links`). A long post's translation is of its whole text. None is kept for a post
+  that shows no text, one that says what the text says, or one into the language X took the
+  post to be in; an X Article's text and a poll's choices come untranslated. A post that
   publishes an X Article (a long-form post) shows it in `quote`, as a quote with a title: its
   cover, title and the start of its text (`x/article.rs` maps its Draft.js content state to
   `FeedText` blocks, up to about `MAX_QUOTE_TEXT` characters: paragraphs split at blank lines,
@@ -1416,7 +1462,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `POST /sources/{id}/check` | `CheckConfig {config, text?}` | `ConfigCheck {error, budget, config}`: the error saving the config would give (`null` when valid) and its `ConfigBudget`, if the source has a limit. With `text`, the config is first set from it (`Source::apply_text`) and returned in `config`; a text over `MAX_CHECK_TEXT` (10,000) characters is not read, which `error` says. Stores nothing and asks upstream nothing |
 | `GET /dashboards` | | `Dashboard[]` |
 | `GET /dashboards/{id}` | | `{dashboard, widgets: Widget[]}`; each widget embeds its `feed` (`Feed {id, source, config, match_terms}`: `match_terms` is what the source finds the feed's items by, empty unless it searches) |
-| `PATCH /dashboards/{id}` | `UpdateDashboard {name?, locked?, widget_margin?, widget_radius?, animate_arrivals?, arrival_ms?, autoplay_animations?, blur_explicit?, theme?}` (name trimmed, 1–100 characters; `widget_margin` and `widget_radius` are `none`, `small`, `medium` or `large`; `arrival_ms` is 100–2000; `theme` is `system` or `obsidian`) | `Dashboard` |
+| `PATCH /dashboards/{id}` | `UpdateDashboard {name?, locked?, widget_margin?, widget_radius?, animate_arrivals?, arrival_ms?, autoplay_animations?, blur_explicit?, translate_posts?, theme?}` (name trimmed, 1–100 characters; `widget_margin` and `widget_radius` are `none`, `small`, `medium` or `large`; `arrival_ms` is 100–2000; `theme` is `system` or `obsidian`) | `Dashboard` |
 | `POST /dashboards/{id}/widgets` | `CreateWidget {kind, title?, icon?, layout, settings?, feed?: {source, config}}` | `Widget` (201) |
 | `PATCH /widgets/{id}` | `UpdateWidget {title?, icon?, settings?, layout?, feed?: FeedSpec \| null}` | `Widget` |
 | `DELETE /widgets/{id}` | | 204 |
@@ -1804,7 +1850,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   - **Context menu.** Right-clicking a post (or the context menu key, or a long press on a
     touch screen) opens Overlord's menu instead of the browser's (`widgets/feed/PostMenu.svelte`,
     a shadcn `ContextMenu`): "Copy post link" (the payload's `url`, `link` or `href`, if
-    `http(s)`) and "Copy post text" (its `body`, `text`, `content`, `summary` or `description`
+    `http(s)`) and "Copy post text" (the text it shows: its translation while that shows, see
+    "Translations", else its `body`, `text`, `content`, `summary` or `description`
     as plain text, paragraphs apart; `postCopy` in `post-menu.ts`), each disabled without one,
     with a toast saying whether it worked. One menu serves the list: the `<ol>` is its trigger,
     and the row under the pointer (`rowIdAt`, read in the capture phase) is the post it copies.
@@ -1897,6 +1944,51 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     cover and avatars are never blurred. `brand/style-guide.md` forbids a filter on a post's
     media and a label inside a post; this is its one stated exception ("Explicit media"
     there).
+- **Translations.** A post whose payload has a `translation` (a `FeedTranslation`: X's own
+  translation of the post into English, or the demo's) shows it in place of its text, and so
+  does each quoted post that has one, while the dashboard's "Translate Posts"
+  (`dashboards.translate_posts`, on by default; a switch in "Dashboard Settings", applied at
+  once and reverted if the save fails, like the others) is on. Off, every post shows as it
+  was written at first. Either way a post that came with a translation, of its own text or
+  of a quoted post's (`postTranslations`, `kit/post.ts`), has a button at the end of its
+  author line (`kit/TranslateButton.svelte`: a ghost icon button, lucide's `languages`, in
+  `text-muted-foreground`; `Post` and `GenericItem` show it) that switches that post between
+  the two, its own text and its quoted posts' together; a post that came with none has no
+  button. Its name is what a press shows, "Show original" or "Show translation", and its
+  tooltip says the rest (`translateHint`, `kit/translation.ts`): "Translated from Japanese ·
+  Show original" while the translations show (`translationLabel`: every language of the
+  post's texts once, "Translated from Japanese and German"; "Translated" alone when none is
+  named), "Show translation" otherwise. Nothing else in the post says it is translated: no
+  line under the text, and the button looks the same either way. Being a button, a click on
+  it does not open the post.
+  - **The choice.** `kit/translated.svelte.ts` keeps it, as `explicit.svelte.ts` keeps what
+    was revealed: per widget (`ShownTranslations`, which `WidgetHost` provides with
+    `provideTranslations`) and, within it, per item (`FeedRow` narrows it to its item's,
+    `provideTranslationOf(item.id)`), in memory alone. `shows(item)` is the dashboard's
+    setting unless the post was switched; so the same post in another widget is left alone,
+    a row that scrolls away and comes back shows what it showed, and loading the page again
+    forgets it. Changing the dashboard's setting has every post follow it again: what was
+    switched under the other setting does not count (`#under`) and is forgotten
+    (`settle`, from an effect of the widget's: `following`). A post, its texts and its button
+    read it with `useTranslation()` as they are created; outside a feed row that makes one
+    of the caller's own, which what is rendered inside it shares (so `Post` and
+    `GenericItem` call it).
+  - **The text.** `kit/PostText.svelte` is the text of a post and of a quoted post (`Post`,
+    `QuotedPost` and `GenericItem` use it where they had `RichText`): the translation while
+    the post shows its translations, else the text. What shows says what language it is in
+    (`lang`: `en` for a translation, the source's code for the original), so screen readers
+    pronounce it and CJK text takes its own glyphs. `feedTranslation`
+    (`kit/translation.ts`) reads the field: none without text, the text cut like the one it
+    stands in for, and the language named in English by one module-level
+    `Intl.DisplayNames` (`languageName`; none for a code that is no tag, names no language,
+    such as `und`, or is unknown to the browser). `shownPost` and `feedQuote` keep a
+    translation only beside a text. Search highlights mark whichever text shows.
+  - **Copying.** "Copy post text" copies the text the post shows when the entry is picked:
+    `PostMenu` asks the widget's `ShownTranslations` (`useTranslations`) which that is and
+    `postCopy(item, translated)` takes the payload's `translation` in the text's place.
+    Notifications use the text as written.
+  - Only a post's text and its quoted posts' are translated: names, polls, link previews,
+    articles and notes are not.
 - **Formatted text.** `sources/kit/RichText.svelte` renders a `FeedText`'s blocks (`space-y-2`):
   paragraphs (line breaks kept), headings as `<h3>` to `<h6>` (widget titles are `<h2>`;
   levels 1 and 2 are 1.25em and 1.125em, the rest the text's size, all semibold, relative so
@@ -2196,7 +2288,10 @@ in eight is structured: a heading now and then, a paragraph, then a bulleted or 
   another: a quote of that kind with a title and one of the clips as its video, with a count
   of views, or live (no length, a count of those watching); an audio room plays a clip's
   sound alone. About one broadcast in six has not started: its cover and "Scheduled for …".
-  The clips are files, not streams, so they play in every browser.
+  The clips are files, not streams, so they play in every browser. About one demo post (and
+  quoted post) with text in ten is one of a few written in another language (`FOREIGN` in
+  `demo.rs`: Japanese, German, Spanish, French, Brazilian Portuguese, Korean, Arabic, Chinese
+  and one whose language is not named), with its translation; never a poll's question.
 - **Other tabs.** A change saved in one tab shows in every other tab of the same dashboard
   (and on other devices) at once: `+page.svelte` calls `DashboardStore.sync(id)`, which
   subscribes to the dashboard and calls `refresh()` on `dashboard_subscribed` (so a reconnect

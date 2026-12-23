@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.10 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.9), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.11 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.10), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -496,12 +496,12 @@ now: a report has one.
 
 ### The post kit
 
-`sources/kit/`: 27 components that render what a post holds. They are content. The frame's
+`sources/kit/`: 31 components that render what a post holds. They are content. The frame's
 devices stop at them, and they keep the semantic colours as a post's own.
 
 | Group | Components | What the identity changes |
 |---|---|---|
-| Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place) |
+| Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText`, `PostText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place.) Since 0.11, `PostText` is a post's text and a quoted post's, and shows the translation its source sent in the text's place, in the text's own type, while the dashboard's "Translate Posts" is on (the guide's "Translations", **decided** 2026-12-22); nothing is set under it. A post that came with a translation has `TranslateButton` at the end of its author line: a shadcn `Button` (`variant="ghost"`, `size="icon-xs"`, as a quoted post's "open" button) with lucide's `languages` in `text-muted-foreground`, the same whichever text shows, in a `SimpleTooltip` that reads "Translated from Japanese · Show original" or "Show translation". No new token, no colour, no label, no motion |
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
 | Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground` |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
@@ -764,6 +764,9 @@ maker started as written ("Start the plan", 2026-12-14).
 - [ ] **The explicit veil** (0.10): the blur's 8% and the label as a `type-label` on a badge's
       fill are the build's, the maker having named neither. See the style guide's "Decisions
       needed".
+- [ ] **The translate button** (0.11): the `languages` icon, its place at the end of the
+      author line, one look for both texts and the tooltip's wording are the build's. See the
+      style guide's "Decisions needed".
 - [ ] **The 10 px tags** (`TermsInput`'s joiner, the gallery's badge, a user badge's tag):
       `type-label`, or left.
 - [ ] **The check in `pnpm verify`.**
@@ -813,5 +816,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.8 | 2026-12-15 | The live light has three colours and a tooltip that counts down to what is due; `--success` is a role of the frame for it. |
 | 0.9 | 2026-12-19 | An X Search widget can mark its search's words in its posts (text, names and handles): a blue fill (`info` at 40%; grey at first, which the maker found too faint) under `foreground` text, its contrast computed on the three themes. |
 | 0.10 | 2026-12-22 | Media its source marks explicit is blurred under the word "Explicit" until it is clicked, in galleries and the viewer, unless the dashboard's "Blur Explicit Media" is off: `explicit-veil`, `explicit-box` and `ExplicitLabel`. A `filter` on the media, no `backdrop-filter`, no new colour, no motion. |
+| 0.11 | 2026-12-22 | A post that comes with a translation shows it in place of its text (`PostText`) while the dashboard's "Translate Posts" is on, and has `TranslateButton`, a ghost icon button at the end of its author line that switches it and whose tooltip says what it was translated from. No new token, and no label inside the post. |
 
 **Sign-off:** none yet.

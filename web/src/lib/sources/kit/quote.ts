@@ -13,6 +13,7 @@ import { galleryMedia } from './gallery';
 import { clamp } from './note';
 import { feedUser, isHttp, type ShownUser } from './post-context';
 import { feedText, type ShownBlock } from './rich-text';
+import { feedTranslation, type ShownTranslation } from './translation';
 
 /** Longest quoted text shown; longer text is cut short. Mirrors `MAX_QUOTE_TEXT` in `server/src/sources/quote.rs`. */
 export const MAX_QUOTE_TEXT = 1000;
@@ -32,6 +33,8 @@ export interface ShownQuotedPost {
 	title?: string;
 	/** Plain or formatted (`feedText`); never empty. */
 	text?: ShownBlock[];
+	/** The text's translation (`feedTranslation`), cut like the text; none without a text. */
+	translation?: ShownTranslation;
 	/** Already checked (`galleryMedia`); may be empty when there is text. */
 	media: FeedMedia[];
 	/** The post it quotes in turn, shown inside it. That one has none: quotes go no deeper. */
@@ -50,6 +53,12 @@ export interface ShownUnavailableQuote {
 
 /** What shows for an item's `quote`: the post, or "Quoted post unavailable". */
 export type ShownQuote = ShownQuotedPost | ShownUnavailableQuote;
+
+/** The translations `quote` shows: its text's, then that of the post it quotes in turn. */
+export function quoteTranslations(quote: ShownQuote | undefined): ShownTranslation[] {
+	if (!quote || quote.kind === 'unavailable') return [];
+	return [...(quote.translation ? [quote.translation] : []), ...quoteTranslations(quote.quote)];
+}
 
 const REASONS: readonly FeedQuoteUnavailable[] = ['unknown', 'deleted', 'private', 'blocked'];
 
@@ -84,7 +93,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * text or media that can be shown. A title is put on one line, trimmed and cut short. A date that does not parse and a link that is not `http(s)`
  * are dropped. Its `kind` (what it is when it is no post) is its `form`; an unknown one is
  * none. Its own `quote` (the post it quotes in turn) is read the same way, but whatever
- * that one quotes is left out.
+ * that one quotes is left out. Its `translation` is that of its text, and is left out without one.
  */
 export function feedQuote(value: JsonValue | FeedQuote | undefined): ShownQuote | undefined {
 	return readQuote(value, true);
@@ -113,7 +122,11 @@ function readQuote(value: unknown, nesting: boolean): ShownQuote | undefined {
 	const form = FORMS.find((known) => known === value.kind);
 	if (form) quote.form = form;
 	if (title) quote.title = title;
-	if (text.length > 0) quote.text = text;
+	if (text.length > 0) {
+		quote.text = text;
+		const translation = feedTranslation(value.translation as JsonValue, MAX_QUOTE_TEXT);
+		if (translation) quote.translation = translation;
+	}
 	if (typeof value.published_at === 'string' && !Number.isNaN(Date.parse(value.published_at))) {
 		quote.publishedAt = value.published_at;
 	}

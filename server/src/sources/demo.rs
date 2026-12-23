@@ -24,7 +24,9 @@
 //! two of the polls, a picture), open or closed, its votes growing while it is
 //! open. About one post in five with none of those, and quoting nothing, carries
 //! a broadcast or an audio room ([`broadcast`]), by its author or another: one
-//! of the clips, live or ended, or a cover alone for one not started.
+//! of the clips, live or ended, or a cover alone for one not started. About
+//! one post (and quoted post) with text in ten is written in another language
+//! and carries its translation ([`foreign`]).
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -36,8 +38,8 @@ use ts_rs::TS;
 use super::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedImage, FeedLinkPreview,
     FeedListItem, FeedMedia, FeedNote, FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote,
-    FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedText, FeedUser,
-    FeedVideo, MAX_MEDIA, NewItem, Source, SourceMeta, SourceOutput,
+    FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedText,
+    FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, NewItem, Source, SourceMeta, SourceOutput,
 };
 
 pub struct DemoSource;
@@ -73,6 +75,12 @@ pub struct DemoPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub body: Option<FeedText>,
+    /// The text in English, for a post written in another language (about
+    /// one post with text in ten): shown in the text's place, which a button
+    /// brings back. Absent on every other post.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub translation: Option<FeedTranslation>,
     /// Pictures and videos attached to the post, in order; absent when there
     /// are none (and in posts stored before galleries existed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -528,6 +536,71 @@ fn body() -> FeedText {
         }
     }
     FeedText::rich(spans)
+}
+
+/// The demo posts in other languages: the language's code (none for one
+/// whose language nobody named), the text and its translation.
+const FOREIGN: &[(Option<&str>, &str, &str)] = &[
+    (
+        Some("ja"),
+        "新しいビルドが通りました。今日はもう寝ます。",
+        "The new build passed. I'm going to bed for today.",
+    ),
+    (
+        Some("de"),
+        "Der Kaffee ist alle, und der Build läuft immer noch.",
+        "The coffee is gone, and the build is still running.",
+    ),
+    (
+        Some("es"),
+        "Hoy por fin cerramos el error más antiguo del proyecto.",
+        "Today we finally closed the oldest bug in the project.",
+    ),
+    (
+        Some("fr"),
+        "Qui a encore cassé la branche principale ?\nJe ne juge pas, je demande.",
+        "Who broke the main branch again?\nI'm not judging, I'm asking.",
+    ),
+    (
+        Some("pt-BR"),
+        "Deploy na sexta-feira: o que poderia dar errado?",
+        "Deploying on a Friday: what could go wrong?",
+    ),
+    (
+        Some("ko"),
+        "테스트가 전부 통과했어요. 믿기지 않네요.",
+        "All the tests passed. I can't believe it.",
+    ),
+    (
+        Some("ar"),
+        "انتهت المراجعة أخيرًا، شكرًا للجميع.",
+        "The review is finally done, thanks everyone.",
+    ),
+    (
+        Some("zh"),
+        "文档写完了，代码还没开始。",
+        "The docs are finished; the code hasn't been started.",
+    ),
+    (
+        None,
+        "Mi ne komprenas la eraron, sed ĝi malaperis.",
+        "I don't understand the error, but it went away.",
+    ),
+];
+
+/// For about one text in ten: one of the [`FOREIGN`] posts in its place, with
+/// its translation.
+fn foreign() -> Option<(FeedText, FeedTranslation)> {
+    if fastrand::u8(..10) != 0 {
+        return None;
+    }
+    let (language, text, translated) = FOREIGN[fastrand::usize(..FOREIGN.len())];
+    let translation = FeedTranslation::new(translated);
+    let translation = match language {
+        Some(code) => translation.source_language(code),
+        None => translation,
+    };
+    Some((text.into(), translation))
 }
 
 /// How many items a post with a gallery has: mostly a few, now and then many.
@@ -1167,7 +1240,8 @@ fn quote(author: usize, published_at: DateTime<Utc>) -> Option<FeedQuote> {
 /// into [`AUTHORS`], none of `authors`): an earlier post (5 minutes to 3 days
 /// before), its text with a gallery now and then, or only a gallery. About one
 /// in eight is unavailable (for no given reason, deleted, private or blocked)
-/// and keeps only its link.
+/// and keeps only its link. About one text in ten is in another language,
+/// with its translation ([`foreign`]).
 fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize, FeedQuote)> {
     let others: Vec<usize> = (0..AUTHORS.len())
         .filter(|index| !authors.contains(index))
@@ -1187,9 +1261,13 @@ fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize,
     let quote = FeedQuote::new(author_user(author))
         .published_at(published_at - age)
         .url(url);
+    let written = |quote: FeedQuote| match foreign() {
+        Some((text, translation)) => quote.text(text).translation(translation),
+        None => quote.text(body()),
+    };
     let quote = match fastrand::u8(..10) {
-        0..=5 => quote.text(body()),
-        6..=8 => quote.text(body()).media(gallery()),
+        0..=5 => written(quote),
+        6..=8 => written(quote).media(gallery()),
         _ => quote.media(gallery()),
     };
     Some((author, quote))
@@ -1280,6 +1358,14 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
     };
     // About one post with a gallery in four is media-only: it has no text.
     let mut body = (media.is_empty() || fastrand::u8(..4) != 0).then(body);
+    // About one post with text in ten is in another language, and translated.
+    let mut translation = None;
+    if body.is_some()
+        && let Some((text, translated)) = foreign()
+    {
+        body = Some(text);
+        translation = Some(translated);
+    }
     // A post links to an article only without a gallery, as most networks show
     // a link's preview only then; and asks a poll only without either, as most
     // networks allow a poll only alone.
@@ -1291,6 +1377,7 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
     let poll = if media.is_empty() && link_preview.is_none() {
         poll(published_at).map(|(question, poll)| {
             body = Some(question.into());
+            translation = None;
             poll
         })
     } else {
@@ -1313,6 +1400,7 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
         repost: repost(author),
         reply: reply(author),
         body,
+        translation,
         media,
         quote,
         link_preview,
@@ -1862,6 +1950,67 @@ mod tests {
         assert!(value["author"].get("url").is_none());
         let back: DemoPost = serde_json::from_value(value).unwrap();
         assert!(back.url.is_none() && back.author.url.is_none());
+    }
+
+    #[test]
+    fn some_posts_are_in_another_language_with_a_translation() {
+        let posts: Vec<DemoPost> = (0..2000).map(|n| generate(n, Utc::now()).1).collect();
+        let translated: Vec<&DemoPost> = posts
+            .iter()
+            .filter(|post| post.translation.is_some())
+            .collect();
+        assert!(
+            (60..320).contains(&translated.len()),
+            "{} of 2000 posts have a translation",
+            translated.len()
+        );
+        for post in &translated {
+            // Its text is one of the demo's, and the translation is of it.
+            let translation = post.translation.as_ref().unwrap();
+            let entry = FOREIGN
+                .iter()
+                .find(|(_, text, _)| post.body == Some((*text).into()))
+                .expect("a translated post is one of the demo's");
+            assert_eq!(translation.text, entry.2.into());
+            assert_eq!(translation.source_language.as_deref(), entry.0);
+            // A poll's question is never one.
+            assert!(post.poll.is_none());
+        }
+        assert!(
+            translated.iter().any(|post| post
+                .translation
+                .as_ref()
+                .unwrap()
+                .source_language
+                .is_none())
+        );
+        // Every code names a language, as the kit keeps only such.
+        for (language, text, translated) in FOREIGN {
+            assert!(!text.is_empty() && !translated.is_empty() && text != translated);
+            if let Some(code) = language {
+                let kept = FeedTranslation::new(*translated).source_language(code);
+                assert_eq!(kept.source_language.as_deref(), Some(*code));
+            }
+        }
+        // Quoted posts have them too.
+        let quoted = (0..4000)
+            .filter_map(|_| quoted_post(&[0], Utc::now()))
+            .filter(|(_, quote)| quote.translation.is_some())
+            .inspect(|(_, quote)| assert!(quote.text.is_some()))
+            .count();
+        assert!(
+            quoted > 100,
+            "{quoted} of 4000 quoted posts have a translation"
+        );
+        // A post without one is stored without the field.
+        let plain = posts
+            .iter()
+            .find(|post| post.translation.is_none())
+            .unwrap();
+        let value = serde_json::to_value(plain).unwrap();
+        assert!(value.get("translation").is_none());
+        let back: DemoPost = serde_json::from_value(value).unwrap();
+        assert!(back.translation.is_none());
     }
 
     #[test]

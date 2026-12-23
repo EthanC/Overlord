@@ -9,6 +9,7 @@ import type { FeedQuote } from "./FeedQuote";
 import type { FeedReply } from "./FeedReply";
 import type { FeedRepost } from "./FeedRepost";
 import type { FeedText } from "./FeedText";
+import type { FeedTranslation } from "./FeedTranslation";
 
 /**
  * Item payload. The web renderer is `web/src/lib/sources/demo/DemoItem.svelte`.
@@ -34,6 +35,12 @@ reply?: FeedReply,
  * (about one post with a gallery in four), which always has a gallery.
  */
 body?: FeedText, 
+/**
+ * The text in English, for a post written in another language (about
+ * one post with text in ten): shown in the text's place, which a button
+ * brings back. Absent on every other post.
+ */
+translation?: FeedTranslation, 
 /**
  * Pictures and videos attached to the post, in order; absent when there
  * are none (and in posts stored before galleries existed).

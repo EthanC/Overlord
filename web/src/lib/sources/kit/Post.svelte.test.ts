@@ -1,8 +1,9 @@
 import { flushSync, mount, unmount, type ComponentProps, type Snippet } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { FeedItem } from '#lib/api/types.ts';
+import type { Dashboard, FeedItem } from '#lib/api/types.ts';
 import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+import { DashboardStore, setDashboard } from '#lib/dashboard/store.svelte.ts';
 import { termMatcher } from './match';
 import Post from './Post.svelte';
 import type { PostFields } from './post';
@@ -25,6 +26,18 @@ const POST: PostFields = {
 	}
 };
 
+/** A post in Japanese quoting one in German, each with its translation. */
+const TRANSLATED: PostFields = {
+	author: { name: 'Ada Byte', handle: 'adabyte' },
+	body: 'こんにちは、世界',
+	translation: { text: 'Hello, world', source_language: 'ja' },
+	quote: {
+		author: { name: 'Grace Loop' },
+		text: 'Guten Morgen',
+		translation: { text: 'Good morning', source_language: 'de' }
+	}
+};
+
 const ITEM: FeedItem = {
 	id: 1,
 	external_id: '1',
@@ -34,10 +47,28 @@ const ITEM: FeedItem = {
 
 let app: Record<string, unknown> | undefined;
 
-/** Shows `POST`, inside the tooltip provider the layout gives every post. */
-function show(highlight: ComponentProps<typeof Post>['highlight']) {
-	const props: ComponentProps<typeof Post> = { item: ITEM, post: POST, highlight };
-	const children = ((anchor: never) => void Post(anchor, props)) as unknown as Snippet;
+/** A dashboard that shows posts' translations at first, or (`translate` off) their texts. */
+function dashboardThat(translate: boolean): DashboardStore {
+	const dashboard = new DashboardStore();
+	dashboard.dashboard = { id: 'd1', translate_posts: translate } as Dashboard;
+	return dashboard;
+}
+
+/**
+ * Shows `POST` (or `more`'s post), inside the tooltip provider the layout gives every post,
+ * and on `dashboard` when there is one.
+ */
+function show(
+	highlight: ComponentProps<typeof Post>['highlight'],
+	more: Partial<ComponentProps<typeof Post>> = {},
+	dashboard?: DashboardStore
+) {
+	const props: ComponentProps<typeof Post> = { item: ITEM, post: POST, highlight, ...more };
+	const children = ((anchor: never) => {
+		// As the page does for all it renders.
+		if (dashboard) setDashboard(dashboard);
+		Post(anchor, props);
+	}) as unknown as Snippet;
 	app = mount(Tooltip.Provider, { target: document.body, props: { children } });
 	flushSync();
 }
@@ -53,6 +84,14 @@ const openLinks = (quote: Element) =>
 	[...quote.querySelectorAll(':scope > div a[aria-label="Open quoted post"]')].map((link) =>
 		link.getAttribute('href')
 	);
+
+/** The buttons that switch a post between its translation and its text, by their names. */
+const swaps = () =>
+	[...document.querySelectorAll('button')].filter((button) =>
+		/^Show (original|translation)$/.test(button.getAttribute('aria-label') ?? '')
+	);
+const named = () => swaps().map((button) => button.getAttribute('aria-label'));
+const said = () => document.body.textContent ?? '';
 
 afterEach(async () => {
 	if (app) await unmount(app);
@@ -101,5 +140,95 @@ describe('Post', () => {
 		// Each opens its own post.
 		expect(openLinks(card)).toEqual(['https://example.com/posts/2']);
 		expect(openLinks(nested)).toEqual(['https://example.com/posts/3']);
+	});
+
+	it('shows a translation in place of the text it is of, with nothing under it', () => {
+		show(undefined, { post: TRANSLATED });
+		expect(said()).toContain('Hello, world');
+		expect(said()).not.toContain('こんにちは、世界');
+		// The quoted post has its own.
+		const quote = document.querySelector('article') as HTMLElement;
+		expect(quote.textContent).toContain('Good morning');
+		expect(quote.textContent).not.toContain('Guten Morgen');
+		// What they were translated from is the button's tooltip to tell (`translateHint`).
+		expect(said()).not.toContain('Translated');
+		// One button switches the post, and it is not in the quoted post.
+		expect(named()).toEqual(['Show original']);
+		expect(quote.contains(swaps()[0]!)).toBe(false);
+		// The text is marked as English while it is.
+		expect(document.querySelector('[lang]')?.getAttribute('lang')).toBe('en');
+	});
+
+	it('switches the post and its quoted post to the texts as written, and back', () => {
+		show(undefined, { post: TRANSLATED });
+		swaps()[0]!.click();
+		flushSync();
+		expect(said()).toContain('こんにちは、世界');
+		expect(said()).toContain('Guten Morgen');
+		expect(said()).not.toContain('Hello, world');
+		expect(said()).not.toContain('Good morning');
+		expect(document.querySelector('[lang]')?.getAttribute('lang')).toBe('ja');
+		expect(named()).toEqual(['Show translation']);
+
+		swaps()[0]!.click();
+		flushSync();
+		expect(said()).toContain('Hello, world');
+		expect(said()).toContain('Good morning');
+		expect(document.querySelector('[lang]')?.getAttribute('lang')).toBe('en');
+		expect(named()).toEqual(['Show original']);
+	});
+
+	it('shows the texts as written at first where the dashboard translates none, with the button', () => {
+		const dashboard = dashboardThat(false);
+		show(undefined, { post: TRANSLATED }, dashboard);
+		expect(said()).toContain('こんにちは、世界');
+		expect(said()).toContain('Guten Morgen');
+		expect(said()).not.toContain('Hello, world');
+		expect(named()).toEqual(['Show translation']);
+
+		swaps()[0]!.click();
+		flushSync();
+		expect(said()).toContain('Hello, world');
+		expect(said()).toContain('Good morning');
+		expect(named()).toEqual(['Show original']);
+
+		// Turning the dashboard's setting on and off again leaves no post switched.
+		dashboard.dashboard = { ...dashboard.dashboard!, translate_posts: true };
+		flushSync();
+		expect(said()).toContain('Hello, world');
+		dashboard.dashboard = { ...dashboard.dashboard!, translate_posts: false };
+		flushSync();
+		expect(said()).toContain('こんにちは、世界');
+		expect(named()).toEqual(['Show translation']);
+	});
+
+	it('has the button for the translation of a quoted post alone', () => {
+		const { translation: _, ...untranslated } = TRANSLATED;
+		show(undefined, { post: untranslated });
+		expect(said()).toContain('こんにちは、世界');
+		expect(said()).toContain('Good morning');
+		expect(named()).toEqual(['Show original']);
+		swaps()[0]!.click();
+		flushSync();
+		expect(said()).toContain('Guten Morgen');
+	});
+
+	it('has no button on a post that came with no translation', () => {
+		show(undefined);
+		expect(swaps()).toEqual([]);
+		expect(document.querySelector('[lang]')).toBeNull();
+	});
+
+	it('has no button on such a post where the dashboard translates none either', () => {
+		show(undefined, {}, dashboardThat(false));
+		expect(swaps()).toEqual([]);
+	});
+
+	it('marks what the search found in whichever text shows', () => {
+		show(termMatcher(['world', '世界']), { post: TRANSLATED });
+		expect(marks()).toEqual(['world']);
+		swaps()[0]!.click();
+		flushSync();
+		expect(marks()).toEqual(['世界']);
 	});
 });

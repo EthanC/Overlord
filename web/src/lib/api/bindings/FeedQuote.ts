@@ -3,6 +3,7 @@ import type { FeedMedia } from "./FeedMedia";
 import type { FeedQuoteKind } from "./FeedQuoteKind";
 import type { FeedQuoteUnavailable } from "./FeedQuoteUnavailable";
 import type { FeedText } from "./FeedText";
+import type { FeedTranslation } from "./FeedTranslation";
 import type { FeedUser } from "./FeedUser";
 
 /**
@@ -33,6 +34,11 @@ title?: string,
  * The quoted post's text, plain or formatted. Line breaks are kept.
  */
 text?: FeedText, 
+/**
+ * The text in another language, as the upstream translated it: shown in
+ * the text's place, which a button brings back ([`FeedTranslation`]).
+ */
+translation?: FeedTranslation, 
 /**
  * The quoted post's pictures and videos, in order, shown as a gallery.
  */

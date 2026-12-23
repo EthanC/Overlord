@@ -6,6 +6,7 @@ import type { FeedQuote } from "./FeedQuote";
 import type { FeedReply } from "./FeedReply";
 import type { FeedRepost } from "./FeedRepost";
 import type { FeedText } from "./FeedText";
+import type { FeedTranslation } from "./FeedTranslation";
 import type { FeedUser } from "./FeedUser";
 import type { XMetrics } from "./XMetrics";
 
@@ -31,6 +32,11 @@ reply?: FeedReply,
  * on a post that is only media, a quote or a card.
  */
 body?: FeedText, 
+/**
+ * X's own translation of the text into English, where X sent one with
+ * the post: shown in the text's place, which a button brings back.
+ */
+translation?: FeedTranslation, 
 /**
  * The post's pictures, videos and GIFs (as videos), in that order.
  */

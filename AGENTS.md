@@ -1661,8 +1661,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   `--widget-radius` directly (`app.css`). Dialogs and other panels keep shadcn's own radii.
   Like the spacing, it applies at once and is reverted if the save fails.
 - **Themes.** "Dashboard Settings" also sets `dashboards.theme`, a `ChoiceCards` row at the top
-  (`sidebar/previews/ThemePreview.svelte`): `system` (the default: light or dark, following the
-  system) or `obsidian` (the home theme, on pure black: the page, widgets and sidebar are
+  (`sidebar/previews/ThemePreview.svelte`): `system` (light or dark, following the
+  system) or `obsidian` (the default and the home theme, on pure black: the page, widgets and sidebar are
   `--n-0`, set apart by hairlines, menus and dialogs a step above; dark
   whatever the system asks for; the system's dark theme is the same roles one step up the
   neutral scale). The page names the theme in `<html data-theme>`: `app.html`

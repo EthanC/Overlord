@@ -678,9 +678,9 @@ async fn sets_themes(pool: PgPool) {
     let path = format!("/api/v1/dashboards/{dash}");
 
     let (_, detail) = call(&app, "GET", &path, None).await;
-    assert_eq!(detail["dashboard"]["theme"], "system");
+    assert_eq!(detail["dashboard"]["theme"], "obsidian");
 
-    for theme in ["obsidian", "system"] {
+    for theme in ["system", "obsidian"] {
         let body = json!({ "theme": theme });
         let (status, body) = call(&app, "PATCH", &path, Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{body}");

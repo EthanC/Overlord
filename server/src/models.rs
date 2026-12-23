@@ -98,9 +98,10 @@ pub enum WidgetRadius {
 #[ts(export)]
 pub enum DashboardTheme {
     /// Light or dark, following the system.
-    #[default]
     System,
     /// Dark on pure black (for OLED screens), whatever the system asks for.
+    /// What a dashboard starts on.
+    #[default]
     Obsidian,
 }
 

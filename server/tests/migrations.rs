@@ -92,3 +92,54 @@ async fn one_grid_keeps_each_widgets_area(pool: PgPool) {
     .unwrap();
     assert!(columns.is_empty());
 }
+
+/// `0005_obsidian_default`: a new dashboard starts on Obsidian, and one there already keeps
+/// its theme.
+#[sqlx::test(migrations = false)]
+async fn obsidian_default_leaves_existing_dashboards(pool: PgPool) {
+    for migration in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_one_grid.sql"),
+        include_str!("../migrations/0003_blur_explicit.sql"),
+        include_str!("../migrations/0004_translate_posts.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    }
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let insert = "INSERT INTO dashboards (id, user_id, name) VALUES ($1, $2, 'Main')";
+    let theme = "SELECT theme FROM dashboards WHERE id = $1";
+
+    let before = Uuid::now_v7();
+    sqlx::query(insert)
+        .bind(before)
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::raw_sql(include_str!("../migrations/0005_obsidian_default.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let after = Uuid::now_v7();
+    sqlx::query(insert)
+        .bind(after)
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (id, expected) in [(before, "system"), (after, "obsidian")] {
+        let found: String = sqlx::query_scalar(theme)
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(found, expected);
+    }
+}

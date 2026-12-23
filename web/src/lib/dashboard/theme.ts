@@ -17,7 +17,7 @@ export interface ThemeInfo {
 }
 
 /** The theme a dashboard has until it chooses one. */
-export const DEFAULT_THEME: DashboardTheme = 'system';
+export const DEFAULT_THEME: DashboardTheme = 'obsidian';
 
 /** Every theme, in the order the settings list them. */
 export const DASHBOARD_THEMES: ThemeInfo[] = [

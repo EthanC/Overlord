@@ -671,7 +671,13 @@ What you get for free:
   field while both are set (a maximum and its minimum): normalization refuses it otherwise,
   and the form (`rangeProblems` in `sources/config.ts`) marks both boxes invalid, says so under
   the line at once and disables Save. Input is normalized before it reaches you: defaults are applied, strings
-  trimmed, numeric strings coerced and unknown keys dropped. Put cross-field rules in
+  trimmed, numeric strings coerced and unknown keys dropped. A `terms` field holds each term
+  once: one that repeats an earlier term of its field is dropped (`unique_terms` in
+  `sources/schema.rs`: in any case, with or without the field's prefix and, in an `any` field,
+  a leading `-` or `+`; terms are split as the form splits them). A value without a repeat is
+  kept as written; one with a repeat is the terms left, a space apart. An `all` value with a
+  bare `OR` is left alone, since `OR` binds the terms beside it. Migration `0007_unique_terms`
+  spells the rule out again in SQL for the configs stored before: change both together. Put cross-field rules in
   `Source::validate`. Normalization is also how widgets with an identical config end up
   sharing a feed. To give every widget its own feed instead (e.g. random data), override
   `Source::shared` to return `false`. A config with an upstream limit (the length of a
@@ -1279,7 +1285,12 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   nested deeper is a term as typed); each term goes to the field that makes it, and a term no
   other
   field takes, or an earlier one for a field that takes one value, stays in `all_words`, as
-  typed and in its place, so a search reads back to the same fields. `build` refuses an
+  typed and in its place, so a search reads back to the same fields. A term typed again (in
+  any case) is read once: an alternative of an `OR` group (one left alone is a term like any
+  other), a word that repeats an earlier word or the term a field was set from (`rust rust`,
+  `#a #a`, `lang:en rust lang:en`), and what the search excludes. A bare `OR` or `AND` kept as
+  typed is no term, and a term that means something else where it stands again is no repeat
+  (`rust (rust OR tokio)`). So the search's own text cannot put a chip in a list twice. `build` refuses an
   empty search, a field it cannot read and a search over `MAX_QUERY` (500) characters;
   `Source::budget` reports the length, so the form shows it. `QueryConfig::match_terms`
   (the source's `match_terms`) lists what the search finds posts by, read from the search
@@ -1591,7 +1602,11 @@ export default defineWidget<{ timezone: string }>({
   backfill before adding constraints.
 - `feeds.config_hash` is `md5(config::text)` on the normalized config, unique per user and
   source among shared feeds. If normalization ever changes, write a migration that keeps the
-  hashes consistent.
+  hashes consistent. Stored configs that the new rule makes equal would break that index:
+  merge their feeds in the same migration, as `0007_unique_terms` does (the oldest keeps its
+  items and state, the widgets of the others move to it, the others are deleted). Test such a
+  migration against `SourceRegistry::normalize_config` (`tests/migrations.rs`), so the SQL and
+  the Rust rule cannot drift apart unnoticed.
 
 ## HTTP API (`/api/v1`)
 
@@ -1838,7 +1853,13 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   into terms by `splitTerms` (`components/terms.ts`: spaces and commas outside double quotes and
   brackets; in an `all` field `a OR b` becomes one term `(a OR b)`, in an `any` field a bare `OR`
   is dropped; with the field's `prefix`, every term starts with it), leaving out terms already
-  there (in any case). Leaving the text box adds what it
+  there (in any case). What was left out is said: a line under the text box names the terms
+  typed again ("Already in the list: rust.", `text-xs text-muted-foreground`, since nothing
+  failed and Save is not held back; `repeatedTerms` finds them) and their chips take a
+  `border-foreground` outline, until the text box is typed in or the list changes. The text box
+  is described by the line, and the live region says it too. The server holds a list to the
+  same rule however a config reaches it (see "Config" under
+  [Recipe: add a data source](#recipe-add-a-data-source)). Leaving the text box adds what it
   holds, so Save does not lose a term typed but not added. Each term is a chip with a remove
   button, with the field's `OR` or `AND` between them. Chips are dragged to reorder them (pointer
   events, so touch works too: the chip follows the pointer by a transform, a bar marks where it

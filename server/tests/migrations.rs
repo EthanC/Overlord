@@ -1,5 +1,7 @@
 //! Migrations that move data, run against rows as an older schema held them.
 
+mod common;
+
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -299,5 +301,255 @@ async fn stored_x_pictures_become_originals(pool: PgPool) {
                 .unwrap();
             assert_eq!(&found, expected);
         }
+    }
+}
+
+async fn insert_feed(
+    pool: &PgPool,
+    user: Uuid,
+    source: &'static str,
+    config: &Value,
+    shared: bool,
+    days_old: i32,
+) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO feeds (id, user_id, source, config, shared, created_at)
+         VALUES ($1, $2, $3, $4, $5, now() - make_interval(days => $6))",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(source)
+    .bind(config)
+    .bind(shared)
+    .bind(days_old)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn insert_widget(pool: &PgPool, dashboard: Uuid, feed: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO widgets (id, dashboard_id, kind, x, y, w, h, feed_id)
+         VALUES ($1, $2, 'feed', 0, 0, 12, 12, $3)",
+    )
+    .bind(id)
+    .bind(dashboard)
+    .bind(feed)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn insert_item(pool: &PgPool, feed: Uuid, external_id: &'static str) {
+    sqlx::query(
+        "INSERT INTO feed_items (feed_id, external_id, published_at, payload)
+         VALUES ($1, $2, now(), '{}')",
+    )
+    .bind(feed)
+    .bind(external_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// `0007_unique_terms`: a stored search holds each term of its lists once, as normalization
+/// now makes it; feeds that become the same search become one feed, with every widget of
+/// theirs; nothing else changes, nor another source's config.
+#[sqlx::test(migrations = false)]
+async fn stored_searches_hold_each_term_once(pool: PgPool) {
+    for migration in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_one_grid.sql"),
+        include_str!("../migrations/0003_blur_explicit.sql"),
+        include_str!("../migrations/0004_translate_posts.sql"),
+        include_str!("../migrations/0005_obsidian_default.sql"),
+        include_str!("../migrations/0006_x_original_pictures.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    }
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let dashboard = Uuid::now_v7();
+    sqlx::query("INSERT INTO dashboards (id, user_id, name) VALUES ($1, $2, 'Main')")
+        .bind(dashboard)
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A search as it was stored when a list could hold a term twice: normalized, with
+    // `fields` as they were typed.
+    let registry = common::registry();
+    let stored = |fields: Value| {
+        let mut config = registry
+            .normalize_config("x_search", &json!({ "exact_phrase": "x" }))
+            .unwrap();
+        let object = config.as_object_mut().unwrap();
+        object.remove("exact_phrase");
+        object.extend(fields.as_object().unwrap().clone());
+        config
+    };
+
+    // The fields of a stored search, and what they are to be (`None`: as they are).
+    let searches: [(Value, Option<Value>); 5] = [
+        // In any case; a phrase and a group are one term each, and not their words.
+        (
+            json!({ "all_words": "rust Rust \"big dog\" dog (a OR b) (A OR b) lang:en dog" }),
+            Some(json!({ "all_words": "rust \"big dog\" dog (a OR b) lang:en" })),
+        ),
+        // Alternatives: no `-` or `+`, a prefix or none, commas, curly quotes.
+        (
+            json!({
+                "any_words": "tokio, smol -tokio “async std” \"async std\" +SMOL",
+                "hashtags": "#rustlang rustlang #WebDev",
+                "from_accounts": "@NASA nasa esa",
+                "to_accounts": "nasa @Nasa",
+                "mentioning": "@cern @CERN @esa",
+            }),
+            Some(json!({
+                "any_words": "tokio smol \"async std\"",
+                "hashtags": "#rustlang #WebDev",
+                "from_accounts": "@NASA esa",
+                "to_accounts": "nasa",
+                "mentioning": "@cern @esa",
+            })),
+        ),
+        // Any white space parts terms, in any script.
+        (
+            json!({ "all_words": "日本 日本 café\u{a0}café\tx" }),
+            Some(json!({ "all_words": "日本 café x" })),
+        ),
+        // `OR` binds its neighbours, what is no term repeats nothing, and a field that is
+        // no list of terms is its own.
+        (
+            json!({
+                "all_words": "a OR b a",
+                "any_words": "x OR y OR z",
+                "none_words": "spam spam",
+                "exact_phrase": "so so",
+            }),
+            None,
+        ),
+        // Nothing repeats: as it was written, commas and all.
+        (
+            json!({ "all_words": "cat AND dog AND bird", "any_words": "one,  two" }),
+            None,
+        ),
+    ];
+    let mut feeds = Vec::new();
+    for (before, after) in &searches {
+        let before = stored(before.clone());
+        let after = after.clone().map_or_else(|| before.clone(), &stored);
+        // What the migration makes of it is what the server does.
+        assert_eq!(
+            registry.normalize_config("x_search", &before).unwrap(),
+            after
+        );
+        feeds.push((
+            insert_feed(&pool, user, "x_search", &before, true, 0).await,
+            after,
+        ));
+    }
+    // Another source's config is its own, whatever its keys.
+    let other = json!({ "all_words": "a a", "hashtags": "b b" });
+    feeds.push((
+        insert_feed(&pool, user, "other", &other, true, 0).await,
+        other,
+    ));
+    // A feed of its own stays one, with its search made unique.
+    let alone = insert_feed(
+        &pool,
+        user,
+        "x_search",
+        &stored(json!({ "all_words": "merge Merge" })),
+        false,
+        9,
+    )
+    .await;
+    feeds.push((alone, stored(json!({ "all_words": "merge" }))));
+
+    // Three feeds that become one search: the oldest is kept.
+    let merged = stored(json!({ "all_words": "merge" }));
+    let oldest = insert_feed(
+        &pool,
+        user,
+        "x_search",
+        &stored(json!({ "all_words": "merge merge" })),
+        true,
+        3,
+    )
+    .await;
+    let clean = insert_feed(&pool, user, "x_search", &merged, true, 2).await;
+    let newest = insert_feed(
+        &pool,
+        user,
+        "x_search",
+        &stored(json!({ "all_words": "merge MERGE merge" })),
+        true,
+        1,
+    )
+    .await;
+    feeds.push((oldest, merged.clone()));
+    let mut widgets = Vec::new();
+    for feed in [oldest, clean, newest, alone] {
+        widgets.push(insert_widget(&pool, dashboard, feed).await);
+    }
+    insert_item(&pool, oldest, "a").await;
+    insert_item(&pool, clean, "a").await;
+    insert_item(&pool, clean, "b").await;
+    insert_item(&pool, newest, "c").await;
+    sqlx::query("UPDATE feeds SET state = '{\"since_id\": \"1\"}' WHERE id = $1")
+        .bind(oldest)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let migration = include_str!("../migrations/0007_unique_terms.sql");
+    // Applying it to what it has rewritten changes nothing.
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+
+        for (id, expected) in &feeds {
+            let found: Value = sqlx::query_scalar("SELECT config FROM feeds WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(&found, expected);
+        }
+        let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM feeds WHERE id = ANY ($1)")
+            .bind(vec![clean, newest])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert!(left.is_empty());
+        let shown: Vec<Uuid> =
+            sqlx::query_scalar("SELECT feed_id FROM widgets WHERE id = ANY ($1) ORDER BY id")
+                .bind(&widgets)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(shown, [oldest, oldest, oldest, alone]);
+        // The feed kept has its own posts and state, and the others' are gone.
+        let items: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT feed_id, external_id FROM feed_items ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(items, [(oldest, "a".to_owned())]);
+        let state: Value = sqlx::query_scalar("SELECT state FROM feeds WHERE id = $1")
+            .bind(oldest)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(state, json!({ "since_id": "1" }));
     }
 }

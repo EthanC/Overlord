@@ -519,6 +519,30 @@ async fn the_builder_makes_the_search_and_reports_its_length(pool: PgPool) {
         body["budget"]["text"],
         "since_time:1561720321 (rust OR go) lang:en"
     );
+    // A term typed again is read once: in the words, and among a field's own terms.
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/api/v1/sources/x_search/check",
+        Some(json!({
+            "config": {},
+            "text": "rust Rust #a #a (tokio OR smol OR Tokio) from:ada OR from:Ada OR from:bob",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["config"]["all_words"], "rust");
+    assert_eq!(body["config"]["hashtags"], "#a");
+    assert_eq!(body["config"]["any_words"], "tokio smol");
+    assert_eq!(body["config"]["from_accounts"], "@ada @bob");
+    assert_eq!(
+        body["budget"]["text"],
+        "rust (tokio OR smol) #a (from:ada OR from:bob)"
+    );
+    // So is one a field holds twice, however the config came.
+    let body =
+        check(json!({ "any_words": "tokio, Tokio smol", "from_accounts": "@ada ada" })).await;
+    assert_eq!(body["budget"]["text"], "(tokio OR smol) from:ada");
     // Text far past any search is refused unread, however it is nested.
     let (status, body) = call(
         &app,

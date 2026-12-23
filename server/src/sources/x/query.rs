@@ -8,6 +8,8 @@
 //! anything the other fields cannot (any operator, brackets, `OR`), and every
 //! search can be shown in the builder.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -558,7 +560,9 @@ fn match_term(token: &str) -> Option<String> {
 /// The fields a search string sets: the reverse of [`QueryConfig::compose`].
 /// Each term goes to the field that makes it; a term no other field takes,
 /// or a second one for a field that takes one, goes to "All of these words"
-/// as typed, so the search means what it did.
+/// as typed, so the search means what it did. A term typed again, in any
+/// case, is read once: among a group's alternatives, the words and what the
+/// search excludes.
 pub fn parse(text: &str) -> Map<String, Value> {
     let mut parsed = Parsed::default();
     for term in units(text) {
@@ -736,7 +740,7 @@ fn is_plain(token: &str) -> bool {
 struct Parsed {
     fields: Map<String, Value>,
     /// The term each field was set from, as typed, and its position.
-    raws: std::collections::HashMap<String, (usize, String)>,
+    raws: HashMap<String, (usize, String)>,
     /// Terms for "All of these words", by their position in the search.
     all_words: Vec<(usize, String)>,
     /// The position of the term being read.
@@ -766,6 +770,12 @@ impl Parsed {
     }
 
     fn any(&mut self, items: Vec<String>) {
+        // An alternative given twice is one alternative, and one alone is a
+        // term like any other.
+        let mut items = unique(items);
+        if items.len() == 1 {
+            return self.one(items.remove(0));
+        }
         let raw = format!("({})", items.join(" OR "));
         let accounts = |prefix: &str| -> Option<String> {
             items
@@ -891,14 +901,38 @@ impl Parsed {
             self.all_words.push(term);
         }
         self.all_words.sort_by_key(|(position, _)| *position);
-        let all_words: Vec<String> = self.all_words.into_iter().map(|(_, term)| term).collect();
-        for (key, words) in [("all_words", all_words), ("none_words", self.none_words)] {
+        // A term typed again adds nothing to a search: the words hold each
+        // once, and none that a field was set from. `OR` and `AND` kept as
+        // typed are no terms, and stay.
+        let mut seen: HashSet<String> = self.raws.values().map(|(_, raw)| folded(raw)).collect();
+        let all_words: Vec<String> = self
+            .all_words
+            .into_iter()
+            .map(|(_, term)| term)
+            .filter(|term| term == "OR" || term == "AND" || seen.insert(folded(term)))
+            .collect();
+        let none_words = unique(self.none_words);
+        for (key, words) in [("all_words", all_words), ("none_words", none_words)] {
             if !words.is_empty() {
                 self.fields.insert(key.into(), words.join(" ").into());
             }
         }
         self.fields
     }
+}
+
+/// A term as X compares it: without regard to case.
+fn folded(term: &str) -> String {
+    term.to_lowercase()
+}
+
+/// `terms` without those that repeat an earlier one, in any case.
+fn unique(terms: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    terms
+        .into_iter()
+        .filter(|term| seen.insert(folded(term)))
+        .collect()
 }
 
 fn count(text: &str) -> Option<u64> {
@@ -1432,6 +1466,67 @@ mod tests {
                 "all_words": "#a @c \"one\" \"two\" +exact $TWTR",
                 "none_words": "#no",
             })
+        );
+    }
+
+    #[test]
+    fn a_term_typed_again_is_read_once() {
+        // The words, in any case: the first keeps its place and its spelling.
+        assert_eq!(
+            parsed("Rust async rust RUST"),
+            json!({ "all_words": "Rust async" })
+        );
+        // A group's alternatives; one left alone is a term like any other.
+        assert_eq!(parsed("(a OR b OR A)"), json!({ "any_words": "a b" }));
+        assert_eq!(parsed("(a OR a)"), json!({ "all_words": "a" }));
+        assert_eq!(parsed("(#x OR #X)"), json!({ "hashtags": "#x" }));
+        assert_eq!(
+            parsed("from:a OR from:A OR from:b"),
+            json!({ "from_accounts": "@a @b" })
+        );
+        // The term a field was set from, typed before it or after.
+        assert_eq!(parsed("#a #a"), json!({ "hashtags": "#a" }));
+        assert_eq!(
+            parsed("#a #b #a"),
+            json!({ "hashtags": "#a", "all_words": "#b" })
+        );
+        assert_eq!(
+            parsed("lang:en rust lang:en"),
+            json!({ "language": "en", "all_words": "rust" })
+        );
+        assert_eq!(parsed("\"one\" \"One\""), json!({ "exact_phrase": "One" }));
+        assert_eq!(
+            parsed("(a OR b) x (a OR b)"),
+            json!({ "any_words": "a b", "all_words": "x" })
+        );
+        // What the search excludes.
+        assert_eq!(
+            parsed("x -spam -Spam -\"follow back\" -spam"),
+            json!({ "all_words": "x", "none_words": "spam \"follow back\"" })
+        );
+
+        // A term that means something else where it stands again is no repeat.
+        assert_eq!(
+            parsed("rust (rust OR tokio)"),
+            json!({ "all_words": "rust", "any_words": "rust tokio" })
+        );
+        assert_eq!(
+            parsed("from:a (from:a OR from:b)"),
+            json!({ "all_words": "from:a", "from_accounts": "@a @b" })
+        );
+        assert_eq!(
+            parsed("rust -rust"),
+            json!({ "all_words": "rust", "none_words": "rust" })
+        );
+        // Nor is what is no term.
+        assert_eq!(
+            parsed("cat AND dog AND bird"),
+            json!({ "all_words": "cat AND dog AND bird" })
+        );
+
+        assert_eq!(
+            recomposed("rust Rust (a OR a) #x #x -no -no"),
+            "rust a -no #x"
         );
     }
 

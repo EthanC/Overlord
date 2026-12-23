@@ -373,7 +373,12 @@ fn normalize_value(field: &ConfigField, raw: &Value) -> Result<Value, String> {
             {
                 return Err(format!("{label} must be at most {max} characters"));
             }
-            Ok(Value::String(s.to_owned()))
+            // A list of terms holds each term once.
+            let unique = match &field.input {
+                FieldInput::Terms { join, prefix, .. } => unique_terms(s, *join, prefix.as_deref()),
+                _ => None,
+            };
+            Ok(Value::String(unique.unwrap_or_else(|| s.to_owned())))
         }
         FieldInput::Number {
             min,
@@ -439,6 +444,86 @@ fn normalize_value(field: &ConfigField, raw: &Value) -> Result<Value, String> {
     }
 }
 
+/// The terms of a [`FieldInput::Terms`] value, split as the form splits them
+/// (`splitTerms` in `web/src/lib/components/terms.ts`): at the spaces and
+/// commas outside double quotes and brackets. Curly quotes count as straight
+/// ones, and a quote left open is closed.
+fn split_terms(text: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut current = String::new();
+    let (mut depth, mut quoted) = (0u32, false);
+    for c in text.chars() {
+        match c {
+            '"' | '“' | '”' => {
+                quoted = !quoted;
+                current.push('"');
+            }
+            '(' if !quoted => {
+                depth += 1;
+                current.push(c);
+            }
+            ')' if !quoted => {
+                depth = depth.saturating_sub(1);
+                current.push(c);
+            }
+            c if !quoted && depth == 0 && (c == ',' || c.is_whitespace()) => {
+                if !current.is_empty() {
+                    terms.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if quoted {
+        current.push('"');
+    }
+    if !current.is_empty() {
+        terms.push(current);
+    }
+    terms
+}
+
+/// What makes two terms of a field the same term: the term in lower case, with
+/// the field's prefix, and in an `any` field without a leading `-` or `+`,
+/// which mean nothing there. `None` for what is no term: a bare `OR` or an
+/// empty phrase in an `any` field, a bare `AND` in an `all` one.
+fn term_key(term: &str, join: TermsJoin, prefix: Option<&str>) -> Option<String> {
+    let term = match join {
+        TermsJoin::Any => term.trim_start_matches(['-', '+']),
+        TermsJoin::All => term,
+    };
+    let none = match join {
+        TermsJoin::Any => term.is_empty() || term == "OR" || term == "\"\"",
+        TermsJoin::All => term == "AND",
+    };
+    if none {
+        return None;
+    }
+    let prefix = prefix.filter(|prefix| !term.starts_with(prefix));
+    Some(format!("{}{term}", prefix.unwrap_or_default()).to_lowercase())
+}
+
+/// `text` without the terms that repeat an earlier one, the rest as written
+/// with a space between them; `None` when no term repeats, and the value stays
+/// as it is. An `all` value with a bare `OR` is left alone too: `OR` binds the
+/// terms beside it, so the `a` after `a OR b` repeats nothing.
+///
+/// Migration `0007_unique_terms` does the same to the configs stored before;
+/// change both together.
+fn unique_terms(text: &str, join: TermsJoin, prefix: Option<&str>) -> Option<String> {
+    let terms = split_terms(text);
+    if join == TermsJoin::All && terms.iter().any(|term| term == "OR") {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let kept: Vec<&str> = terms
+        .iter()
+        .filter(|term| term_key(term, join, prefix).is_none_or(|key| seen.insert(key)))
+        .map(String::as_str)
+        .collect();
+    (kept.len() < terms.len()).then(|| kept.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -494,6 +579,70 @@ mod tests {
         assert_eq!(out["words"], json!("a \"b c\""));
         assert!(normalize(&fields(), &json!({ "query": "x", "words": "a b c d e f" })).is_err());
         assert!(normalize(&fields(), &json!({ "query": "x", "words": ["a"] })).is_err());
+    }
+
+    #[test]
+    fn a_list_of_terms_holds_each_term_once() {
+        let any = |text: &str| unique_terms(text, TermsJoin::Any, None);
+        let all = |text: &str| unique_terms(text, TermsJoin::All, None);
+        let accounts = |text: &str| unique_terms(text, TermsJoin::Any, Some("@"));
+
+        // In any case; the first keeps its place and its spelling.
+        assert_eq!(any("Rust tokio rust RUST smol").unwrap(), "Rust tokio smol");
+        // A phrase and a group are one term each, and not their words.
+        assert_eq!(
+            all("\"big dog\" dog (a OR b) \"Big Dog\" (A OR b) dog").unwrap(),
+            "\"big dog\" dog (a OR b)"
+        );
+        assert_eq!(any("“async std” \"async std\"").unwrap(), "\"async std\"");
+        // Commas and any white space part terms.
+        assert_eq!(any("a,b ,\ta\u{a0}b\nc").unwrap(), "a b c");
+        // A `-` or `+` means nothing in an `any` field, and a term in an `all` one.
+        assert_eq!(any("tokio -tokio +TOKIO").unwrap(), "tokio");
+        assert_eq!(all("tokio -tokio +tokio"), None);
+        // With or without the field's prefix.
+        assert_eq!(accounts("@NASA nasa esa @ESA").unwrap(), "@NASA esa");
+        assert_eq!(accounts("nasa @nasa").unwrap(), "nasa");
+
+        // No repeat: the value stays as it was written.
+        for text in ["a, b  c", "a \"a b\" (a OR b)", "rust lang:en", ""] {
+            assert_eq!(any(text), None, "{text}");
+            assert_eq!(all(text), None, "{text}");
+        }
+        // What is no term repeats nothing.
+        assert_eq!(any("a OR b OR c"), None);
+        assert_eq!(any("a OR b OR a").unwrap(), "a OR b OR");
+        assert_eq!(all("a AND b AND c"), None);
+        // `OR` binds its neighbours in an `all` field: nothing is read as a repeat there.
+        assert_eq!(all("a OR b a"), None);
+        assert_eq!(all("a a OR b"), None);
+
+        // Reading what it wrote changes nothing more.
+        for text in ["x x (a b", "x x \"open", "a) a) b"] {
+            let once = all(text).unwrap();
+            assert_eq!(all(&once), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn normalizing_drops_repeated_terms() {
+        let fields = [
+            ConfigField::terms("words", "Words", TermsJoin::Any),
+            ConfigField::terms("accounts", "Accounts", TermsJoin::Any).prefix("@"),
+            ConfigField::text("phrase", "Phrase"),
+        ];
+        assert_eq!(
+            normalize(
+                &fields,
+                &json!({ "words": " rust, Rust tokio ", "accounts": "@a a", "phrase": "so so" })
+            )
+            .unwrap(),
+            json!({ "words": "rust tokio", "accounts": "@a", "phrase": "so so" })
+        );
+        assert_eq!(
+            normalize(&fields, &json!({ "words": "rust,  tokio" })).unwrap(),
+            json!({ "words": "rust,  tokio" })
+        );
     }
 
     #[test]

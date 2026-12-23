@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { addTerms, dropIndex, joinTerms, moveTerm, splitTerms, staysPut, type Box } from './terms';
+import {
+	addTerms,
+	dropIndex,
+	joinTerms,
+	moveTerm,
+	repeatedTerms,
+	splitTerms,
+	staysPut,
+	type Box
+} from './terms';
 
 describe('splitTerms', () => {
 	it('splits at spaces and commas outside quotes and brackets', () => {
@@ -52,6 +61,31 @@ describe('addTerms', () => {
 		]);
 		expect(addTerms(['a'], '   ', 'all')).toEqual(['a']);
 		expect(addTerms(['@NASA'], 'nasa esa', 'any', '@')).toEqual(['@NASA', '@esa']);
+	});
+});
+
+describe('repeatedTerms', () => {
+	it('finds the terms of the list that are typed again', () => {
+		const terms = ['rust', '"big dog"', 'tokio'];
+		expect(repeatedTerms(terms, 'Tokio async, RUST', 'any')).toEqual([0, 2]);
+		expect(repeatedTerms(terms, '“Big Dog”', 'any')).toEqual([1]);
+		// A phrase's words are not the phrase, and a term typed twice is new once.
+		expect(repeatedTerms(terms, 'dog async async', 'any')).toEqual([]);
+		expect(repeatedTerms(terms, '  ', 'any')).toEqual([]);
+	});
+
+	it('compares terms as the field reads them', () => {
+		expect(repeatedTerms(['@NASA', '@esa'], 'nasa spacex', 'any', '@')).toEqual([0]);
+		expect(repeatedTerms(['tokio'], '-tokio', 'any')).toEqual([0]);
+		expect(repeatedTerms(['tokio'], '-tokio', 'all')).toEqual([]);
+		expect(repeatedTerms(['(a OR b)'], 'a OR b', 'all')).toEqual([0]);
+	});
+
+	it('names what addTerms leaves out', () => {
+		const terms = ['rust', 'tokio'];
+		const typed = 'smol Rust';
+		expect(addTerms(terms, typed, 'any')).toEqual(['rust', 'tokio', 'smol']);
+		expect(repeatedTerms(terms, typed, 'any')).toEqual([0]);
 	});
 });
 

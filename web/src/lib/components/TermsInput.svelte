@@ -2,7 +2,9 @@
 	Edits a `terms` config field (`terms.ts`) one term at a time: a text box and an Add button
 	(or Enter) add what is typed, each term shows as a chip with a button that removes it, and
 	`OR` or `AND` (the field's `join`) shows between them. Leaving the text box adds what it
-	holds, so a term typed but not added is not lost on Save.
+	holds, so a term typed but not added is not lost on Save. A term the list has already (in any
+	case) is not added again: a line under the text box names it and its chip is outlined, until
+	the text box is typed in or the list changes.
 
 	Chips are dragged to reorder them: the chip follows the pointer (a transform) and a bar marks
 	where it will go, found from the chips' boxes read once as the drag starts (`dropIndex`).
@@ -30,6 +32,7 @@
 		dropIndex,
 		joinTerms,
 		moveTerm,
+		repeatedTerms,
 		splitTerms,
 		staysPut,
 		type Box
@@ -74,6 +77,17 @@
 
 	let draft = $state('');
 	let announcement = $state('');
+	/**
+	 * The terms of the list that the last addition typed again, as the list spells them, and the
+	 * value they were said `of`.
+	 */
+	let typedAgain = $state<{ terms: string[]; of: string } | null>(null);
+	/** Said only of the list as it was: a change to it, made here or outside, ends it. */
+	const repeated = $derived(typedAgain !== null && typedAgain.of === value ? typedAgain.terms : []);
+	const inputDescribedBy = $derived(
+		[describedBy, repeated.length > 0 ? `${id}-repeated` : null].filter(Boolean).join(' ') ||
+			undefined
+	);
 	/** The chip that takes the list's tab stop. */
 	let focusIndex = $state(0);
 	const tabIndex = $derived(Math.min(focusIndex, Math.max(0, terms.length - 1)));
@@ -87,15 +101,20 @@
 
 	function add() {
 		if (!draft.trim()) return;
+		const repeats = repeatedTerms(terms, draft, join, prefix)
+			.map((index) => terms[index])
+			.filter((term) => term !== undefined);
 		const next = addTerms(terms, draft, join, prefix);
 		const added = next.length - terms.length;
 		draft = '';
-		if (added === 0) {
-			announcement = 'Already in the list.';
-			return;
-		}
-		set(next);
-		announcement = `Added ${next.slice(-added).join(', ')}.`;
+		if (added > 0) set(next);
+		typedAgain = repeats.length > 0 ? { terms: repeats, of: value } : null;
+		announcement = [
+			added > 0 ? `Added ${next.slice(-added).join(', ')}.` : null,
+			repeats.length > 0 ? `Already in the list: ${repeats.join(', ')}.` : null
+		]
+			.filter((line) => line !== null)
+			.join(' ');
 	}
 
 	function chip(index: number): HTMLElement | null {
@@ -269,6 +288,7 @@
 						class={cn(
 							'relative flex max-w-full min-w-0 cursor-grab touch-none items-start gap-1 rounded-md border border-border bg-muted py-0.5 pr-0.5 pl-2 text-sm select-none',
 							'outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+							repeated.includes(item.term) && 'border-foreground',
 							dragging &&
 								'z-10 cursor-grabbing bg-accent shadow-md ring-1 ring-ring/40 motion-safe:scale-105',
 							indicator?.index === index &&
@@ -311,9 +331,10 @@
 			type="text"
 			class="min-w-0 flex-1"
 			{placeholder}
-			aria-describedby={describedBy}
+			aria-describedby={inputDescribedBy}
 			bind:ref={inputRef}
 			bind:value={draft}
+			oninput={() => (typedAgain = null)}
 			onkeydown={onInputKeydown}
 			onblur={add}
 		/>
@@ -325,5 +346,11 @@
 			{/snippet}
 		</SimpleTooltip>
 	</div>
+	{#if repeated.length > 0}
+		<!-- Not a failure, so not `destructive`; the live region below is what announces it. -->
+		<p id="{id}-repeated" class="text-xs text-muted-foreground">
+			Already in the list: <EmojiText text={repeated.join(', ')} />.
+		</p>
+	{/if}
 	<p class="sr-only" aria-live="polite">{announcement}</p>
 </div>

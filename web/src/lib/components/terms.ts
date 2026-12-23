@@ -99,6 +99,25 @@ export function addTerms(
 	return out;
 }
 
+/**
+ * The terms of `terms` that the text typed in `input` repeats, by index: what `addTerms`
+ * leaves out because the list has it already. A term typed twice in `input` itself is none.
+ */
+export function repeatedTerms(
+	terms: readonly string[],
+	input: string,
+	join: TermsJoin,
+	prefix?: string | null
+): number[] {
+	const typed = splitTerms(input, join, prefix);
+	const found = new Set<number>();
+	for (const term of typed) {
+		const index = terms.findIndex((other) => sameTerm(other, term));
+		if (index !== -1) found.add(index);
+	}
+	return [...found].toSorted((a, b) => a - b);
+}
+
 /** `terms` with the one at `from` moved to `before`, an index of `terms` from 0 to its length. */
 export function moveTerm<T>(terms: readonly T[], from: number, before: number): T[] {
 	const out = [...terms];

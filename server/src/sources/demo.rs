@@ -26,7 +26,10 @@
 //! a broadcast or an audio room ([`broadcast`]), by its author or another: one
 //! of the clips, live or ended, or a cover alone for one not started. About
 //! one post (and quoted post) with text in ten is written in another language
-//! and carries its translation ([`foreign`]).
+//! and carries its translation ([`foreign`]). About one post in five that
+//! shows nothing else below its text names a made-up asset by its cashtag and
+//! carries its stock card ([`stock`]), whose price and chart [`DemoStocks`]
+//! makes up.
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -38,8 +41,9 @@ use ts_rs::TS;
 use super::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedImage, FeedLinkPreview,
     FeedListItem, FeedMedia, FeedNote, FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote,
-    FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedText,
-    FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, NewItem, Source, SourceMeta, SourceOutput,
+    FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText,
+    FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, NewItem, Quoted, Source, SourceMeta,
+    SourceOutput, StockQuote, StockResolver,
 };
 
 pub struct DemoSource;
@@ -102,6 +106,12 @@ pub struct DemoPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub poll: Option<FeedPoll>,
+    /// The made-up asset the post's text names by its cashtag, shown inside
+    /// it below its text as a stock card; absent on most posts (and on every
+    /// post that shows anything else there).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stock: Option<FeedStock>,
     /// A note shown below the post; absent on most posts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1348,6 +1358,103 @@ fn broadcast(author: usize, published_at: DateTime<Utc>) -> FeedQuote {
         .media(vec![video.into()])
 }
 
+/// The demo's made-up assets: the ticker, the name, the hue of the logo and
+/// the price a day starts near.
+const ASSETS: &[(&str, &str, u16, f64)] = &[
+    ("LMNA", "Lumina Robotics", 205, 148.2),
+    ("ORBT", "Orbital Freight Corp", 265, 61.75),
+    ("KELP", "Kelp & Tide Foods", 150, 23.4),
+    ("QNTM", "Quantum Loom Inc", 320, 412.9),
+    ("VOLT", "Voltaic Grid Holdings", 40, 87.1),
+    ("MOSS", "Mosscoin", 95, 0.0421),
+];
+
+/// The name [`DemoStocks`] is registered under.
+pub const STOCKS: &str = "demo";
+
+/// The side of an asset's logo, in pixels.
+const LOGO: u32 = 128;
+
+/// The logo of the made-up asset `symbol`: its first letter on a square of
+/// its hue, as an SVG data URL.
+fn asset_logo(symbol: &str, hue: u16) -> FeedImage {
+    let letter = symbol.chars().next().unwrap_or('?');
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{LOGO}' height='{LOGO}' \
+         viewBox='0 0 {LOGO} {LOGO}'><rect width='{LOGO}' height='{LOGO}' \
+         fill='hsl({hue},60%,34%)'/><text x='64' y='66' text-anchor='middle' \
+         dominant-baseline='middle' font-family='sans-serif' font-size='72' font-weight='600' \
+         fill='white'>{letter}</text></svg>"
+    );
+    FeedImage::new(svg_data_url(&svg)).size(LOGO, LOGO)
+}
+
+/// A text that names one of the [`ASSETS`] by its cashtag, and the asset's
+/// stock card, whose price [`DemoStocks`] tells.
+fn stock() -> (FeedText, FeedStock) {
+    let (symbol, name, hue, _) = ASSETS[fastrand::usize(..ASSETS.len())];
+    let text = format!(
+        "{} ${symbol} {}.",
+        words(fastrand::usize(2..=6)),
+        words(fastrand::usize(2..=8)).to_lowercase()
+    );
+    let card = FeedStock::new(symbol)
+        .name(name)
+        .url(format!("https://example.com/stocks/{symbol}"))
+        .logo(asset_logo(symbol, hue))
+        .quotes(STOCKS);
+    (text.into(), card)
+}
+
+/// How far apart the prices of a made-up day are.
+const PRICE_STEP_SECS: u64 = 5 * 60;
+/// The fewest prices of a chart: the day's first hour.
+const MIN_PRICES: usize = 12;
+
+/// What the made-up asset `symbol` trades at at `now`: a walk through the
+/// day (UTC) so far, a price every five minutes, the same for everyone who
+/// asks that day and one price longer every five minutes. The change is over
+/// the day so far. `None` for a symbol that is none of the [`ASSETS`].
+fn quote_at(symbol: &str, now: DateTime<Utc>) -> Option<StockQuote> {
+    let index = ASSETS.iter().position(|asset| asset.0 == symbol)?;
+    let seconds = u64::try_from(now.timestamp()).unwrap_or_default();
+    let (day, into_day) = (seconds / 86_400, seconds % 86_400);
+    let mut rng = fastrand::Rng::with_seed(day.wrapping_mul(ASSETS.len() as u64) + index as u64);
+    // Which way the day goes, and how far: up to about 6% either way.
+    let drift = (rng.f64() - 0.5) * 0.0004;
+    let mut price = ASSETS[index].3 * (0.9 + rng.f64() * 0.2);
+    let shown = ((into_day / PRICE_STEP_SECS) as usize + 1).max(MIN_PRICES);
+    let places = if price < 1.0 { 1e6 } else { 1e4 };
+    let points: Vec<f64> = (0..shown)
+        .map(|_| {
+            let point = (price * places).round() / places;
+            price *= 1.0 + drift + (rng.f64() - 0.5) * 0.006;
+            point
+        })
+        .collect();
+    let (first, last) = (*points.first()?, *points.last()?);
+    Some(StockQuote {
+        price: Some(last),
+        currency: Some("USD".into()),
+        change_percent: Some(((last / first - 1.0) * 1e4).round() / 100.0),
+        points,
+        logo: None,
+    })
+}
+
+/// Tells what the demo's made-up assets trade at ([`quote_at`]).
+pub struct DemoStocks;
+
+#[async_trait]
+impl StockResolver for DemoStocks {
+    async fn quote(&self, symbol: &str) -> anyhow::Result<Quoted> {
+        Ok(match quote_at(symbol, Utc::now()) {
+            Some(quote) => Quoted::Quote(quote),
+            None => Quoted::Nothing,
+        })
+    }
+}
+
 fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
     let author = fastrand::usize(..AUTHORS.len());
     let (name, handle) = AUTHORS[author];
@@ -1387,6 +1494,14 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
     let plain = media.is_empty() && link_preview.is_none() && poll.is_none();
     let quote = quote(author, published_at)
         .or_else(|| (plain && fastrand::u8(..5) == 0).then(|| broadcast(author, published_at)));
+    // And names an asset by its cashtag only then, too: its text is the one
+    // that names it.
+    let stock = (plain && quote.is_none() && fastrand::u8(..5) == 0).then(|| {
+        let (text, card) = stock();
+        body = Some(text);
+        translation = None;
+        card
+    });
     let post = DemoPost {
         author: DemoAuthor {
             name: name.into(),
@@ -1405,6 +1520,7 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
         quote,
         link_preview,
         poll,
+        stock,
         note: note(),
         metrics: DemoMetrics {
             replies: fastrand::u32(0..10),
@@ -2217,6 +2333,92 @@ mod tests {
         assert!(value.get("note").is_none());
         let back: DemoPost = serde_json::from_value(value).unwrap();
         assert!(back.note.is_none());
+    }
+
+    #[test]
+    fn some_plain_posts_name_an_asset_and_carry_its_stock_card() {
+        let now = Utc::now();
+        let posts: Vec<DemoPost> = (0..4000).map(|n| generate(n, now).1).collect();
+        let with: Vec<&DemoPost> = posts.iter().filter(|post| post.stock.is_some()).collect();
+        assert!((100..600).contains(&with.len()), "{} of 4000", with.len());
+        let mut symbols = std::collections::HashSet::new();
+        for post in with {
+            // Nothing else shows below the post's text.
+            assert!(post.media.is_empty() && post.link_preview.is_none() && post.poll.is_none());
+            assert!(post.quote.is_none() && post.translation.is_none());
+            let stock = post.stock.as_ref().unwrap();
+            assert_eq!(
+                crate::sources::stock_symbol(&stock.symbol).as_deref(),
+                Some(stock.symbol.as_str())
+            );
+            assert_eq!(stock.quotes.as_deref(), Some(STOCKS));
+            assert!(stock.name.as_ref().is_some_and(|name| !name.is_empty()));
+            assert_eq!(
+                stock.url.as_deref(),
+                Some(format!("https://example.com/stocks/{}", stock.symbol).as_str())
+            );
+            let logo = stock.logo.as_ref().unwrap();
+            assert!(logo.url.starts_with("data:image/svg+xml,"));
+            assert_eq!((logo.width, logo.height), (Some(LOGO), Some(LOGO)));
+            // The text names it by its cashtag.
+            let Some(FeedText::Plain(text)) = &post.body else {
+                panic!("a stock post has plain text");
+            };
+            assert!(text.contains(&format!(" ${} ", stock.symbol)), "{text}");
+            // And what it trades at can be asked.
+            assert!(quote_at(&stock.symbol, now).is_some());
+            symbols.insert(stock.symbol.clone());
+        }
+        assert_eq!(symbols.len(), ASSETS.len());
+
+        let mut post = generate(1, now).1;
+        post.stock = None;
+        assert!(serde_json::to_value(&post).unwrap().get("stock").is_none());
+    }
+
+    #[test]
+    fn a_made_up_asset_trades_through_its_day() {
+        let at = |time: &str| time.parse::<DateTime<Utc>>().unwrap();
+        let morning = quote_at("LMNA", at("2026-12-22T09:02:00Z")).unwrap();
+        // A price every five minutes since midnight.
+        assert_eq!(morning.points.len(), 9 * 12 + 1);
+        assert_eq!(morning.price, morning.points.last().copied());
+        assert_eq!(morning.currency.as_deref(), Some("USD"));
+        let change = (morning.price.unwrap() / morning.points[0] - 1.0) * 100.0;
+        assert!((morning.change_percent.unwrap() - change).abs() < 0.01);
+        assert!(morning.points.iter().all(|price| *price > 0.0));
+        assert_eq!(morning, morning.clone().shown());
+
+        // The same for everyone who asks in those five minutes; longer later.
+        assert_eq!(
+            quote_at("LMNA", at("2026-12-22T09:04:59Z")).unwrap(),
+            morning
+        );
+        let evening = quote_at("LMNA", at("2026-12-22T23:59:59Z")).unwrap();
+        assert_eq!(evening.points.len(), 288);
+        assert_eq!(evening.points[..morning.points.len()], morning.points);
+        // The first hour shows a chart already; another day is another walk.
+        let midnight = quote_at("LMNA", at("2026-12-23T00:00:00Z")).unwrap();
+        assert_eq!(midnight.points.len(), MIN_PRICES);
+        assert_ne!(midnight.points[..], evening.points[..MIN_PRICES]);
+
+        // Assets differ, and a cheap one keeps its digits.
+        assert_ne!(
+            quote_at("ORBT", at("2026-12-22T09:02:00Z")).unwrap(),
+            morning
+        );
+        let cheap = quote_at("MOSS", at("2026-12-22T09:02:00Z")).unwrap();
+        assert!(cheap.price.unwrap() < 1.0);
+        assert!(cheap.points.windows(2).any(|pair| pair[0] != pair[1]));
+        for none in ["", "lmna", "SPCX", "../LMNA"] {
+            assert_eq!(quote_at(none, at("2026-12-22T09:02:00Z")), None, "{none:?}");
+        }
+        // Over many days it goes both ways.
+        let day = |n: i64| at("2026-01-01T12:00:00Z") + chrono::Duration::days(n);
+        let ups = (0..60)
+            .filter(|n| quote_at("QNTM", day(*n)).unwrap().change_percent.unwrap() > 0.0)
+            .count();
+        assert!((10..=50).contains(&ups), "{ups} of 60 days up");
     }
 
     #[test]

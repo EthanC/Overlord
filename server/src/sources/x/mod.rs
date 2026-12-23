@@ -34,6 +34,7 @@ mod places;
 pub mod post;
 mod query;
 mod search;
+pub mod stock;
 pub mod stream;
 mod text;
 mod timeline;
@@ -57,6 +58,7 @@ pub use home::{HomeTimeline, XHomeSource};
 pub use pace::{Budget, Pacer, Queue};
 pub use post::{XMetrics, XPost};
 pub use search::XSearchSource;
+pub use stock::XStocks;
 pub use stream::XStreams;
 pub use trends::{Trend, TrendCategory, XTrendsSource};
 pub use tweet::Tweet;
@@ -64,6 +66,7 @@ pub use tweet::Tweet;
 use crate::{
     config::Secret,
     python::{PyModuleHandle, PyRuntime},
+    sources::{StockQuote, stock_symbol},
 };
 
 const BRIDGE: &str = include_str!("bridge.py");
@@ -84,6 +87,17 @@ const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
 const STREAM_KEPT: Duration = Duration::from_secs(60);
 /// The most such answers kept.
 const MAX_STREAMS_KEPT: usize = 200;
+/// What an asset trades at is one request, which a stock card waits for.
+const STOCK_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long what an asset trades at is kept: every card naming it, in every
+/// feed and tab, shows the same answer meanwhile. X allows 50 such requests in
+/// 15 minutes, so this is what lets a dashboard show more than a few assets.
+const STOCK_KEPT: Duration = Duration::from_secs(5 * 60);
+/// The most assets it is kept of.
+const MAX_STOCKS_KEPT: usize = 500;
+/// How long nothing is asked after X's rate limit on prices was met, when X
+/// did not say how long it lasts.
+const STOCKS_HELD: Duration = Duration::from_secs(60);
 
 /// The tab of X's search results to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +201,18 @@ pub enum StreamOutcome {
     RateLimited { retry_after: Option<Duration> },
 }
 
+/// What an asset trades at.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StockOutcome {
+    Quote(StockQuote),
+    /// X knows no asset by the symbol, or nothing of what it trades at.
+    Missing,
+    /// X's rate limit holds the account, for about `retry_after` if known.
+    RateLimited {
+        retry_after: Option<Duration>,
+    },
+}
+
 /// What the X sources ask of X. [`TwscrapeApi`] is the real one; tests use a
 /// fake. Each method fails when X cannot be asked at all: no cookies, a
 /// rejected session, twscrape missing, a network error.
@@ -205,6 +231,11 @@ pub trait XApi: Send + Sync + 'static {
     /// Where the broadcast or the Space with `media_key` plays from now
     /// ([`stream`]).
     async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome>;
+
+    /// What the asset with the ticker `symbol` trades at now ([`stock`]):
+    /// the price and the chart of a post's stock card, asked when the card
+    /// is shown.
+    async fn stock(&self, symbol: &str) -> anyhow::Result<StockOutcome>;
 
     /// Paces the feeds that refresh as often as X allows ([`pace`]). The
     /// methods above tell it what X says of its rate limits: the budget that
@@ -231,6 +262,14 @@ pub struct TwscrapeApi {
     pacer: Pacer,
     /// Where media keys played from when last asked ([`STREAM_KEPT`]).
     streams: Mutex<HashMap<String, (Instant, StreamOutcome)>>,
+    /// What assets traded at when last asked ([`STOCK_KEPT`]), by symbol.
+    stocks: Mutex<HashMap<String, (Instant, StockOutcome)>>,
+    /// Until when X's rate limit on prices holds: nothing is asked before.
+    stocks_held: Mutex<Option<Instant>>,
+    /// Held while a price is asked of X, so the cards that ask about one
+    /// asset at once (a feed full of it, as it is drawn) cost one request:
+    /// the others find the first one's answer kept.
+    asking_stock: tokio::sync::Mutex<()>,
 }
 
 struct Bridge {
@@ -248,6 +287,9 @@ impl TwscrapeApi {
             turn: tokio::sync::Mutex::new(()),
             pacer: Pacer::new(pace::JITTER),
             streams: Mutex::default(),
+            stocks: Mutex::default(),
+            stocks_held: Mutex::default(),
+            asking_stock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -323,6 +365,21 @@ impl TwscrapeApi {
         }
     }
 
+    /// What is known of the asset `symbol` without asking X: what it traded
+    /// at when asked within [`STOCK_KEPT`], else that X's rate limit holds.
+    fn kept_stock(&self, symbol: &str) -> Option<StockOutcome> {
+        if let Some((at, outcome)) = self.stocks.lock().unwrap().get(symbol)
+            && at.elapsed() < STOCK_KEPT
+        {
+            return Some(outcome.clone());
+        }
+        let held = (*self.stocks_held.lock().unwrap())?;
+        let retry_after = held.checked_duration_since(Instant::now())?;
+        Some(StockOutcome::RateLimited {
+            retry_after: Some(retry_after),
+        })
+    }
+
     /// Reads the reply to a read of posts on `queue`.
     fn posts(&self, queue: Queue, reply: &str) -> anyhow::Result<SearchOutcome> {
         let (outcome, budget) = read_search_reply(reply)?;
@@ -388,6 +445,41 @@ impl XApi for TwscrapeApi {
             streams.retain(|_, (at, _)| at.elapsed() < STREAM_KEPT);
             if streams.len() < MAX_STREAMS_KEPT {
                 streams.insert(media_key.to_owned(), (Instant::now(), outcome.clone()));
+            }
+        }
+        Ok(outcome)
+    }
+
+    async fn stock(&self, symbol: &str) -> anyhow::Result<StockOutcome> {
+        let Some(symbol) = stock_symbol(symbol) else {
+            return Ok(StockOutcome::Missing);
+        };
+        if let Some(kept) = self.kept_stock(&symbol) {
+            return Ok(kept);
+        }
+        let _asking = self.asking_stock.lock().await;
+        // Another card may have asked the same while this one waited.
+        if let Some(kept) = self.kept_stock(&symbol) {
+            return Ok(kept);
+        }
+        let request = json!({ "symbol": symbol });
+        let doing = "asking X what an asset trades at";
+        let reply = self.ask("stock", &request, STOCK_TIMEOUT, doing).await?;
+        let outcome = read_stock_reply(&reply)?;
+        match &outcome {
+            // twscrape waits ten seconds for the account at each request
+            // while the limit holds: none is made until it is over.
+            StockOutcome::RateLimited { retry_after } => {
+                let held = Instant::now() + retry_after.unwrap_or(STOCKS_HELD);
+                *self.stocks_held.lock().unwrap() = Some(held);
+            }
+            // That X knows no such asset is kept too.
+            StockOutcome::Quote(_) | StockOutcome::Missing => {
+                let mut stocks = self.stocks.lock().unwrap();
+                stocks.retain(|_, (at, _)| at.elapsed() < STOCK_KEPT);
+                if stocks.len() < MAX_STOCKS_KEPT {
+                    stocks.insert(symbol, (Instant::now(), outcome.clone()));
+                }
             }
         }
         Ok(outcome)
@@ -462,6 +554,9 @@ struct Found {
     /// with the post.
     #[serde(default)]
     translations: HashMap<String, Value>,
+    /// The assets the posts' cashtags name, by post id.
+    #[serde(default)]
+    stocks: HashMap<String, Value>,
     /// The rate limit of the queue read, as X last told it.
     #[serde(default)]
     budget: Option<Value>,
@@ -479,6 +574,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 polls,
                 broadcasts,
                 translations,
+                stocks,
                 budget,
             } = *found;
             // A profile that cannot be read leaves only its picture out.
@@ -512,6 +608,11 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
+            // And such a list of assets only the post's stock card.
+            let stocks: HashMap<String, Vec<tweet::Stock>> = stocks
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
@@ -521,6 +622,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_poll_extras(&polls);
                         tweet.attach_playing(&playing);
                         tweet.attach_translations(&translations);
+                        tweet.attach_stocks(&stocks);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -631,6 +733,36 @@ fn read_stream_reply(reply: &str) -> anyhow::Result<StreamOutcome> {
             retry_after: retry_wait(retry_after),
         }),
         StreamReply::Unauthorized { message } => Err(rejected(message)),
+    }
+}
+
+/// What `bridge.py`'s `stock` returns.
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum StockReply {
+    Ok {
+        #[serde(default)]
+        stock: Option<Value>,
+    },
+    RateLimited {
+        retry_after: Option<f64>,
+    },
+    Unauthorized {
+        message: Option<String>,
+    },
+}
+
+/// Reads `bridge.py`'s reply to `stock`.
+fn read_stock_reply(reply: &str) -> anyhow::Result<StockOutcome> {
+    match serde_json::from_str(reply).context("reading the X bridge's reply")? {
+        StockReply::Ok { stock } => Ok(match stock.and_then(stock::quote) {
+            Some(quote) => StockOutcome::Quote(quote),
+            None => StockOutcome::Missing,
+        }),
+        StockReply::RateLimited { retry_after } => Ok(StockOutcome::RateLimited {
+            retry_after: retry_wait(retry_after),
+        }),
+        StockReply::Unauthorized { message } => Err(rejected(message)),
     }
 }
 
@@ -883,6 +1015,41 @@ mod tests {
         assert_eq!(tweets.len(), 4);
         assert_eq!(said(&tweets[3]), None);
 
+        // And the assets a post's cashtags name, likewise.
+        let reply = json!({
+            "status": "ok",
+            "tweets": [
+                {"id_str": "1"},
+                {"id_str": "2", "retweetedTweet": {"id_str": "3"}},
+                {"id_str": "4", "quotedTweet": {"id_str": "5"}},
+                {"id_str": "6"}
+            ],
+            "stocks": {
+                "1": [{"symbol": "SPCX", "name": "SpaceX"}, {"symbol": "TSLA", "name": null}],
+                "3": [{"symbol": "NVDA"}],
+                "5": [{"symbol": "MU", "name": "Micron Technology, Inc"}],
+                "6": "nonsense"
+            }
+        });
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply.to_string()).unwrap() else {
+            panic!("expected tweets");
+        };
+        let named = |tweet: &Tweet| -> Vec<String> {
+            let symbols = tweet.stocks.iter().map(|stock| stock.symbol.clone());
+            symbols.collect()
+        };
+        assert_eq!(named(&tweets[0]), ["SPCX", "TSLA"]);
+        assert_eq!(tweets[0].stocks[0].name.as_deref(), Some("SpaceX"));
+        assert_eq!(tweets[0].stocks[1].name, None);
+        assert!(named(&tweets[1]).is_empty());
+        assert_eq!(
+            named(tweets[1].retweeted_tweet.as_deref().unwrap()),
+            ["NVDA"]
+        );
+        assert_eq!(named(tweets[2].quoted_tweet.as_deref().unwrap()), ["MU"]);
+        assert_eq!(tweets.len(), 4);
+        assert!(named(&tweets[3]).is_empty());
+
         assert_eq!(
             parse_search_reply(r#"{"status": "rate_limited", "retry_after": 90}"#).unwrap(),
             SearchOutcome::RateLimited {
@@ -927,6 +1094,28 @@ mod tests {
             }
         );
         assert!(read_stream_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
+        // What an asset trades at.
+        let StockOutcome::Quote(quote) = read_stock_reply(
+            r#"{"status": "ok", "stock": {"quote": {"price": {"units": "150", "nanos": 350000000}}}, "budget": null}"#,
+        )
+        .unwrap() else {
+            panic!("expected a quote");
+        };
+        assert_eq!(quote.price, Some(150.35));
+        for nothing in [
+            r#"{"status": "ok", "stock": null}"#,
+            r#"{"status": "ok"}"#,
+            r#"{"status": "ok", "stock": {"quote": {}, "points": []}}"#,
+        ] {
+            assert_eq!(read_stock_reply(nothing).unwrap(), StockOutcome::Missing);
+        }
+        assert_eq!(
+            read_stock_reply(r#"{"status": "rate_limited", "retry_after": 30}"#).unwrap(),
+            StockOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(30))
+            }
+        );
+        assert!(read_stock_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
         // The states of broadcasts: one that cannot be read is left out.
         let states = read_states_reply(
             r#"{"status": "ok", "broadcasts": {"a": {"state": "ENDED"}, "b": 7}, "spaces": {}}"#,
@@ -988,7 +1177,11 @@ mod tests {
     /// record, or "no account" for all), the Spaces it knows (`spaces`, Space
     /// id to its metadata, or "no account") and where media plays from
     /// (`streams`, media key to an address, or "no account"; X knows no
-    /// other); `calls` reports what the bridge
+    /// other), the cashtags X marks in posts (`symbols`, post id to the
+    /// `symbols` of the post's entities; `long_symbols`, to those of a long
+    /// post's whole text) and what X's card for a cashtag is told (`assets`,
+    /// ticker to the reply's `data`, or "no account"; X knows no other);
+    /// `calls` reports what the bridge
     /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
     /// response has X's rate-limit headers and uses one request of it; a page
     /// that is "nothing" is a response without posts, which twscrape does not
@@ -997,7 +1190,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "limit": None}
 CALLS = []
 
 class NoAccountError(Exception):
@@ -1079,7 +1272,8 @@ class Page:
         # quoted post's too); one with visibility results wraps them all.
         shown = [str(id) for id in self.ids()]
         shown += [str(SCRIPT["quotes"][id]) for id in shown if id in SCRIPT["quotes"]]
-        posts = [raw_post(id) for id in shown if id in SCRIPT["cards"] or id in SCRIPT["translations"]]
+        beside = ("cards", "translations", "symbols", "long_symbols")
+        posts = [raw_post(id) for id in shown if any(id in SCRIPT[name] for name in beside)]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
         return {"entries": [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads], "posts": results}
@@ -1091,6 +1285,11 @@ def raw_post(id):
         post["card"] = {"rest_id": f"card://{id}", "legacy": SCRIPT["cards"][str(id)]}
     if str(id) in SCRIPT["translations"]:
         post["grok_translated_post_with_availability"] = SCRIPT["translations"][str(id)]
+    if str(id) in SCRIPT["symbols"]:
+        post["legacy"] = {"entities": {"symbols": SCRIPT["symbols"][str(id)]}}
+    if str(id) in SCRIPT["long_symbols"]:
+        entities = {"symbols": SCRIPT["long_symbols"][str(id)]}
+        post["note_tweet"] = {"note_tweet_results": {"result": {"entity_set": entities}}}
     return post
 
 def parse_tweets(page):
@@ -1212,6 +1411,14 @@ class API:
 
     async def _gql_item(self, op, kv, ft=None, toggles=None):
         CALLS.append({"op": op, "kv": kv})
+        if "assetSymbol" in kv:
+            queue = op.split("/")[-1]
+            found = SCRIPT["assets"].get(kv["assetSymbol"])
+            if found == "no account":
+                raise NoAccountError(f"No account available for queue {queue}")
+            # X answers for a symbol it knows no asset by, with next to nothing.
+            unknown = {"smart_tag_by_rest_id": {"id": "U21hcnRUYWc=", "info": {}}}
+            return await heard(queue, Json({"data": found or unknown}))
         found = SCRIPT["spaces"].get(kv["id"])
         if found == "no account":
             raise NoAccountError("No account available for queue AudioSpaceById")
@@ -2273,6 +2480,177 @@ async def calls(args):
         assert_eq!(stream("28_1/../../secrets").await, StreamOutcome::Missing);
         assert_eq!(calls().await, json!([]));
         script(json!({ "accounts": [] })).await;
+
+        // The assets posts name by their cashtags: read off the page, by post
+        // id, for nothing. A cashtag X knows no asset by has no `tag`.
+        let symbol = |text: &str, at: u32, name: Option<&str>| match name {
+            Some(name) => json!({
+                "indices": [at, at + 5], "text": text,
+                "tag": {
+                    "rest_id": text,
+                    "info": {"info": {"name": name, "ticker": text, "tradable_platforms": [{"name": "E*TRADE"}]}}
+                }
+            }),
+            None => json!({"indices": [at, at + 5], "text": text}),
+        };
+        script(json!({
+            "pages": [[21, 22, 23, 24]],
+            "cards": {}, "translations": {},
+            "quotes": {"24": 25},
+            "symbols": {
+                // In the text's order, once each, and only what X knows.
+                "21": [symbol("TSLA", 40, Some("Tesla Inc")), symbol("SPCX", 24, Some("SpaceX")),
+                       symbol("NOPE", 30, None), symbol("SPCX", 60, Some("SpaceX"))],
+                "22": [symbol("NOPE", 0, None)],
+                // A long post's are those of its whole text.
+                "23": [symbol("NVDA", 3, Some("Nvidia Corp"))],
+                // A quoted post has its own.
+                "25": [symbol("MU", 0, Some("Micron Technology, Inc")), "odd", {"tag": 7}]
+            },
+            "long_symbols": {
+                "23": [symbol("NVDA", 3, Some("Nvidia Corp")), symbol("INTC", 300, Some("Intel Corp"))]
+            }
+        }))
+        .await;
+        let request = serde_json::to_string(&SearchRequest {
+            query: "$SPCX".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        })
+        .unwrap();
+        let reply = runtime
+            .call(&bridge, "search", request, WAIT)
+            .await
+            .unwrap();
+        let told: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(
+            told["stocks"],
+            json!({
+                "21": [{"symbol": "SPCX", "name": "SpaceX"}, {"symbol": "TSLA", "name": "Tesla Inc"}],
+                "23": [{"symbol": "NVDA", "name": "Nvidia Corp"}, {"symbol": "INTC", "name": "Intel Corp"}],
+                "25": [{"symbol": "MU", "name": "Micron Technology, Inc"}]
+            })
+        );
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply).unwrap() else {
+            panic!("expected tweets");
+        };
+        let by_id = |id: &str| tweets.iter().find(|tweet| tweet.id == id).unwrap();
+        assert_eq!(post::post(by_id("21")).stock.unwrap().symbol, "SPCX");
+        assert_eq!(post::post(by_id("22")).stock, None);
+        assert_eq!(by_id("24").stocks, []);
+        let quoted = by_id("24").quoted_tweet.as_ref().unwrap();
+        assert_eq!(quoted.stocks[0].symbol, "MU");
+        // No request but the page's.
+        let asked = calls().await;
+        let ops = asked.as_array().unwrap().iter();
+        assert_eq!(ops.filter(|call| call["op"].is_string()).count(), 1);
+        script(json!({ "pages": [], "symbols": {}, "long_symbols": {}, "quotes": {} })).await;
+
+        // What an asset trades at: X's card for a cashtag, one request.
+        script(json!({
+            "assets": {
+                "SPCX": {
+                    "finance_asset_data": {"asset": {
+                        "background_url": "https://abs.twimg.com/finance/v1/stock/SPCX_background.png",
+                        "logo_url": "https://abs.twimg.com/finance/v1/stock/SPCX.png",
+                        "name": "SpaceX", "ticker": "SPCX",
+                        "quote": {
+                            "change_24h_percent": -0.9356,
+                            "price": {"currency_code": "USD", "nanos": 349999999, "units": "150"}
+                        },
+                        "stock": {"currency": "USD", "exchange_short_name": "NASDAQ"}
+                    }},
+                    "finance_chart_data": {
+                        "data_points": [
+                            {"open": {"units": "151"}, "price": {"currency_code": "USD", "nanos": 0, "units": "151"},
+                             "timestamp": 1797930000000u64, "volume": 12},
+                            {"open": {"units": "151"}, "price": {"nanos": 349999999, "units": "150"},
+                             "timestamp": 1797930300000u64, "volume": 7},
+                            "odd"
+                        ],
+                        "gaps": [], "sessions": []
+                    },
+                    "smart_tag_by_rest_id": {"info": {"info": {"tradable_platforms": [{"name": "E*TRADE", "url": "https://trade.example/secret"}]}}}
+                },
+                "TSLA": "no account"
+            },
+            "accounts": [{ "active": true, "lock_seconds": 240, "queue": "smartTagAttachmentCardQuery" }],
+            "limit": {"limit": 50, "remaining": 45, "reset": 1_797_996_589u64}
+        }))
+        .await;
+        let stock = async |symbol: Value| {
+            runtime
+                .call(
+                    &bridge,
+                    "stock",
+                    json!({ "symbol": symbol }).to_string(),
+                    WAIT,
+                )
+                .await
+                .unwrap()
+        };
+        let reply = stock(json!("SPCX")).await;
+        // Only what is shown is passed on, and the queue's budget with it.
+        assert!(
+            !reply.contains("secret") && !reply.contains("background"),
+            "{reply}"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap(),
+            json!({
+                "status": "ok",
+                "stock": {
+                    "quote": {
+                        "change_24h_percent": -0.9356,
+                        "price": {"currency_code": "USD", "nanos": 349999999, "units": "150"}
+                    },
+                    "logo": "https://abs.twimg.com/finance/v1/stock/SPCX.png",
+                    "points": [
+                        {"timestamp": 1797930000000u64, "price": {"currency_code": "USD", "nanos": 0, "units": "151"}},
+                        {"timestamp": 1797930300000u64, "price": {"nanos": 349999999, "units": "150"}}
+                    ]
+                },
+                "budget": {"limit": 50, "remaining": 44, "reset": 1_797_996_589u64}
+            })
+        );
+        let StockOutcome::Quote(quote) = read_stock_reply(&reply).unwrap() else {
+            panic!("expected a quote");
+        };
+        assert!((quote.price.unwrap() - 150.35).abs() < 1e-6);
+        assert_eq!(quote.points.len(), 2);
+        let asked = calls().await;
+        assert_eq!(
+            asked[0],
+            json!({
+                "op": "9TIRBdXgl0dKVtaZtaCXqg/smartTagAttachmentCardQuery",
+                "kv": {"assetSymbol": "SPCX", "timeframe": "1D", "candleSize": "5m"}
+            })
+        );
+        // A symbol X knows no asset by.
+        let reply = stock(json!("ZZZZQ")).await;
+        assert_eq!(read_stock_reply(&reply).unwrap(), StockOutcome::Missing);
+        // X's limit on the card's queue: how long for comes from its lock.
+        let reply = stock(json!("TSLA")).await;
+        let StockOutcome::RateLimited { retry_after } = read_stock_reply(&reply).unwrap() else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((230..=240).contains(&wait), "{wait}");
+        // What is no symbol is not asked about.
+        script(json!({})).await;
+        for odd in [
+            json!("SP CX"),
+            json!("../SPCX"),
+            json!(""),
+            json!("ABCDEFGHIJKLM"),
+            json!(7),
+        ] {
+            let reply = stock(odd).await;
+            assert_eq!(read_stock_reply(&reply).unwrap(), StockOutcome::Missing);
+        }
+        assert_eq!(calls().await, json!([]));
+        script(json!({ "accounts": [], "limit": null })).await;
 
         // No page at all.
         script(json!({ "trends": [] })).await;

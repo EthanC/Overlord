@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.12 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.10), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.13 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.12), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -36,7 +36,7 @@ confirmed), **in the app** (true of the code today). † marks a value derived i
 | Layer | What it is here | Today | After the identity |
 |---|---|---|---|
 | Tokens | CSS variables in `app.css`, exposed to Tailwind by `@theme` | 13 neutrals, set once; 31 roles a theme (3 new: `dim-foreground`, `tick`, `signal`); 11 references; 2 font stacks; 4 type styles (`type-*`); 3 durations, for the new devices; Tailwind's own space, radius, shadow and type scales | The same |
-| Elements | `components/ui/`: 25 shadcn-svelte primitives, owned code | In place, 13 local changes (5 of them step 1's: fills moved off `--input`) | The same. They change by token |
+| Elements | `components/ui/`: 26 shadcn-svelte primitives, owned code | In place, 16 local changes (5 of them step 1's: fills moved off `--input`) | The same. They change by token |
 | Wrappers | `components/`: 10 Overlord components over the primitives | In place | The same |
 | Components | `widgets/` (the frame, `Report` and the two widget types), `sources/kit/` (27 components of a post) | In place. The frame has its ticks, live light (`LiveLight`) and tally; the kit's figures are mono | The same |
 | Patterns | The widget and its states, settings in place, confirming in place, forms from a schema, menus, toasts, the media viewer, the phone's deck | In place. Empty and failing states go through `Report` | The same |
@@ -204,6 +204,16 @@ Figures close to the line or under it:
   (light); 7.74, 6.48 and 5.92 (dark); 9.17, 7.73 and 7.02 (Obsidian). `muted-foreground` (a
   block quote's text, a handle) would be 3.58, 3.55 and 4.19 on it. The fill is 1.83, 2.10 and 2.02
   against the widget under it: it is no boundary, and the `<mark>` element says what it is.
+- **A stock card's chart** (`kit/StockChart`, since 0.13). The line is a graphic and needs 3.
+  `success` (a day up) is 3.30 on a widget at rest and 3.13 on a hovered row (light); 8.31
+  and 6.87 (dark); 9.45 and 8.47 (Obsidian). `destructive` (a day down) is 4.76 and 4.52;
+  6.38 and 5.28; 7.26 and 6.51. `muted-foreground` (a flat day) is 6.16 or more everywhere.
+  On `muted`, the fill an Item that is a link takes when hovered, the light theme's `success`
+  would be 2.89, so the card takes no fill of its own (`[a]:hover:bg-transparent`). The
+  change's text is not `success`: at 3.30 it fails as text on the light theme. It is
+  `muted-foreground` (6.55 at rest, 6.21 on a hovered row, light; 7.45 and 6.16, dark; 8.47
+  and 7.60, Obsidian) with its sign, so the way the day went is never told by colour alone.
+  The fill under the line (the same colour at 12%) is no boundary and carries nothing.
 
 **Rules of use** are the style guide's ("Colour", rules 1 to 5). For code they come to this:
 
@@ -213,7 +223,8 @@ Figures close to the line or under it:
   utility anywhere else. A search for `signal` in `web/src` should find `app.css`, the frame
   and `LiveLight`.
 - `warning`, `success` and `info` appear only in what a post shows (`kit/Note`,
-  `kit/UserBadges`, and `info` under what a search found in it, `kit/Mark`), but
+  `kit/UserBadges`, `info` under what a search found in it, `kit/Mark`, and `success` as a
+  stock card's line on a day up, `kit/StockChart`), but
   for `success` in `LiveLight` (the maker's decision, 2026-12-15).
 - Opacity on a text role (`text-muted-foreground/70`) makes a colour nobody checked. Use the
   next role down.
@@ -387,7 +398,7 @@ tally is the exception the guide asks for and is written as a state under that q
 
 ## 2. Elements
 
-`components/ui/` holds 25 shadcn-svelte primitives (style `vega`, on Bits UI). They are owned
+`components/ui/` holds 26 shadcn-svelte primitives (style `vega`, on Bits UI). They are owned
 code, added with `pnpm dlx shadcn-svelte@latest add` and edited in place; a local change is
 marked `Overlord:`. Their variants, states and keyboard behaviour are shadcn-svelte's and
 Bits UI's, documented there, and are not copied here: a copy would go stale.
@@ -400,7 +411,7 @@ Bits UI's, documented there, and are not copied here: a copy would go stale.
 | `spinner` | 7 | | Nothing. Loading stays the spinner |
 | `input` | 5 | The dark fill is `muted` | `--input` (its boundary reaches 3:1) |
 | `slider` | 5 | The name on the thumbs; classes for range and thumb | Roles only |
-| `item` | 4 | | Roles only |
+| `item` | 5 | | Roles only |
 | `separator` | 4 | | `--border` |
 | `dropdown-menu` | 3 | | Roles only. Its motion stays |
 | `label` | 3 | | Nothing |
@@ -420,7 +431,8 @@ Bits UI's, documented there, and are not copied here: a copy would go stale.
 | `sheet` | 1 | | Roles only. It is the phone's sidebar (`ui/sidebar` is its one user); its slide and easing stay |
 | `sonner` | 1 | Follows the system theme | Roles only |
 | `textarea` | 1 | The dark fill is `muted` | `--input` |
-| `skeleton` | 1 | | Nothing. Only `ui/sidebar` imports it, in a part the app does not use |
+| `skeleton` | 2 | | Nothing. `kit/StockCard` holds a price's and a chart's places with it, still (`animate-none`: no pulse); `ui/sidebar` imports it in a part the app does not use |
+| `chart` | 1 | Names that no longer shadow outer ones (the lint's); a guard the type checker needs; a note that its `.dark` theme pairs never apply here | Roles only: a series' colour is a role (`var(--success)`), which follows the theme by itself. It draws with LayerChart (416 KB of script, 110 KB as sent), so only a component loaded on demand imports it (`kit/StockChart`) |
 
 **Wrappers** (`components/`), Overlord's own, each over one or more primitives. `AGENTS.md`
 ("Web") says when to use which.
@@ -496,7 +508,7 @@ now: a report has one.
 
 ### The post kit
 
-`sources/kit/`: 31 components that render what a post holds. They are content. The frame's
+`sources/kit/`: 33 components that render what a post holds. They are content. The frame's
 devices stop at them, and they keep the semantic colours as a post's own.
 
 | Group | Components | What the identity changes |
@@ -506,6 +518,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground` |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
+| Assets | `StockCard`, `StockChart` | Since 0.13, a post that names a traded asset shows its source's card (the guide's "Stock cards", **decided** in kind 2026-12-22; drawing *proposed*): a shadcn `Item` (`variant="outline"`, `size="sm"`, `rounded-lg`, as a link preview's), with the logo in `Item.Media` (the symbol's first character on `muted` without one), the name as `Item.Title`, the ticker `text-xs text-muted-foreground`, and in `Item.Actions` the price (`type-figure text-foreground`) over the day's change (`type-figure text-muted-foreground`, signed). `Item.Footer` holds `StockChart`: shadcn's `Chart.Container` around LayerChart's `AreaChart` with every axis, grid, rule, legend, highlight and tooltip off, 36 px high (`h-9`), one 1.5 px line over its colour at 12%, `success`, `destructive` or `muted-foreground` by the day ([Colour](#colour) has the contrast). `aria-hidden`, no pointer events, no motion. `Skeleton`s without their pulse hold the places while the price is asked. No new token, role or type style |
 
 All of it in the app since step 2. Outside the kit, the same rule reaches `FeedWidget`'s
 "N new" pill and `ConfigBudget`'s count.
@@ -709,7 +722,7 @@ places) and for fixed text sizes outside the scale.
 
 ### Keeping the documents true
 
-- **shadcn's primitives** are updated by adding them again and restoring the thirteen
+- **shadcn's primitives** are updated by adding them again and restoring the sixteen
   `Overlord:` changes ([section 2](#2-elements)). There is no package and so no version of the components.
 - **This file's version** follows the style guide's scheme. It reaches 1.0 when the six steps
   are applied and its "Today" columns say so.
@@ -768,6 +781,9 @@ maker started as written ("Start the plan", 2026-12-14).
 - [ ] **The translate button** (0.11): the `languages` icon, its place at the end of the
       author line, one look for both texts and the tooltip's wording are the build's. See the
       style guide's "Decisions needed".
+- [ ] **The stock card** (0.13): the card's layout, the figures' roles, the chart's line, fill,
+      height and three colours, the change left uncoloured, the still placeholders and the
+      card's missing hover fill are the build's. See the style guide's "Decisions needed".
 - [ ] **The 10 px tags** (`TermsInput`'s joiner, the gallery's badge, a user badge's tag):
       `type-label`, or left.
 - [ ] **The check in `pnpm verify`.**
@@ -792,6 +808,11 @@ maker started as written ("Start the plan", 2026-12-14).
 - The chime was measured, not heard: rendered by the app's code to a buffer, it is two tones
   of 1200 Hz peaking at 0.174, audible for 170 ms, with silence between them; the reference
   file (`identity/sound/chime-proposed.wav`) peaks at 0.173 and is audible for 167 ms.
+- The stock card was looked at with the demo's made-up assets, in the three themes, on the grid
+  and in the phone's deck, in Chromium on a development machine: loading, a day up, a day
+  down, an asset without a price and a rate limit, the last three by rewriting what the
+  server sent the browser. Its contrast is computed, not observed. A flat day's grey line was
+  not looked at. Forced colours, Firefox and Safari were not looked at.
 - Contrast is computed from the hex values, not observed, and not on the second monitor or an
   OLED panel.
 - The sheet is a mock-up: its widget is drawn by hand from the roles, not rendered by the app.
@@ -819,5 +840,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.10 | 2026-12-22 | Media its source marks explicit is blurred under the word "Explicit" until it is clicked, in galleries and the viewer, unless the dashboard's "Blur Explicit Media" is off: `explicit-veil`, `explicit-box` and `ExplicitLabel`. A `filter` on the media, no `backdrop-filter`, no new colour, no motion. |
 | 0.11 | 2026-12-22 | A post that comes with a translation shows it in place of its text (`PostText`) while the dashboard's "Translate Posts" is on, and has `TranslateButton`, a ghost icon button at the end of its author line that switches it and whose tooltip says what it was translated from. No new token, and no label inside the post. |
 | 0.12 | 2026-12-22 | The mini player (`kit/MiniPlayer`): a video, a broadcast, a Space or an animated image plays on in a small player afloat over the dashboard, handed over by the viewer's Pop out; a Space always plays there. A fourth layer value, `z-40`, between the page and shadcn's overlays. `popover` on a hairline, the video tile's floating controls and their 120 ms fade: no new colour, type style or token. |
+| 0.13 | 2026-12-22 | A post that names a traded asset shows a stock card (`kit/StockCard`, `kit/StockChart`): a shadcn `Item` with the asset, its price and change as figures, and the day's chart drawn by shadcn's `Chart`, a 26th primitive, loaded on demand. The line is `success`, `destructive` or `muted-foreground`, its contrast computed on the three themes; the change's text takes no colour. `skeleton` has its first user, without its pulse. No new token, role or type style. |
 
 **Sign-off:** none yet.

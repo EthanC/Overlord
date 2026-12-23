@@ -6,8 +6,8 @@ takes one JSON string and returns one. The bridge maps nothing: tweets go back
 as twscrape's own models, and Rust turns them into posts; trends go back as X's
 own objects (twscrape's `Trend` model drops a story's picture and context), and
 Rust turns them into list items. What twscrape's models leave out of a post
-(a poll's pictures, a broadcast, X's translation of its text) goes back beside
-the posts as X gives it, by post id.
+(a poll's pictures, a broadcast, X's translation of its text, the assets its
+cashtags name) goes back beside the posts as X gives it, by post id.
 """
 
 import asyncio
@@ -125,6 +125,16 @@ MAX_SPACES = 1000
 STREAM_QUEUE = "LiveVideoStream"
 STREAM_URL = "https://x.com/i/api/1.1/live_video_stream/status/"
 STREAM_PARAMS = {"client": "web", "use_syndication_guest_id": "false", "cookie_set_host": "x.com"}
+# The most assets passed on of one post's cashtags: Overlord shows the first.
+MAX_STOCKS = 4
+# What X's card for a cashtag asks, which tells the asset's price and the
+# day's prices. twscrape has no operation for it: the id comes from X's web
+# client (its `smartTagAttachmentCardQuery`), as the home timeline's do, with
+# the variables it sends (a day, in steps of five minutes).
+OP_STOCK = "9TIRBdXgl0dKVtaZtaCXqg/smartTagAttachmentCardQuery"
+STOCK_VARIABLES = {"timeframe": "1D", "candleSize": "5m"}
+# The longest ticker symbol asked about.
+MAX_SYMBOL = 12
 
 _api = None
 # One request at a time: a second one would find the account busy.
@@ -214,7 +224,8 @@ async def search(args: str) -> str:
     `broadcasts`, by post id, the broadcasts and Spaces the posts' cards are
     for, with what X tells of each (see `_playing`); `translations`, by post
     id, X's own translations of the posts' texts, where X sent one (see
-    `_translations`);
+    `_translations`); `stocks`, by post id, the assets the posts' cashtags
+    name, where X knows them (see `_stocks`);
     `budget`, X's rate limit on searches as its last response told it (see
     `_budgets`; null before X has told one), by which Overlord paces the
     feeds that refresh as often as X allows.
@@ -268,7 +279,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
     from twscrape.models import parse_tweets
 
     since_id = options.get("since_id")
-    tweets, polls, playing, translations = {}, {}, {}, {}
+    tweets, polls, playing, translations, stocks = {}, {}, {}, {}, {}
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -288,6 +299,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                         if plays:
                             playing[post] = plays
                     translations.update(_translations(raw))
+                    stocks.update(_stocks(raw))
                     for tweet in parse_tweets(page):
                         if tweet.id in ads:
                             continue
@@ -324,6 +336,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "polls": polls,
         "broadcasts": playing,
         "translations": translations,
+        "stocks": stocks,
         "budget": _budgets.get(queue),
     }
     return json.dumps(reply, default=_json_default)
@@ -376,6 +389,53 @@ async def stream(args: str) -> str:
             except Exception:
                 url = None
     return json.dumps({"status": "ok", "url": url if isinstance(url, str) else None})
+
+
+async def stock(args: str) -> str:
+    """What the asset with the ticker `symbol` trades at, as X's card for a
+    cashtag shows it: `{"status": "ok", "stock": {"quote": ..., "logo": ...,
+    "points": [...]}}`, X's `quote` of the asset (its `price` and
+    `change_24h_percent`), the address of its logo (`logo_url`: no ticker
+    tells it, a currency's is not where a share's is) and the day's prices
+    (of each of X's `data_points`, its `timestamp` and `price`), all as X
+    gives them; `stock` is null for a symbol X knows no asset by. With the `budget` of the queue, or `rate_limited` or
+    `unauthorized`, as `search` does. One request, on a queue of its own.
+    The symbol must be letters, digits, `.` and `_`."""
+    from twscrape import NoAccountError
+
+    symbol = json.loads(args)["symbol"]
+    queue = OP_STOCK.split("/")[-1]
+    found = None
+    plain = isinstance(symbol, str) and symbol.isascii() and 0 < len(symbol) <= MAX_SYMBOL
+    if plain and all(c.isalnum() or c in "._" for c in symbol):
+        async with _lock:
+            try:
+                reply = await _api._gql_item(OP_STOCK, {"assetSymbol": symbol, **STOCK_VARIABLES})
+            except NoAccountError:
+                return json.dumps(await _unavailable(queue))
+        data = reply.json().get("data") if reply is not None else None
+        found = _quote(data if isinstance(data, dict) else {})
+    return json.dumps({"status": "ok", "stock": found, "budget": _budgets.get(queue)})
+
+
+def _quote(data: dict):
+    """What `data` (X's reply to `OP_STOCK`) tells of an asset, or None when
+    it tells of none: X answers for a symbol it knows no asset by without
+    `finance_asset_data`."""
+    part = lambda held, name: held.get(name) if isinstance(held.get(name), dict) else {}
+    asset = part(part(data, "finance_asset_data"), "asset")
+    if not asset:
+        return None
+    points = part(data, "finance_chart_data").get("data_points")
+    return {
+        "quote": asset.get("quote"),
+        "logo": asset.get("logo_url"),
+        "points": [
+            {"timestamp": point.get("timestamp"), "price": point.get("price")}
+            for point in (points if isinstance(points, list) else [])
+            if isinstance(point, dict)
+        ],
+    }
 
 
 async def trends(args: str) -> str:
@@ -487,6 +547,57 @@ def _translations(raw) -> dict:
         elif isinstance(node, list):
             stack.extend(node)
     return found
+
+
+def _stocks(raw) -> dict:
+    """The assets the posts on a page (`raw`, as X sent it) name, by post id
+    (a reposted or quoted post has its own): of each cashtag X knows an asset
+    by, in the order of the text and once each, the asset's `symbol` (X's id
+    of it, its ticker: what `stock` is asked by) and its `name`, at most
+    `MAX_STOCKS` a post. X marks such a cashtag among a post's `symbols` with
+    a `tag`; nothing is asked for. X's own client shows its card on some of
+    these posts only (those with a `cashtag_attachments`), which the replies
+    twscrape's operations get do not tell."""
+    found, stack = {}, [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if "rest_id" in node:
+                named = _named(node)
+                if named:
+                    found[str(node["rest_id"])] = named
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+def _named(post: dict) -> list:
+    """The assets `post` (a post as X sends it) names with its cashtags (see
+    `_stocks`). A long post's are those of its whole text (`note_tweet`), of
+    which `legacy` has only the start."""
+
+    def at(node, *path):
+        for name in path:
+            node = node.get(name) if isinstance(node, dict) else None
+        return node
+
+    def start(symbol):
+        indices = at(symbol, "indices")
+        first = indices[0] if isinstance(indices, list) and indices else 0
+        return first if isinstance(first, int) else 0
+
+    symbols = at(post, "note_tweet", "note_tweet_results", "result", "entity_set", "symbols")
+    if not isinstance(symbols, list):
+        symbols = at(post, "legacy", "entities", "symbols")
+    if not isinstance(symbols, list):
+        return []
+    found = []
+    for symbol in sorted(symbols, key=start):
+        id = at(symbol, "tag", "rest_id")
+        if isinstance(id, str) and id and all(entry["symbol"] != id for entry in found):
+            found.append({"symbol": id, "name": at(symbol, "tag", "info", "info", "name")})
+    return found[:MAX_STOCKS]
 
 
 def _plays(card: dict):

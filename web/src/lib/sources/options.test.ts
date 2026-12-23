@@ -40,6 +40,16 @@ describe("the sources' options", () => {
 		expect(getSourceDefinition('no-such-source').options).toEqual([]);
 	});
 
+	it('offers stock cards, on at first, for the sources whose posts may name an asset', () => {
+		for (const id of ['x_search', 'x_home', 'demo']) {
+			const definition = getSourceDefinition(id);
+			expect(keys(id)).toContain('stock_cards');
+			expect(sourceOptions(definition.options, {}).stock_cards).toBe(true);
+			expect(sourceOptions(definition.options, { stock_cards: false }).stock_cards).toBe(false);
+		}
+		expect(keys('x_trends')).not.toContain('stock_cards');
+	});
+
 	it("keeps every option off a widget type's own settings", () => {
 		const taken = new Set(['notify', 'limit']);
 		for (const id of ['x_search', 'x_home', 'x_trends', 'demo', 'demo_list']) {

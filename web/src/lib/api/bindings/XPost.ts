@@ -5,6 +5,7 @@ import type { FeedPoll } from "./FeedPoll";
 import type { FeedQuote } from "./FeedQuote";
 import type { FeedReply } from "./FeedReply";
 import type { FeedRepost } from "./FeedRepost";
+import type { FeedStock } from "./FeedStock";
 import type { FeedText } from "./FeedText";
 import type { FeedTranslation } from "./FeedTranslation";
 import type { FeedUser } from "./FeedUser";
@@ -55,4 +56,9 @@ link_preview?: FeedLinkPreview,
  * The post's poll, with the pictures of its choices and when voting
  * ends, where X gives them.
  */
-poll?: FeedPoll, metrics: XMetrics, };
+poll?: FeedPoll, 
+/**
+ * The asset the first cashtag X knows one by names, as a stock card:
+ * its name and ticker, and its price when the card is shown.
+ */
+stock?: FeedStock, metrics: XMetrics, };

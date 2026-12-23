@@ -8,6 +8,7 @@ import type { FeedPoll } from "./FeedPoll";
 import type { FeedQuote } from "./FeedQuote";
 import type { FeedReply } from "./FeedReply";
 import type { FeedRepost } from "./FeedRepost";
+import type { FeedStock } from "./FeedStock";
 import type { FeedText } from "./FeedText";
 import type { FeedTranslation } from "./FeedTranslation";
 
@@ -62,6 +63,12 @@ link_preview?: FeedLinkPreview,
  * gallery or a link preview).
  */
 poll?: FeedPoll, 
+/**
+ * The made-up asset the post's text names by its cashtag, shown inside
+ * it below its text as a stock card; absent on most posts (and on every
+ * post that shows anything else there).
+ */
+stock?: FeedStock, 
 /**
  * A note shown below the post; absent on most posts.
  */

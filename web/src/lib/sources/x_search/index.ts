@@ -2,6 +2,7 @@ import Search from '@lucide/svelte/icons/search';
 
 import type { XPost } from '#lib/api/bindings/XPost.ts';
 import { POST_ROW_HEIGHT } from '../kit/row';
+import { STOCK_CARDS } from '../kit/stock-option';
 import { defineSource } from '../types';
 import XItem from '../x/XItem.svelte';
 
@@ -18,6 +19,7 @@ export default defineSource<XPost>({
 			label: 'Highlight matching text',
 			help: "Marks the search's words in each post.",
 			default: false
-		}
+		},
+		STOCK_CARDS
 	]
 });

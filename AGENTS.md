@@ -132,16 +132,19 @@ server/                      Rust crate `overlord` (lib + bin)
   src/db/                    queries, one module per table group
   src/api/                   REST handlers + WebSocket (ws.rs); write.rs: DashboardWrite, how a
                              handler changes a dashboard or its widgets; media.rs: where media
-                             a source resolves on demand plays from now
+                             a source resolves on demand plays from now; stocks.rs: what the
+                             asset of a stock card trades at now
   src/realtime/              Hub and the WS protocol
   src/sources/               Source trait, registry, config schema, supervisor, kit types
                              (rich text, media, translation.rs: a text's translation,
                              list.rs: list items), resolve.rs (media
-                             a source resolves when it is played), sources
+                             a source resolves when it is played), stock.rs (a traded asset an
+                             item names, and who tells its price), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
                              often a feed on auto is), stream.rs (where a broadcast plays from),
-                             image.rs (the size a picture is asked of X at: the original)
+                             image.rs (the size a picture is asked of X at: the original),
+                             stock.rs (the asset a cashtag names, and what X says it trades at)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -513,7 +516,9 @@ Rules for web code, since every component also runs in Node:
 - UI primitives are shadcn-svelte components (style `vega`, see `web/components.json`) in
   `components/ui/<name>/`, built on Bits UI. Use them (`Button`, `Dialog`,
   `DropdownMenu`, `ContextMenu`, `Popover`, `Select`, `Collapsible`, `Calendar`, `RadioGroup`, `Input`, `Textarea`, `Switch`, `Slider`,
-  `Label`, `Spinner`) rather than native controls or Bits UI directly. Add one with
+  `Label`, `Spinner`, `Skeleton`, `Chart`) rather than native controls or Bits UI directly. `Chart`
+  draws with LayerChart, about 110 KB compressed: import it only from a component that is
+  loaded on demand, as `kit/StockChart.svelte` is. Add one with
   `pnpm dlx shadcn-svelte@latest add <name>` in `web/`, then rewrite its `$lib/....js` imports
   to `#lib/....ts` and run `pnpm fmt`. The code is ours: local changes are fine, marked with
   an `Overlord:` comment (e.g. `ui/slider` puts the accessible name on the thumbs), and
@@ -915,6 +920,32 @@ Rules for source authors:
   N". Re-emit the item to update the counts. `GenericItem` shows such a field with no web code;
   your own renderer passes `feedPoll(payload.poll)` (`kit/poll.ts`, `undefined` without an
   option) to `<PollResults poll={...} />`.
+- **A traded asset an item names goes in `stock: Option<FeedStock>`** (`sources/stock.rs`): a
+  stock, a fund or a coin its text names by its ticker, shown inside the item below its text,
+  gallery and poll as a card. It has a `symbol` (the ticker without its `$`, in capitals: a
+  letter or digit, then letters, digits, `.` and `_`, at most `MAX_STOCK_SYMBOL`, 12;
+  `stock_symbol` reads one) and optional `name`, `url` (`http(s)`: the card links to it),
+  `logo` (a `FeedImage`) and `quotes`, the name of the `StockResolver` that tells what the
+  asset trades at. Build it with
+  `FeedStock::new(symbol).name(..).url(..).logo(FeedImage::new(..)).quotes("x")`. A stored item
+  holds no price, which would be stale as soon as it is stored: the card asks for it when it
+  is shown, at `GET /api/v1/stocks/<quotes>/<symbol>`. Register the resolver under that name
+  in `SourceRegistry::builtin` (`registry.register_stocks(name, resolver)`). Its
+  `quote(symbol)` answers `Quoted::Quote(StockQuote)` (all optional: `price`, `currency` as an
+  ISO 4217 code, `change_percent` over the day, `points`, the day's prices oldest first and
+  evenly apart, which the chart is drawn from, and a `logo` that came with the price and
+  stands in for the stock's own), `Quoted::Nothing` (404) or `Quoted::Busy { retry_after }` (a
+  rate limit: 503). The symbol comes from a URL anyone on the network can type: the route
+  passes on only what `stock_symbol` reads, and a resolver that asks upstream keeps each
+  answer for a while and stops asking while upstream limits it, since every card, tab and
+  feed asks through it. The route answers `StockQuote::shown()`: prices that are finite and
+  above zero, the newest `MAX_STOCK_POINTS` (500). Without `quotes` the card is the asset
+  alone. The field is left out of the JSON when absent, so stored items need no migration.
+  `GenericItem` shows such a field with no web code and `Post` reads it; your own renderer
+  passes `feedStock(payload.stock)` (`kit/stock.ts`, `undefined` without a symbol) to
+  `<StockCard stock={...} />`. Give the source's definition `STOCK_CARDS`
+  (`kit/stock-option.ts`) among its `options` and show the card only while it is on (see
+  "Stock cards" under [Front-end behaviour](#front-end-behaviour-worth-knowing)).
 - **Links to the post and its author are optional.** Put the post's page in a `url` field
   (`http(s)`) and the author's profile in the author's `url` (`FeedUser.url`, or a field of the
   same name in your own author type). The web app drops anything but `http(s)`. With a post
@@ -966,21 +997,23 @@ the items, which is not the feed's business: widgets sharing a feed each keep th
 widget's settings show them under "Display", and each value is kept in the widget's
 `settings` under its key (so a key must not be one a widget type uses: `notify`, `limit`);
 `sourceOptions` (`sources/options.ts`) reads them with their defaults, and the renderer gets
-them as `options`. `x_search` has one, `highlight_matches`.
+them as `options`. `x_search` has `highlight_matches`; it, `x_home` and the demo have
+`stock_cards` (`STOCK_CARDS`, `kit/stock-option.ts`, on by default).
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
-names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `poll`, `link_preview`,
-`quote`, `note`; all but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
+names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `poll`, `stock`,
+`link_preview`, `quote`, `note`; all but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
 (`kit/Post.svelte`), as `demo/DemoItem.svelte` and `x/XItem.svelte` are. `Post` reads every
 field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what is malformed or
 unsafe) and lays the post out: the context lines, the author line, the text, gallery, poll,
-link preview and quoted post, the metrics, the note. `metrics` lists the counts below it, in
-order (`PostMetric`: an `icon`, a `value`, a `label` and, for one that gives way where the
-post is narrow, `drop`). What "Rules for source authors" says a renderer of your own passes to
+stock card, link preview and quoted post, the metrics, the note. `metrics` lists the counts
+below it, in order (`PostMetric`: an `icon`, a `value`, a `label` and, for one that gives way
+where the post is narrow, `drop`). `stocks={options.stock_cards}` has the post leave its
+stock card out where the widget turned them off. What "Rules for source authors" says a renderer of your own passes to
 each part, `Post` does.
 
-A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `ProfileLink`, `UserBadges`, `postLink`) and follows
+A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `StockCard`, `ProfileLink`, `UserBadges`, `postLink`) and follows
 `kit/Post.svelte` for tokens. For pictures and videos, pass
 `galleryMedia(payload.media)` (`kit/gallery.ts`, which drops entries that are malformed or
 have an unsafe URL) to `<Gallery media={...} />`, with the post's `httpUrl` as `postUrl` (the
@@ -1118,7 +1151,14 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `"quotes"` above, now through `tweet_details_raw`), and `TweetDetail` translates the post
   asked for: its translation joins `"translations"` and is remembered with the post.
   `read_search_reply` hands each to its post (`Tweet::attach_translations`, as
-  `Tweet.translation`: a `Translation`). `states({broadcasts, spaces})`
+  `Tweet.translation`: a `Translation`). X also sends, with a post, the asset each of its
+  cashtags names, where it knows one (`legacy.entities.symbols[]`, or a long post's
+  `note_tweet` `entity_set.symbols[]` in their place: each with a `tag` whose `rest_id` is the
+  ticker and whose `info.info.name` the asset's name), which twscrape drops. `"stocks"` adds
+  them, by post id (`_stocks`, read off each page as X sent it, at no request; `_named`: in
+  the text's order, each ticker once, at most 4, `MAX_STOCKS`), a reposted or quoted post's
+  too. `read_search_reply` hands each list to its post (`Tweet::attach_stocks`, as
+  `Tweet.stocks`). `states({broadcasts, spaces})`
   asks the same two questions for ids alone (the Spaces in the order given, at most 10) and
   returns `{"status": "ok", "broadcasts": {id: info}, "spaces": {id: info}, "hosts": {id:
   user}}`, leaving out what X did not tell: how the broadcasts of stored posts stand now, and
@@ -1126,7 +1166,17 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   the media plays from now (`1.1/live_video_stream/status/<key>`, queue `LiveVideoStream`:
   the HLS playlist, a live one's or its replay's), null when X has none (it answers 404 for
   one not started, which twscrape tries three times before giving up, so nothing asks for
-  those), or `rate_limited` and `unauthorized`. The key must be digits and `_`. One lock serializes searches, home timelines, trends and these, since one account serves one request
+  those), or `rate_limited` and `unauthorized`. The key must be digits and `_`.
+  `stock({symbol})` returns `{"status": "ok", "stock": ...}`: what X's own client shows in a
+  cashtag's card, asked with its query (`smartTagAttachmentCardQuery`, whose id the bridge
+  holds, taken from X's web client as the home timeline's are; refresh it by hand if X
+  retires it) through twscrape's `_gql_item`, for the day in 5-minute steps (`timeframe`
+  `1D`, `candleSize` `5m`: 124 to 288 prices when measured on 2026-12-22). `stock` is X's
+  `quote` (the price as `units` and `nanos` with its `currency_code`, and
+  `change_24h_percent`), its `logo_url` and the chart's `points` (each a `timestamp` and a
+  `price`), as X gives them; null for a symbol X knows no asset by (X answers that with
+  nothing, not with an error, so nothing locks). Or `rate_limited` and `unauthorized`. The
+  symbol must be one (letters, digits, `.` and `_`, 12 at most). One lock serializes searches, home timelines, trends and these, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1154,7 +1204,9 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   and for broadcasts `states(&StatesRequest) -> States` (how the broadcasts and Spaces named
   stand now, by id, and each Space's host; none for what X did not tell) and `stream(media_key) -> StreamOutcome`
   (`Stream(url)`, `Missing` or `RateLimited`; `TwscrapeApi` keeps each answer for a minute,
-  `STREAM_KEPT`, since one play asks more than once, and gives no address that is not `https`).
+  `STREAM_KEPT`, since one play asks more than once, and gives no address that is not `https`),
+  and for stock cards `stock(symbol) -> StockOutcome` (`Quote(StockQuote)`, `Missing` or
+  `RateLimited`; see "Stock cards" below).
   `TwscrapeApi` is the real one, created once in `SourceRegistry::builtin` and
   shared by every X source; `tests/x.rs` runs the source against a fake, with no Python.
   Its calls take turns (`turn`, a tokio mutex held for each call into `bridge.py`), in the
@@ -1277,7 +1329,7 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `author` (`FeedUser`: name, handle, the avatar as the account uploaded it, profile link and
   badges, which are a blue check for X Premium, an amber one for an organization, a grey one for a government
   account and a lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
-  `media`, `quote`, `link_preview`, `poll` and `metrics` (`XMetrics`: replies, reposts,
+  `media`, `quote`, `link_preview`, `poll`, `stock` and `metrics` (`XMetrics`: replies, reposts,
   quotes, likes, bookmarks, views). A repost is shown as the original post with "Reposted
   by". A post X sent its translation with has it in `translation` (a `FeedTranslation`:
   English, with the language X took the post to be in), and so has each quoted post
@@ -1354,10 +1406,34 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   that names another site in `Origin` (403) or `Referer` (401): only a `<video>` plays it,
   with the browser's own HLS player (Chromium and Safari), and no script can fetch it or
   read its pixels.
+- **Stock cards** (`x/stock.rs`). A post whose text has a cashtag X knows an asset by shows
+  the asset as a stock card: `XPost.stock` (a `FeedStock`) is the first of the post's
+  `Tweet.stocks` with a symbol (`stock::card`), with X's name for it, a link to the cashtag's
+  search on X (`x.com/search?q=%24SPCX&src=cashtag_click`) and `quotes: "x"`. A repost shows
+  the original's; a quoted post's cashtags give no card, and neither does a cashtag X names
+  no asset for. An asset X names and tells no price of (an index: `$VIX`) shows its card
+  without one. Reading posts costs no request more for it: the assets come with the posts
+  (the bridge's `"stocks"`). The payload holds no price, and no logo either: a logo's address
+  cannot be told from the ticker (`abs.twimg.com/finance/v1/stock/BTC.png` is a fund's logo,
+  not Bitcoin's, which is `finance/v1/crypto/bitcoin/native.png`), so it comes with the
+  price. The price is asked when a card is shown: the card's
+  `GET /api/v1/stocks/x/<symbol>` reaches the `x` stock resolver (`XStocks`), which asks
+  `XApi::stock`, the bridge's `stock`. `stock::quote` reads X's answer leniently into a
+  `StockQuote`: `units` (a string or a number) and `nanos` as the price, the currency, the
+  day's change, the points in time's order and the logo, only at an `https` address (X's are
+  128 px PNGs, the one size it has). X allows 50 of these requests in 15 minutes, so
+  `TwscrapeApi` keeps each answer, a missing asset's too, for 5 minutes (`STOCK_KEPT`; 500
+  symbols at most), asks for one asset at a time (cards waiting for the same one share the
+  answer) and, once X's limit is met, asks nothing until it resets (`STOCKS_HELD`, a minute,
+  where X does not say when). A ticker therefore costs one request in 5 minutes however many
+  cards, tabs and feeds show it, and about 16 tickers on screen at once spend the whole
+  limit; past it the route answers 503 and the cards keep what they show. A symbol that is
+  none is never passed to X.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
-  `Post` a matcher of the feed's `match_terms` (`highlight`).
+  `Post` a matcher of the feed's `match_terms` (`highlight`). `x_search` and `x_home` give
+  each widget `stock_cards` ("Show stock cards", on by default), passed to `Post` as `stocks`.
   Media loads straight from X's CDNs (`pbs.twimg.com`, `video.twimg.com`) in the browser.
   `video.twimg.com` answers 403 to a request whose `Referer` names another site, which is why
   `app.html` sets the page's referrer policy to `same-origin` (no `Referer` leaves Overlord
@@ -1501,6 +1577,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `GET /feeds/{id}/items` | `?limit=1..200 (50)&cursor=` | `{items: FeedItem[], next_cursor}`, newest first |
 | `GET /feeds/{id}/list` | | `FeedList {items: ListItem[], updated_at}`: a list source's current list, in its order (empty, `updated_at: null`, before the first push) |
 | `GET /media/{resolver}/{key}` | | 302 to where the media plays from now (`Location`, an `https` address; `no-store`, and no `Referer` goes with it): a video whose address does not last has this path as its URL (see "Media whose address does not last" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver or a key there is none of, or nothing to play; 503 `unavailable` with `Retry-After` while upstream limits the asking |
+| `GET /stocks/{resolver}/{symbol}` | | `StockQuote {price?, currency?, change_percent?, points?, logo?}`: what the asset of a stock card trades at now (`no-store`), asked by the card when it is shown (see "A traded asset an item names" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a symbol that can be none, or an asset nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /ws` | | WebSocket upgrade |
 
 - **Grid.** A dashboard has one grid, the same for every screen: 24 rows (`GRID_ROWS`), which
@@ -2144,6 +2221,58 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   its place, so the bars line up. A picture that fails to load is an `image-off` icon and no
   button; an animated one plays only when the dashboard autoplays animations and the system
   does not ask for reduced motion, as a link preview's does. Thumbnails have no tooltip.
+- **Stock cards.** `sources/kit/StockCard.svelte` shows an item's `stock` inside it, below its
+  text, gallery and poll and above a link preview: a shadcn `Item` (`variant="outline"`,
+  `size="sm"`, `rounded-lg`) with the asset's logo (`Item.Media`, 32 px; the symbol's first
+  character on `bg-muted` without one, or once it fails to load), its name (`Item.Title`, one
+  line, underlined while the card is hovered) and its ticker (`text-xs`, muted). With a `url`
+  the card is an `<a>` to it (new tab): a click on it opens that and not the post, and the
+  keyboard reaches it. A stock that names a resolver (`quotes`) also shows what the asset
+  trades at: at the right the price (`type-figure`, `foreground`; `formatPrice` in
+  `kit/stock.ts`: two decimals, or the digits that tell a price under 1) over the day's change
+  (`type-figure`, muted, always with its sign: `formatChange`), and below them, across the
+  card (`Item.Footer`), a chart of the day's prices, 36 px high. Only the first asset a post
+  names shows, and X's own card's background picture and "Trade on E*TRADE" button are left
+  out.
+  - **The price.** `kit/stock-quotes.svelte.ts` (`stockQuotes`) keeps one `WatchedQuote` per
+    resolver and symbol, shared by every card naming the asset. A card watches it while it is
+    mounted (a feed mounts rows near the viewport only), which asks
+    `GET /stocks/<resolver>/<symbol>` (`api.stockQuote`) unless the answer it has is fresh,
+    and again once that is 5 minutes old (`QUOTE_FRESH_MS`, as long as the server keeps X's;
+    looked at once a minute, and not while the tab is hidden). A 404 leaves the card without
+    a price. A 503 or a request that failed leaves what the card shows and waits as long as
+    the server said (`Retry-After`, an `ApiError`'s `retryAfterMs`; a minute where it said
+    nothing; 15 s at least, 15 minutes at most). Nothing is asked while the server renders
+    the page. At most 200 assets are remembered, those no card shows forgotten first.
+    `stockQuote` (`kit/stock.ts`) reads an answer: one that tells nothing is none, fewer than
+    two prices make no chart, and which way the day went (`tone`) is the change's sign, else
+    the chart's ends.
+  - **The chart.** `kit/StockChart.svelte` is shadcn-svelte's Chart (`ui/chart`:
+    `Chart.Container` around LayerChart's `AreaChart`) with its axes, grid, rule, legend,
+    highlight and tooltip off: one 1.5 px line over a fill of its colour at 12%, drawn from
+    the day's low to its high (a price has no zero to stand on). The colour is a role, set on
+    the container as `--color-price` (so no `<style>` is written per card): `success` for a
+    day up, `destructive` for a day down, `muted-foreground` for a flat one. It is the one
+    place the card is coloured. The change's text stays muted, since `success` is 3.30
+    against a widget on the light theme, enough for a graphic and not for text, and its sign
+    says which way, so nothing is told by colour alone. A card that is a link takes no fill
+    of its own when hovered (`[a]:hover:bg-transparent`): on `muted` the light theme's
+    `success` line would be 2.89. The chart is still, takes no pointer events and is
+    `aria-hidden`: the figures say what it shows. It is told its size (`bind:clientWidth`)
+    instead of reading the layout as it mounts, and the prices go to it with its series, not
+    as `data`, which LayerChart would write on its element as an attribute. LayerChart is a
+    download of its own, loaded with `import()` when the first card has prices to draw
+    (`kit/stock-chart.svelte.ts`) and never on a dashboard whose posts name no asset: 16
+    scripts, 416 KB (110 KB as sent, brotli). The first chart drew 87 ms after its prices
+    came, with no long task, when measured on 2026-12-22.
+  - **Loading.** While the first answer is awaited, and in the server's page, shadcn
+    `Skeleton`s hold the figures' and the chart's places (`animate-none`: nothing in a post
+    pulses), so the row is as tall as it will be (the card is 103 px); a card whose asset
+    turns out to have no price becomes the asset alone (57 px).
+  - **The switch.** The sources whose posts may name an asset (`x_search`, `x_home`, the
+    demo) give each widget "Show stock cards" (`stock_cards`, on by default: `STOCK_CARDS`,
+    `kit/stock-option.ts`), which their renderers pass to `Post` as `stocks`. Off, the widget
+    shows no card and asks for no price.
 - **Post and profile links.** `postLink(url)` (`sources/kit/link.ts`) is an attachment: it
   marks the element `data-post-link` and opens the URL with `window.open(url, '_blank',
   'noopener,noreferrer')` on a primary or middle click, unless `opensPost` says no: the click
@@ -2419,7 +2548,13 @@ in eight is structured: a heading now and then, a paragraph, then a bulleted or 
   The clips are files, not streams, so they play in every browser. About one demo post (and
   quoted post) with text in ten is one of a few written in another language (`FOREIGN` in
   `demo.rs`: Japanese, German, Spanish, French, Brazilian Portuguese, Korean, Arabic, Chinese
-  and one whose language is not named), with its translation; never a poll's question.
+  and one whose language is not named), with its translation; never a poll's question. About
+  one demo post in five that shows nothing below its text (no broadcast either) names one of
+  six made-up assets by its cashtag (`ASSETS` in `demo.rs`: five stocks and a coin worth a
+  few cents) and carries its stock card, with a generated logo. The `demo` stock resolver
+  (`DemoStocks`) tells what it trades at: a walk seeded by the day and the asset, a price
+  every 5 minutes since midnight UTC, so every card of an asset shows the same and its chart
+  grows through the day.
 - **Other tabs.** A change saved in one tab shows in every other tab of the same dashboard
   (and on other devices) at once: `+page.svelte` calls `DashboardStore.sync(id)`, which
   subscribes to the dashboard and calls `refresh()` on `dashboard_subscribed` (so a reconnect

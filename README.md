@@ -21,7 +21,7 @@ Overlord is an observation deck: live, read-only feeds on a grid, for a second s
 - Widgets on a grid, added, moved and resized by dragging. A locked dashboard keeps its layout.
 - Feeds fill as items arrive. An arrival does not move what is being read.
 - X as a source: a search, the home timeline and trends.
-- Posts shown whole: formatted text, galleries, videos, polls, link previews and quoted posts, with a full-screen media viewer.
+- Posts shown whole: formatted text, galleries, videos, polls, stock cards, link previews and quoted posts, with a full-screen media viewer.
 - A chime or a desktop notification on arrival, set per feed.
 - Every tab and device showing the dashboard stays in step.
 - Phones show one widget a screen, swiped between.
@@ -86,6 +86,7 @@ X has no free API for this. Overlord reads X as its website does, through [vladk
 - X Search takes a form or X's own search syntax, up to 500 characters. **Highlight matching text**, in a widget's settings, marks the search's words in its posts.
 - X Home leaves out ads.
 - A post in another language shows X's own translation into English, where X sends one with the post. A button on the post switches it between the translation and the original, and its tooltip names the language. A post seconds old has none yet; it takes one when a later refresh reads it again. **Translate Posts**, in Dashboard Settings, turns it off: posts then show as written, and the button shows the translation. **Copy post text** copies the text that shows.
+- A post that names a stock or a coin by its cashtag shows X's card for it: the name, the price, the day's change and a chart of the day. The post's first such cashtag shows. The price is read from X when the card comes into view, once per ticker in 5 minutes, out of 50 such requests X allows in 15 minutes. At the limit, cards keep what they show. **Show stock cards**, in a widget's settings, turns it off.
 
 ## Configuration
 

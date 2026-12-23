@@ -226,6 +226,32 @@ describe('Post', () => {
 		expect(swaps()).toEqual([]);
 	});
 
+	it('shows the asset a post names as a stock card, a link to its page', () => {
+		const stock = {
+			symbol: 'lmna',
+			name: 'Lumina Robotics',
+			url: 'https://example.com/stocks/LMNA'
+		};
+		show(undefined, { post: { ...POST, stock } });
+		const card = document.querySelector('a[href="https://example.com/stocks/LMNA"]');
+		expect(card?.textContent?.replace(/\s+/g, ' ').trim()).toBe('L Lumina Robotics LMNA');
+		// Without a logo, the symbol's first character stands in (first in the text above);
+		// nothing tells its price.
+		expect(card?.querySelector('[data-slot="item-media"]')?.textContent?.trim()).toBe('L');
+		expect(card?.querySelector('[data-slot="skeleton"]')).toBeNull();
+	});
+
+	it('shows no stock card where the widget turned them off', () => {
+		const stock = {
+			symbol: 'LMNA',
+			name: 'Lumina Robotics',
+			url: 'https://example.com/stocks/LMNA'
+		};
+		show(undefined, { post: { ...POST, stock }, stocks: false });
+		expect(document.querySelector('a[href="https://example.com/stocks/LMNA"]')).toBeNull();
+		expect(said()).not.toContain('Lumina Robotics');
+	});
+
 	it('marks what the search found in whichever text shows', () => {
 		show(termMatcher(['world', '世界']), { post: TRANSLATED });
 		expect(marks()).toEqual(['world']);

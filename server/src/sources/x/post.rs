@@ -9,7 +9,7 @@ use ts_rs::TS;
 use super::{
     article::article_text,
     image::original,
-    stream,
+    stock, stream,
     text::{TextContext, feed_text},
     tweet::{
         Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard, TextLink,
@@ -19,7 +19,7 @@ use super::{
 use crate::sources::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedImage, FeedLinkPreview, FeedMedia, FeedPoll,
     FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost,
-    FeedText, FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
+    FeedStock, FeedText, FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
 };
 
 /// A post on X. For a repost it is the original post, with `repost` naming
@@ -69,6 +69,11 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub poll: Option<FeedPoll>,
+    /// The asset the first cashtag X knows one by names, as a stock card:
+    /// its name and ticker, and its price when the card is shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stock: Option<FeedStock>,
     pub metrics: XMetrics,
 }
 
@@ -150,6 +155,7 @@ pub fn post(tweet: &Tweet) -> XPost {
             Some(Card::Poll(card)) => poll(card),
             _ => None,
         },
+        stock: stock::card(&shown.stocks),
         metrics: XMetrics {
             replies: shown.reply_count,
             reposts: shown.retweet_count,
@@ -1280,6 +1286,36 @@ mod tests {
         let quoted = tweet.quoted_tweet.as_mut().unwrap();
         quoted.quoted_tweet = Some(Box::new(by_id("1900000000000000001")));
         assert_eq!(post(&tweet).quote.unwrap().quote, None);
+    }
+
+    #[test]
+    fn a_post_shows_the_asset_its_cashtag_names() {
+        let stock = |symbol: &str, name: &str| super::super::tweet::Stock {
+            symbol: symbol.into(),
+            name: Some(name.into()),
+        };
+        let mut tweet = by_id("1900000000000000001");
+        assert_eq!(post(&tweet).stock, None);
+        tweet.stocks = vec![stock("SPCX", "SpaceX"), stock("TSLA", "Tesla Inc")];
+        assert_eq!(
+            serde_json::to_value(post(&tweet).stock).unwrap(),
+            json!({
+                "symbol": "SPCX",
+                "name": "SpaceX",
+                "url": "https://x.com/search?q=%24SPCX&src=cashtag_click",
+                "quotes": "x"
+            })
+        );
+
+        // A repost shows the original's, not what its own "RT @..." names.
+        let mut original = by_id("1900000000000000001");
+        original.stocks = vec![stock("NVDA", "Nvidia Corp")];
+        let repost = Tweet {
+            stocks: vec![stock("SPCX", "SpaceX")],
+            retweeted_tweet: Some(Box::new(original)),
+            ..by_id("1900000000000000001")
+        };
+        assert_eq!(post(&repost).stock.unwrap().symbol, "NVDA");
     }
 
     #[test]

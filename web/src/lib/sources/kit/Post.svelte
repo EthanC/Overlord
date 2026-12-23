@@ -1,7 +1,7 @@
 <!--
 	A post: the lines above it (who reposted it, whom it replies to), its author's avatar, name,
-	badges and handle, its age, then its text, gallery, poll, link preview and quoted post, its
-	metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
+	badges and handle, its age, then its text, gallery, poll, stock card, link preview and quoted
+	post, its metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
 	layout of a source whose items are posts: its renderer passes the payload and the metrics.
 	With `highlight`, what its feed's search found is marked in its author's name and handle, in
 	its text, and in its quoted post's. A text that came with a translation shows that in its
@@ -25,6 +25,7 @@
 	import PostText from './PostText.svelte';
 	import ProfileLink from './ProfileLink.svelte';
 	import QuotedPost from './QuotedPost.svelte';
+	import StockCard from './StockCard.svelte';
 	import Timestamp from './Timestamp.svelte';
 	import TranslateButton from './TranslateButton.svelte';
 	import { useTranslation } from './translated.svelte.ts';
@@ -40,9 +41,11 @@
 		metrics?: PostMetric[];
 		/** Finds what to mark in the post (`termMatcher`, `match.ts`); nothing without. */
 		highlight?: TermMatcher;
+		/** Whether the asset the post names shows as a stock card; it does unless this is false. */
+		stocks?: boolean;
 	}
 
-	let { item, post, metrics = [], highlight }: Props = $props();
+	let { item, post, metrics = [], highlight, stocks = true }: Props = $props();
 
 	// Which text the post shows is one choice, shared by its text, its quoted posts' and its
 	// button: outside a feed row this makes it the post's own.
@@ -121,6 +124,9 @@
 			{/if}
 			{#if shown.poll}
 				<PollResults poll={shown.poll} postUrl={shown.url} class="mt-1.5" />
+			{/if}
+			{#if shown.stock && stocks}
+				<StockCard stock={shown.stock} class="mt-1.5" />
 			{/if}
 			{#if shown.linkPreview}
 				<LinkPreview preview={shown.linkPreview} class="mt-1.5" />

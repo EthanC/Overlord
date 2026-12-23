@@ -852,6 +852,36 @@ async fn sets_post_translation(pool: PgPool) {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
+/// The demo's stock cards ask the demo's resolver, which makes a day's prices up.
+#[sqlx::test]
+async fn tells_what_a_demo_asset_trades_at(pool: PgPool) {
+    let (_, app) = setup(pool, common::registry()).await;
+    let (status, quote) = call(&app, "GET", "/api/v1/stocks/demo/LMNA", None).await;
+    assert_eq!(status, StatusCode::OK, "{quote}");
+    let points = quote["points"].as_array().unwrap();
+    assert!(
+        (12..=288).contains(&points.len()),
+        "{} points",
+        points.len()
+    );
+    assert_eq!(quote["price"], points[points.len() - 1]);
+    assert_eq!(quote["currency"], "USD");
+    assert!(quote["change_percent"].is_number());
+    // Asked again, it says the same (within the same five minutes, all but always).
+    let (_, again) = call(&app, "GET", "/api/v1/stocks/demo/lmna", None).await;
+    assert_eq!(again["points"][0], quote["points"][0]);
+
+    for path in [
+        "/api/v1/stocks/demo/SPCX",
+        "/api/v1/stocks/demo/LMNA%2F..",
+        "/api/v1/stocks/nope/LMNA",
+    ] {
+        let (status, body) = call(&app, "GET", path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+}
+
 /// Layouts are in the cells of one grid: 24 rows and, from the left, as many columns as
 /// the widest screen shows.
 #[sqlx::test]

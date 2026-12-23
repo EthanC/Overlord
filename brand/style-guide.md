@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.11 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Version:** 0.12 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -45,6 +45,7 @@ Three marks are used throughout:
 | Core belief, positioning statement, trueline | **Decided:** confirmed as written (2026-12-14) | Not applicable: none is published. |
 | Explicit media, blurred until clicked | **Decided** in kind (2026-12-22); drawing *proposed* | Yes (2026-12-22): galleries and the media viewer, and a dashboard setting that turns it off. |
 | A post's translation, in place of its text | **Decided** (2026-12-22): the source's translations, a dashboard switch, a button on the post, the language in its tooltip. The button's icon and place *proposed* | Yes (2026-12-22): posts and quoted posts from X and the demo, a dashboard setting that turns it off, and a button on each such post. |
+| A stock card on a post that names a traded asset | **Decided** in kind (2026-12-22): the source's card, drawn with shadcn components, its price asked when it shows. Drawing *proposed* | Yes (2026-12-22): posts from X and the demo, and a widget setting that turns it off. |
 
 ---
 
@@ -575,7 +576,7 @@ one does with the frame around other people's pictures.
 | Stock, AI-generated imagery | Banned |
 | Empty and error states | A mono line that states the fact. No picture, no icon |
 | Backgrounds | Black. No texture, gradient or picture behind the grid |
-| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations) |
+| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations), and one that names a traded asset its source's [stock card](#stock-cards) |
 
 ### Explicit media
 
@@ -625,6 +626,30 @@ tooltip says what it was translated from. **Decided**, 2026-12-22, in the maker'
 | Motion | None. One text is there, then the other |
 
 The original is never lost: it stays in the post, one press away.
+
+### Stock cards
+
+A post that names a traded asset by its cashtag shows the asset as its source's own client
+does: a card with its name, what it trades at and a chart of its day. **Decided**,
+2026-12-22, in the maker's words:
+
+- "On the official X frontend client, posts with a $STOCK mention will sometimes display a
+  graph/chart of the stock price. Can we surface this information in Overlord".
+- "If we implement this, use shadcn components".
+- Asked whether the price and the chart may cost one request a ticker: "Approved". Asked
+  whether every post with a recognised cashtag shows its first ticker, behind a widget's
+  "Show stock cards" switch that is on at first: "Yes". Asked whether the build may write
+  the chart's rule: "You can add it".
+
+| | Rule |
+|---|---|
+| What shows | The first asset a post's text names, where its source knows one by that cashtag: its logo, its name and its ticker, what it trades at, the change over the day and a chart of the day's prices. Every figure is the source's. Overlord computes none, scores nothing and draws no chart of its own ([Composition](#composition)) |
+| What does not | The source's background picture and its button to a broker: neither is the post |
+| The switch | "Show stock cards", a widget's setting, on at first. Off, the widget shows none and asks for no price |
+| Its drawing *(proposed)* | A card like a link preview's: a hairline box, the name in `body`, the ticker in `meta`. The price and the change are figures, measured and not written: `figure`, the price `foreground`, the change `muted-foreground`, always with its sign |
+| The chart *(proposed)* | One line, 1.5 px, over a fill of its colour at 12%, 36 px high, from the day's low to its high. No axis, grid, label or tooltip: the figures say what it shows. Its colour is a post's own, as a note's and a badge's are: `success` for a day up, `destructive` for a day down, `muted-foreground` for a flat one. The change's text takes no colour: `success` on the light theme is 3.30, enough for a graphic and not for text, and the sign says which way |
+| Loading *(proposed)* | Still blocks of `muted` hold the figures' and the chart's places until the price comes, so the post keeps its height. They do not pulse |
+| Motion | None. The chart is not there, then it is |
 
 ### The frame devices
 
@@ -1017,7 +1042,7 @@ Drawn in [`style-guide/style-guide.png`](style-guide/style-guide.png), in the sa
 | Keep the shell: grid, widgets, sidebar | Restructure it to make room for the identity |
 | Show a failing feed's error above the posts it holds | Hide the posts, or turn the frame red |
 | | Scanlines, a sweep, a reticle, coordinates, a status line, anything that reads as rank |
-| | Scores, sentiment or charts of Overlord's own |
+| | Scores, sentiment or charts of Overlord's own (a [stock card](#stock-cards)'s chart is its source's) |
 
 ### Motion and sound
 
@@ -1081,6 +1106,12 @@ Where this guide had to pick, or could not.
       posts while the dashboard's switch is off; the tooltip's "· Show original". On a touch
       screen no tooltip shows, so nothing there names the language. English only, since that
       is what X sends. All of it is the maker's to confirm or change.
+- [ ] **How a stock card is drawn.** The maker asked for X's chart of a stock's price in
+      Overlord, with shadcn components (2026-12-22). The build chose the rest: a card after a
+      link preview's, the figures' roles, the chart's line, fill and height, its three
+      colours and the change left uncoloured, placeholders that do not pulse, and leaving out
+      X's background picture and its broker button. All of it is the maker's to confirm or
+      change.
 
 ## Not verified
 
@@ -1134,5 +1165,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.9 | 2026-12-22 | Explicit media is blurred under the word "Explicit" until it is clicked (**decided**): the one exception to "no filter on a post's media" and "no label inside a post". A reveal is of one widget: "If two columns have the same post/media, revealing in one should not reveal in the other". The blur's strength and the label's look are *proposed*. |
 | 0.10 | 2026-12-22 | A post in another language shows its source's translation in place of its text (**decided**: "Show any translations that are available to us, but do not make extra translation requests"), while the dashboard's "Translate Posts" is on. A post that came with one has a button that switches it between the two, whose tooltip says what it was translated from; no label goes inside the post. The button's drawing is *proposed*. |
 | 0.11 | 2026-12-22 | A picture in a post no longer dims under the pointer. A gallery's tile (and a poll's picture) faded to 90% on hover: a tint on a post's media, which "shown as they are" rules out, and one that had the browser redraw the picture differently while it faded. The zoom cursor and the focus ring are what is left. The X sources show every picture at its original size. |
+| 0.12 | 2026-12-22 | A post that names a traded asset shows its source's stock card (**decided** in kind: "Can we surface this information in Overlord", "use shadcn components"): the asset, what it trades at and a chart of its day, behind a widget's "Show stock cards". The chart is the source's, not Overlord's own, and its line is the one place the card takes a colour. The drawing is *proposed*. |
 
 **Sign-off:** none yet.

@@ -26,6 +26,7 @@ describe('shownPost', () => {
 			translation: { text: 'Hello', source_language: 'de' },
 			media: [{ type: 'image', url: 'https://example.com/a.png' }],
 			poll: { options: [{ label: 'Tabs', votes: 3 }, { label: 'Spaces' }] },
+			stock: { symbol: 'LMNA', name: 'Lumina Robotics', quotes: 'demo' },
 			link_preview: { url: 'https://example.com/article', title: 'An article' },
 			quote: { author: { name: 'Grace Loop' }, text: 'Quoted' },
 			note: { text: 'Context', tone: 'info' }
@@ -47,6 +48,7 @@ describe('shownPost', () => {
 		expect(shown.translation?.language).toBe('German');
 		expect(shown.media).toHaveLength(1);
 		expect(shown.poll).toEqual(feedPoll(post.poll));
+		expect(shown.stock).toEqual({ symbol: 'LMNA', name: 'Lumina Robotics', quotes: 'demo' });
 		expect(shown.linkPreview).toEqual(feedLinkPreview(post.link_preview));
 		expect(shown.quote).toEqual(feedQuote(post.quote));
 		expect(shown.note).toEqual(feedNote(post.note));
@@ -103,6 +105,7 @@ describe('shownPost', () => {
 			media: [{ type: 'image', url: 'javascript:alert(1)' }],
 			link_preview: { url: 'javascript:alert(1)', title: 'An article' },
 			poll: { options: [] },
+			stock: { symbol: 'not a symbol', name: 'Nothing' },
 			note: { text: '   ', tone: 'info' },
 			reply: { to: [] }
 		});
@@ -111,6 +114,7 @@ describe('shownPost', () => {
 		expect(shown.media).toEqual([]);
 		expect(shown.linkPreview).toBeUndefined();
 		expect(shown.poll).toBeUndefined();
+		expect(shown.stock).toBeUndefined();
 		expect(shown.note).toBeUndefined();
 		expect(shown.contexts).toEqual([]);
 	});

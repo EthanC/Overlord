@@ -8,6 +8,7 @@ import type {
 	FeedQuote,
 	FeedReply,
 	FeedRepost,
+	FeedStock,
 	FeedText,
 	FeedTranslation,
 	FeedUser
@@ -21,6 +22,7 @@ import { feedPoll, type ShownPoll } from './poll';
 import { feedUser, postContexts, type ShownPostContext, type ShownUser } from './post-context';
 import { feedQuote, quoteTranslations, type ShownQuote } from './quote';
 import { feedText, type ShownBlock } from './rich-text';
+import { feedStock, type ShownStock } from './stock';
 import { feedTranslation, type ShownTranslation } from './translation';
 
 /**
@@ -40,6 +42,8 @@ export interface PostFields {
 	translation?: FeedTranslation;
 	media?: FeedMedia[];
 	poll?: FeedPoll;
+	/** The asset the post names, shown as a stock card. */
+	stock?: FeedStock;
 	link_preview?: FeedLinkPreview;
 	quote?: FeedQuote;
 	note?: FeedNote;
@@ -70,6 +74,7 @@ export interface ShownPost {
 	translation?: ShownTranslation;
 	media: FeedMedia[];
 	poll?: ShownPoll;
+	stock?: ShownStock;
 	linkPreview?: ShownLinkPreview;
 	quote?: ShownQuote;
 	note?: ShownNote;
@@ -103,6 +108,7 @@ export function shownPost(post: PostFields): ShownPost {
 		translation: body.length > 0 ? feedTranslation(post.translation) : undefined,
 		media: galleryMedia(post.media),
 		poll: feedPoll(post.poll),
+		stock: feedStock(post.stock),
 		linkPreview: feedLinkPreview(post.link_preview),
 		quote: feedQuote(post.quote),
 		note: feedNote(post.note)

@@ -7,6 +7,8 @@
 	import { httpUrl, postLink } from './kit/link';
 	import LinkPreview from './kit/LinkPreview.svelte';
 	import { payloadLinkPreview } from './kit/link-preview';
+	import StockCard from './kit/StockCard.svelte';
+	import { payloadStock } from './kit/stock';
 	import Note from './kit/Note.svelte';
 	import { payloadNote } from './kit/note';
 	import { payloadPoll } from './kit/poll';
@@ -80,6 +82,11 @@
 	 * item, below its text and gallery, with the pictures its options have.
 	 */
 	const poll = $derived(payloadPoll(record));
+	/**
+	 * A `stock` field (a `FeedStock`, `server/src/sources/stock.rs`) shows the asset the item
+	 * names as a stock card, below its text and gallery.
+	 */
+	const stock = $derived(payloadStock(record));
 </script>
 
 <div
@@ -118,7 +125,7 @@
 	{/if}
 	{#if media.length > 0}
 		<Gallery {media} postUrl={safeUrl} class="mt-1" />
-	{:else if body.length === 0 && !title && !note && !quote && !linkPreview && !poll}
+	{:else if body.length === 0 && !title && !note && !quote && !linkPreview && !poll && !stock}
 		<pre class="overflow-hidden text-xs text-muted-foreground">{JSON.stringify(
 				payload,
 				null,
@@ -127,6 +134,9 @@
 	{/if}
 	{#if poll}
 		<PollResults {poll} postUrl={safeUrl} class="mt-1" />
+	{/if}
+	{#if stock}
+		<StockCard {stock} class="mt-1" />
 	{/if}
 	{#if linkPreview}
 		<LinkPreview preview={linkPreview} class="mt-1" />

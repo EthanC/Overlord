@@ -24,6 +24,7 @@ pub mod quote;
 pub mod resolve;
 pub mod rich_text;
 pub mod schema;
+pub mod stock;
 pub mod supervisor;
 pub mod ticker;
 pub mod translation;
@@ -53,6 +54,10 @@ pub use quote::{FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, MAX_QUOTE_TEXT, 
 pub use resolve::{MediaResolver, Resolved};
 pub use rich_text::{FeedBlock, FeedListItem, FeedSpan, FeedText};
 pub use schema::{ConfigField, FieldInput, SelectOption, TermsJoin};
+pub use stock::{
+    FeedStock, MAX_STOCK_NAME, MAX_STOCK_POINTS, MAX_STOCK_SYMBOL, Quoted, StockQuote,
+    StockResolver, stock_symbol,
+};
 pub use supervisor::Supervisor;
 pub use ticker::Ticker;
 pub use translation::FeedTranslation;
@@ -178,11 +183,13 @@ struct Registered {
     source: Arc<dyn Source>,
 }
 
-/// All sources known to this build, and what resolves the media of theirs
-/// that has no lasting address ([`MediaResolver`]).
+/// All sources known to this build, what resolves the media of theirs that
+/// has no lasting address ([`MediaResolver`]), and what tells the prices of
+/// the assets their items name ([`StockResolver`]).
 pub struct SourceRegistry {
     sources: BTreeMap<String, Registered>,
     media: BTreeMap<String, Arc<dyn MediaResolver>>,
+    stocks: BTreeMap<String, Arc<dyn StockResolver>>,
 }
 
 impl SourceRegistry {
@@ -190,6 +197,7 @@ impl SourceRegistry {
         Self {
             sources: BTreeMap::new(),
             media: BTreeMap::new(),
+            stocks: BTreeMap::new(),
         }
     }
 
@@ -199,6 +207,7 @@ impl SourceRegistry {
         let mut registry = Self::empty();
         registry.register(demo::DemoSource);
         registry.register(demo_list::DemoListSource);
+        registry.register_stocks(demo::STOCKS, demo::DemoStocks);
 
         // One account and one embedded Python for every X source.
         let x: Arc<dyn x::XApi> = Arc::new(x::TwscrapeApi::new(
@@ -208,7 +217,8 @@ impl SourceRegistry {
         registry.register(x::XSearchSource::new(x.clone()));
         registry.register(x::XHomeSource::new(x.clone()));
         registry.register(x::XTrendsSource::new(x.clone()));
-        registry.register_media(x::stream::RESOLVER, x::XStreams::new(x));
+        registry.register_media(x::stream::RESOLVER, x::XStreams::new(x.clone()));
+        registry.register_stocks(x::stock::RESOLVER, x::XStocks::new(x));
         registry
     }
 
@@ -242,6 +252,20 @@ impl SourceRegistry {
     /// The media resolver registered as `name`.
     pub fn media(&self, name: &str) -> Option<Arc<dyn MediaResolver>> {
         self.media.get(name).cloned()
+    }
+
+    /// Adds what tells the prices under `/api/v1/stocks/<name>/` (see
+    /// [`stock`]). Panics on an invalid or duplicate name (a programming
+    /// error).
+    pub fn register_stocks(&mut self, name: &str, resolver: impl StockResolver) {
+        assert!(schema::is_valid_id(name), "invalid resolver name {name:?}");
+        let previous = self.stocks.insert(name.to_owned(), Arc::new(resolver));
+        assert!(previous.is_none(), "resolver {name:?} registered twice");
+    }
+
+    /// The stock resolver registered as `name`.
+    pub fn stocks(&self, name: &str) -> Option<Arc<dyn StockResolver>> {
+        self.stocks.get(name).cloned()
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<dyn Source>> {

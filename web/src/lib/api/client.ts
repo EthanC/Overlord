@@ -13,6 +13,7 @@ import type {
 	FeedList,
 	LayoutUpdate,
 	SourceMeta,
+	StockQuote,
 	UpdateDashboard,
 	UpdateWidget,
 	Widget
@@ -34,7 +35,9 @@ export class ApiError extends Error {
 		readonly status: number,
 		/** Server error code (`not_found`, `bad_request`, ...) or `network`. */
 		readonly code: string,
-		message: string
+		message: string,
+		/** How long the server said to wait before asking again (`Retry-After`), if it did. */
+		readonly retryAfterMs?: number
 	) {
 		super(message);
 		this.name = 'ApiError';
@@ -88,10 +91,17 @@ async function request<T>(
 		throw new ApiError(
 			response.status,
 			error?.code ?? 'http_error',
-			error?.message ?? `Request failed (${response.status})`
+			error?.message ?? `Request failed (${response.status})`,
+			retryAfter(response.headers.get('retry-after'))
 		);
 	}
 	return data as T;
+}
+
+/** A `Retry-After` header given in seconds, as the server sends it, in milliseconds. */
+export function retryAfter(header: string | null): number | undefined {
+	if (!header || !/^\d+$/.test(header.trim())) return undefined;
+	return Number(header.trim()) * 1000;
 }
 
 /** Keyset cursor for items older than `item` (format defined by the server). */
@@ -142,7 +152,12 @@ export function createApi(fetcher: Fetch = (input, init) => fetch(input, init)) 
 		},
 		/** The list a list source last pushed, in its order (empty before the first). */
 		feedList: (feedId: string, signal?: AbortSignal) =>
-			call<FeedList>('GET', `/feeds/${feedId}/list`, { signal })
+			call<FeedList>('GET', `/feeds/${feedId}/list`, { signal }),
+		/**
+		 * What an asset trades at: `path` is a stock card's (`quotePath`, `kit/stock.ts`:
+		 * `/stocks/<resolver>/<symbol>`).
+		 */
+		stockQuote: (path: string, signal?: AbortSignal) => call<StockQuote>('GET', path, { signal })
 	};
 }
 

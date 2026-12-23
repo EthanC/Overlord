@@ -20,14 +20,14 @@ use common::{call, dashboard_id, eventually, setup, watch_feeds};
 use overlord::{
     models::FeedState,
     sources::{
-        MAX_CHECK_TEXT, SourceRegistry,
+        FeedImage, MAX_CHECK_TEXT, SourceRegistry, StockQuote,
         x::{
             Budget, HomeRequest, HomeTimeline, Pacer, Product, Queue, SearchOutcome, SearchRequest,
-            States, StatesRequest, StreamOutcome, Trend, TrendCategory, TrendsOutcome,
-            TrendsRequest, TwscrapeApi, XApi, XHomeSource, XSearchSource, XStreams, XTrendsSource,
-            post, stream,
+            States, StatesRequest, StockOutcome, StreamOutcome, Trend, TrendCategory,
+            TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource, XSearchSource, XStocks,
+            XStreams, XTrendsSource, post, stock, stream,
             trends::{TrendMetadata, TrendUrl},
-            tweet::{TextLink, Translation, Tweet, User},
+            tweet::{Stock, TextLink, Translation, Tweet, User},
         },
     },
     state::AppState,
@@ -53,6 +53,9 @@ struct FakeX {
     /// Where media keys play from; nothing plays by any other.
     streams: Mutex<HashMap<String, StreamOutcome>>,
     stream_requests: Mutex<Vec<String>>,
+    /// What assets trade at, by symbol; X knows no other.
+    stocks: Mutex<HashMap<String, StockOutcome>>,
+    stock_requests: Mutex<Vec<String>>,
     /// Paces the feeds on auto, without jitter. X's rate limits are told to
     /// it by the test, not by the replies.
     pacer: Pacer,
@@ -136,6 +139,12 @@ impl XApi for FakeX {
             .unwrap_or(StreamOutcome::Missing))
     }
 
+    async fn stock(&self, symbol: &str) -> anyhow::Result<StockOutcome> {
+        self.stock_requests.lock().unwrap().push(symbol.into());
+        let stocks = self.stocks.lock().unwrap();
+        Ok(stocks.get(symbol).cloned().unwrap_or(StockOutcome::Missing))
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -147,6 +156,7 @@ fn registry(x: &Arc<FakeX>) -> SourceRegistry {
     registry.register(XHomeSource::new(x.clone()));
     registry.register(XTrendsSource::new(x.clone()));
     registry.register_media(stream::RESOLVER, XStreams::new(x.clone()));
+    registry.register_stocks(stock::RESOLVER, XStocks::new(x.clone()));
     registry
 }
 
@@ -1162,6 +1172,128 @@ async fn a_broadcast_plays_from_where_x_says_it_does_now(pool: PgPool) {
     state.supervisor.shutdown().await;
 }
 
+#[sqlx::test]
+async fn a_stock_card_asks_x_what_its_asset_trades_at(pool: PgPool) {
+    // A post whose cashtags X knows assets by is stored with the first's card,
+    // and with nothing of what it trades at.
+    let mut named = tweet(101, 1, 0);
+    named.raw_content = "Watching $SPCX and $TSLA".into();
+    named.stocks = vec![
+        Stock {
+            symbol: "SPCX".into(),
+            name: Some("SpaceX".into()),
+        },
+        Stock {
+            symbol: "TSLA".into(),
+            name: Some("Tesla Inc".into()),
+        },
+    ];
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(vec![named, tweet(100, 0, 0)]))]);
+    let quote = StockQuote {
+        price: Some(150.35),
+        currency: Some("USD".into()),
+        change_percent: Some(-0.94),
+        points: vec![151.0, 150.5, 150.35],
+        logo: Some(FeedImage::new(
+            "https://abs.twimg.com/finance/v1/stock/SPCX.png",
+        )),
+    };
+    *x.stocks.lock().unwrap() = HashMap::from([
+        ("SPCX".to_owned(), StockOutcome::Quote(quote)),
+        (
+            "TSLA".to_owned(),
+            StockOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(90)),
+            },
+        ),
+        // X told nothing that can be shown.
+        (
+            "NVDA".to_owned(),
+            StockOutcome::Quote(StockQuote::default()),
+        ),
+    ]);
+    let (state, app) = setup(pool, registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "$SPCX" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 1).await);
+    assert!(is_ok(&state, feed_id).await);
+    let stored = items(&app, feed_id).await;
+    assert_eq!(
+        stored[0]["payload"]["stock"],
+        json!({
+            "symbol": "SPCX",
+            "name": "SpaceX",
+            "url": "https://x.com/search?q=%24SPCX&src=cashtag_click",
+            "quotes": "x"
+        })
+    );
+    assert_eq!(stored[1]["payload"].get("stock"), None);
+    // Nothing was asked for it.
+    assert!(x.stock_requests.lock().unwrap().is_empty());
+
+    // The card asks when it is shown.
+    let get = async |path: &str| {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let header = |name: &str| -> Option<String> {
+            Some(response.headers().get(name)?.to_str().unwrap().to_owned())
+        };
+        (
+            response.status(),
+            header("cache-control"),
+            header("retry-after"),
+        )
+    };
+    let (status, body) = call(&app, "GET", "/api/v1/stocks/x/SPCX", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({
+            "price": 150.35,
+            "currency": "USD",
+            "change_percent": -0.94,
+            "points": [151.0, 150.5, 150.35],
+            "logo": {"url": "https://abs.twimg.com/finance/v1/stock/SPCX.png"}
+        })
+    );
+    // In any case, and never kept by the browser.
+    let (status, cache, _) = get("/api/v1/stocks/x/spcx").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("no-store"));
+
+    // X's rate limit, an asset X does not know, nothing to show.
+    let (status, _, retry_after) = get("/api/v1/stocks/x/TSLA").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(retry_after.as_deref(), Some("90"));
+    let (status, body) = call(&app, "GET", "/api/v1/stocks/x/TSLA", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "unavailable");
+    let (status, body) = call(&app, "GET", "/api/v1/stocks/x/ZZZZQ", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    let (status, ..) = get("/api/v1/stocks/x/NVDA").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        *x.stock_requests.lock().unwrap(),
+        ["SPCX", "SPCX", "TSLA", "TSLA", "ZZZZQ", "NVDA"]
+    );
+
+    // What is no symbol is not asked about, nor is another resolver's.
+    for path in [
+        "/api/v1/stocks/x/SPCX%2F..%2Fsecrets",
+        "/api/v1/stocks/x/%24SPCX",
+        "/api/v1/stocks/x/ABCDEFGHIJKLM",
+        "/api/v1/stocks/x/SP%20CX",
+        "/api/v1/stocks/nope/SPCX",
+        "/api/v1/stocks/x",
+    ] {
+        let (status, ..) = get(path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(x.stock_requests.lock().unwrap().len(), 6);
+    state.supervisor.shutdown().await;
+}
+
 fn trend(name: &str, rank: u32, posts: &str) -> Trend {
     Trend {
         name: name.into(),
@@ -1502,4 +1634,62 @@ async fn x_live_home() {
             println!("  {} {}", item.published_at, tweet.url);
         }
     }
+}
+
+/// The assets X names in posts' cashtags and what it says one trades at, read
+/// through the real twscrape with the account in `X_COOKIES` (see
+/// [`x_live_search`]): one search and two requests for prices. Run it by hand:
+/// `cargo test --test x x_live_stock -- --ignored --nocapture` (`X_LIVE_QUERY`
+/// sets the search, a cashtag X knows an asset by).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_stock() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    let query = std::env::var("X_LIVE_QUERY").unwrap_or_else(|_| "$NVDA".to_owned());
+
+    let request = SearchRequest {
+        query,
+        product: Product::Latest,
+        max_pages: 1,
+        since_id: None,
+    };
+    let outcome = api.search(&request).await.unwrap();
+    let SearchOutcome::Tweets(tweets) = outcome else {
+        panic!("X is rate limiting the account: {outcome:?}");
+    };
+    // The assets come with the posts: reading them cost no request more.
+    let cards: Vec<Value> = tweets
+        .iter()
+        .filter_map(post::item)
+        .filter_map(|item| item.payload.get("stock").cloned())
+        .collect();
+    println!("{} of {} posts name an asset", cards.len(), tweets.len());
+    let card = cards.first().expect("no post of the search names an asset");
+    println!("{card}");
+    assert_eq!(card["quotes"], stock::RESOLVER);
+    let symbol = card["symbol"].as_str().unwrap();
+
+    let outcome = api.stock(symbol).await.unwrap();
+    let StockOutcome::Quote(quote) = outcome else {
+        panic!("X told no price of {symbol}: {outcome:?}");
+    };
+    let quote = quote.shown();
+    println!(
+        "{symbol}: {:?} {:?}, {:?}% over the day, {} prices, logo {:?}",
+        quote.price,
+        quote.currency,
+        quote.change_percent,
+        quote.points.len(),
+        quote.logo.as_ref().map(|logo| &logo.url),
+    );
+    assert!(quote.price.is_some_and(|price| price > 0.0));
+    assert!(quote.points.len() > 1, "no chart of {symbol}");
+
+    // A symbol X knows no asset by is no error, and locks nothing.
+    let outcome = api.stock("ZZZZQ").await.unwrap();
+    assert!(matches!(outcome, StockOutcome::Missing), "{outcome:?}");
 }

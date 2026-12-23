@@ -4,7 +4,8 @@
 	component from its own `sources/<id>/index.ts`. In a widget whose `highlight_matches` option
 	is on (X Search offers it), the words its feed's search found the post by are marked. A post
 	X sent its translation with shows that in place of its text while the dashboard translates
-	posts.
+	posts. A post whose cashtag names an asset shows its stock card unless the widget's
+	`stock_cards` option is off.
 -->
 <script lang="ts">
 	import Bookmark from '@lucide/svelte/icons/bookmark';
@@ -41,4 +42,4 @@
 	});
 </script>
 
-<Post {item} post={payload} {metrics} {highlight} />
+<Post {item} post={payload} {metrics} {highlight} stocks={options.stock_cards} />

@@ -1,6 +1,6 @@
 # Overlord — Design system
 
-**Version:** 0.11 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Version:** 0.12 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
 **Inputs used:** `brand/style-guide.md` (0.10), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
@@ -366,7 +366,7 @@ overlay, and its decay is what is left of `--motion-tally`.
 | 80 ms linear (resize handles) | 1 | Kept. The same value as `motion-instant` |
 | `duration-100`, `duration-200` in shadcn's overlays | 10 | Kept |
 | `duration-100`, `duration-200` in `ui/item`, `ui/sidebar` and the media viewer | 7 | Kept |
-| `duration-150`, 120 ms (`AddCellButton`, `VolumeMenu`, `GalleryVideo`) | 4 | Kept |
+| `duration-150`, 120 ms (`AddCellButton`, `VolumeMenu`, `GalleryVideo`, `MiniPlayer`) | 5 | Kept. The mini player's controls fade as a video tile's do |
 | `duration-500` with Tailwind's `ease-out` (`PollResults`) | 1 | Kept. The same length as `motion-slow` |
 | Tailwind's `ease-out` | 6 | Kept |
 | `cubicOut`, the arrival and the list's reorder | 2 | Kept. The guide's curve |
@@ -379,7 +379,7 @@ tally is the exception the guide asks for and is written as a state under that q
 
 | | In use | Rule |
 |---|---|---|
-| Layers | 0, 1, 2 inside a grid item (handles, content, edge handles); `z-10` and `z-20` inside a component; `z-50` for what floats over the page (shadcn's overlays only) | No other values. Nothing of the frame's sits above `z-10` |
+| Layers | 0, 1, 2 inside a grid item (handles, content, edge handles); `z-10` and `z-20` inside a component; `z-40` for the mini player, over the page and under every overlay; `z-50` for what floats over the page (shadcn's overlays only) | No other values. Nothing of the frame's sits above `z-10` |
 | Width | `md` (768 px): the grid, or the phone's deck. `sm` (640 px): the media viewer's gutters, and shadcn's dialog and sheet | No third breakpoint |
 | Container | 8, 14, 16 and 18 rem, on posts, video tiles and list rows | A component adapts to its widget, never to the window: a widget is any width on any screen |
 
@@ -531,6 +531,7 @@ must stay true.
 | **Menus** | `AddWidgetMenu`, `NotifyButton`, `PostMenu`, `IconPicker` | A `DropdownMenu` for actions, a `ContextMenu` for a post, a `Popover` for a picker. One per list, never one per row |
 | **Telling the user** | `toasts.ts` (Sonner) | A toast for an action that failed or finished out of sight. A state of a feed is shown in its widget, not in a toast |
 | **Looking closer** | `kit/MediaViewer` | The one full-screen layer. Opened by a post's media, closed by Escape |
+| **Playing on** | `kit/MiniPlayer` | One small player afloat over the dashboard, under menus, the viewer and toasts: `popover` on a hairline, no shadow and no blur. It holds one item, handed over by the viewer (Pop out) or started by a Space's row, and plays until it is closed, whatever its post does. Dragged anywhere, resized by its corners, by the keyboard too. Its controls are a video tile's, afloat over the picture; sound alone is a bar |
 | **The phone** | `MobileDeck` | One widget a screen, in its frame. No layout editing |
 
 **Templates.** One: the dashboard (`routes/+page.svelte`), as a grid or a deck. There is no
@@ -817,5 +818,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.9 | 2026-12-19 | An X Search widget can mark its search's words in its posts (text, names and handles): a blue fill (`info` at 40%; grey at first, which the maker found too faint) under `foreground` text, its contrast computed on the three themes. |
 | 0.10 | 2026-12-22 | Media its source marks explicit is blurred under the word "Explicit" until it is clicked, in galleries and the viewer, unless the dashboard's "Blur Explicit Media" is off: `explicit-veil`, `explicit-box` and `ExplicitLabel`. A `filter` on the media, no `backdrop-filter`, no new colour, no motion. |
 | 0.11 | 2026-12-22 | A post that comes with a translation shows it in place of its text (`PostText`) while the dashboard's "Translate Posts" is on, and has `TranslateButton`, a ghost icon button at the end of its author line that switches it and whose tooltip says what it was translated from. No new token, and no label inside the post. |
+| 0.12 | 2026-12-22 | The mini player (`kit/MiniPlayer`): a video, a broadcast, a Space or an animated image plays on in a small player afloat over the dashboard, handed over by the viewer's Pop out; a Space always plays there. A fourth layer value, `z-40`, between the page and shadcn's overlays. `popover` on a hairline, the video tile's floating controls and their 120 ms fade: no new colour, type style or token. |
 
 **Sign-off:** none yet.

@@ -14,8 +14,10 @@
 	it is broadcast, and how many watched it (or watch) when the tile has room. Where the browser
 	plays no stream by itself, or once one has failed, a click opens the post it belongs to
 	(`postUrl`) instead. A video of sound alone (`video.audio`: an audio room) has no picture: the
-	tile is a row with a play button, the time and the count, a click plays and pauses it in
-	place, and it never opens the viewer.
+	tile is a row with a play button, the time and the count. It plays in the mini player
+	(`mini-player.svelte.ts`), never here, so it plays on when its post scrolls away: a click
+	starts it there, and while the mini player holds it the row shows that player's state and a
+	click plays and pauses it there. It never opens the viewer.
 
 	An explicit video not yet revealed (`concealed`) is blurred, with the word "Explicit" in
 	place of the play button: the first click asks for it to be revealed (`onreveal`) and plays
@@ -37,6 +39,7 @@
 	import { formatCount } from '#lib/time.svelte.ts';
 	import ExplicitLabel from './ExplicitLabel.svelte';
 	import { formatTime, viewsLabel } from './gallery';
+	import { miniPlayer } from './mini-player.svelte.ts';
 	import { canPlayStreams, VideoPlayer } from './video.svelte.ts';
 
 	interface Props {
@@ -85,12 +88,21 @@
 					duration: video.duration,
 					live: video.live,
 					stream: video.stream,
-					audio: video.audio
+					audio: video.audio,
+					loop: video.loop
 				})
 		);
 
 	// Key the tile by URL: a player belongs to one video. Stopping replaces it (`stop`).
-	let player = $state.raw(createPlayer());
+	let own = $state.raw(createPlayer());
+	/** The mini player's player, while it plays this video of sound alone. */
+	const held = $derived(video.audio && miniPlayer.holds(video, postUrl) ? miniPlayer.player : null);
+	/**
+	 * The player the tile shows the state of: its own, which drives its `<video>`. Sound alone has
+	 * no `<video>` here: its row shows the mini player's while that plays it, else its own, which
+	 * never plays and so says how it is at rest.
+	 */
+	const player = $derived(held ?? own);
 
 	let tile = $state<HTMLElement | null>(null);
 	let tileButton = $state<HTMLElement | null>(null);
@@ -133,8 +145,9 @@
 	}
 
 	// Scrolled out of view, it pauses: nobody watches it, and its sound would come from nowhere.
+	// Not sound alone, which plays in the mini player wherever its post is.
 	$effect(() => {
-		if (player.paused || !tile) return;
+		if (video.audio || player.paused || !tile) return;
 		const observer = new IntersectionObserver(([entry]) => {
 			if (entry && !entry.isIntersecting) player.pause();
 		});
@@ -145,12 +158,13 @@
 	// Blurred while it plays (the dashboard's blur was turned on meanwhile), it pauses: nobody
 	// watches a blur, and playing under one costs every frame.
 	$effect(() => {
-		if (concealed && !player.paused) player.pause();
+		if (concealed && !video.audio && !player.paused) player.pause();
 	});
 
-	// Left paused (or at its end) for long, it stops. Playing again in time calls that off.
+	// Left paused (or at its end) for long, it stops. Playing again in time calls that off. The
+	// mini player keeps what it plays until it is closed.
 	$effect(() => {
-		if (!player.started || !player.paused || player.failed) return;
+		if (video.audio || !player.started || !player.paused || player.failed) return;
 		const timer = setTimeout(stop, PAUSED_STOP_MS);
 		return () => clearTimeout(timer);
 	});
@@ -167,7 +181,7 @@
 			if (focus.matches(':focus-visible')) tileButton?.focus();
 			else focus.blur();
 		}
-		player = createPlayer();
+		own = createPlayer();
 	}
 
 	const playLabel = $derived(player.ended ? 'Replay' : player.paused ? 'Play' : 'Pause');
@@ -183,7 +197,11 @@
 	function press() {
 		if (concealed) onreveal?.();
 		else if (external) window.open(postUrl, '_blank', 'noopener,noreferrer');
-		else if (player.started && !video.audio) expand();
+		else if (video.audio) {
+			// Sound alone plays in the mini player: there already, or from now.
+			if (held) held.toggle();
+			else miniPlayer.show([{ ...video, type: 'video' }], 0, { postUrl });
+		} else if (player.started) expand();
 		else player.toggle();
 	}
 
@@ -221,8 +239,8 @@
 >
 	{#if player.failed}
 		<VideoOff class="absolute inset-0 m-auto size-5 text-muted-foreground" aria-hidden="true" />
-	{:else}
-		{#key player}
+	{:else if !video.audio}
+		{#key own}
 			<!-- Feeds carry no captions; the description names the video. -->
 			<!-- svelte-ignore a11y_media_has_caption -->
 			<video
@@ -234,10 +252,8 @@
 				loop={video.loop}
 				playsinline
 				disablepictureinpicture
-				class={video.audio
-					? 'hidden'
-					: ['size-full object-cover', concealed && 'scale-140 explicit-veil']}
-				{@attach player.attach}
+				class={['size-full object-cover', concealed && 'scale-140 explicit-veil']}
+				{@attach own.attach}
 			></video>
 		{/key}
 	{/if}

@@ -795,7 +795,7 @@ Rules for source authors:
   `.live(true)` while it is being broadcast (the tile says "Live" in place of a length; emit
   the item again once it has ended), `.views(n)` (how many watched it, or watch while it is
   live: "38.6K views", "31.2K watching") and `.audio(true)` for sound alone (an audio room: a
-  row with a play button in place of a picture, which plays in place). A picture or a video
+  row with a play button in place of a picture, which plays in the mini player). A picture or a video
   that is explicit says so, each item for itself: `.explicit(true)` (on a `FeedImage`, a
   `FeedVideo` or, for a flag that came with the post, a `FeedMedia`). The web app shows it
   blurred until it is clicked (see "Explicit media" under
@@ -2178,8 +2178,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   again. Seeking and sound are left to the viewer, whose controls are
   `kit/VideoControls.svelte`. While it plays, a thin progress line shows along its foot, under
   the controls too.
-  Opening the viewer hands the position over to it. One video plays at a time (starting
-  one pauses the other), a playing tile pauses once scrolled out of view, and a video loads
+  Opening the viewer hands the position over to it. One video plays at a time: starting
+  one pauses the other, the mini player's too, and opening the viewer pauses every video but
+  the mini player's (`pauseAll`). A looping clip (`FeedVideo.loop`: a GIF, which X delivers as
+  a video) takes no part in that: it pauses no other video and none pauses it, though the
+  viewer's opening pauses it. A playing tile pauses once scrolled out of view, and a video loads
   only its metadata (nothing, with a poster) until played. One left paused (or at its end) for
   five minutes (`PAUSED_STOP_MS`) stops: the tile takes a new player and a new `<video>`, so it
   is as it was before it first played (poster, play button, length) and starts over when played.
@@ -2199,10 +2202,14 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   nowhere to seek and no frames to step, and the tile's controls and `VideoControls` say
   "Live" in place of the times. Where the browser plays no HLS by itself (`canPlayStreams`: Firefox), and
   once a stream has failed to play, a click on the tile opens the post it belongs to
-  (`postUrl`) in a new tab instead. A video of sound alone (`audio`) shows no picture: its
-  tile is a row with a play button, "Live" or the time, and the count; a click plays and
-  pauses it in place, it never opens the viewer, and it is never muted (the shared mute is
-  for videos one can watch without sound), though it plays at the shared volume.
+  (`postUrl`) in a new tab instead. A video of sound alone (`audio`: a Space, the demo's audio
+  rooms) shows no picture: its tile is a row with a play button, "Live" or the time, and the
+  count. It never plays in its row and never opens the viewer: a click starts it in the mini
+  player (see "Mini player"), in place of what that held, so it plays on when its row scrolls
+  away, and `GalleryVideo` makes no `<video>` for it. While the mini player holds it
+  (`miniPlayer.holds`), the row shows the mini player's state (play or pause, the time) and a
+  click plays and pauses it there. It is never muted (the shared mute is for videos one can
+  watch without sound), though it plays at the shared volume.
 - **Media viewer.** `kit/MediaViewer.svelte` is a full-screen lightbox. The item is as large
   as the screen allows, up or down, less 72 px gutters at the sides for the previous/next
   buttons (none below 640 px, where the buttons float over it). On a picture, a click zooms in
@@ -2211,7 +2218,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   fitted size and 8x, dragging pans (clamped so no gap shows), and another click zooms back
   out. Zooming eases over 200 ms; moves change only `transform` (geometry in `kit/zoom.ts`).
   A video (`kit/ViewerVideo.svelte`) plays as soon as it is shown, from where its inline
-  player was; a click plays and pauses it. The wheel, a trackpad pinch or a two-finger touch
+  player was (or the mini player's, paused if that was: `mediaViewer.takeStart`); a click
+  plays and pauses it. The wheel, a trackpad pinch or a two-finger touch
   pinch zoom it at the pointer (fitted size to 8x, eased like pictures), and dragging pans it
   while zoomed (kept on screen). Its
   controls (play/pause, time, seek, volume, playback speed, full screen) top the floating
@@ -2245,8 +2253,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   plays without CORS, so any host plays it, but then the page may not read its pixels; for
   such a video `copyFrame` loads a hidden copy with `crossOrigin="anonymous"`, seeks it to the
   same time and draws that (`video.twimg.com` answers CORS for any origin). Only a host without
-  CORS fails, with a toast. For an animated image, the panel's play/pause button and badge are
-  centred. A floating panel at the bottom centre holds a video's controls,
+  CORS fails, with a toast. Pop out (`picture-in-picture-2`, after Save frame; or P) hands a
+  video or an animated image that shows (not one blurred, nor one that failed) to the mini
+  player, which goes on from the same position, at the same speed, playing or paused as it
+  was, and closes the viewer (see "Mini player"). For an animated image, the panel's
+  play/pause button and badge are centred. A floating panel at the bottom centre holds a video's controls,
   the description (alt text) and the thumbnails (videos marked with a play glyph). While a
   picture or video is zoomed in, the panel, previous/next, Download, Save frame and Copy link fade out (only Close stays; the
   viewer keeps the focus a hidden control had), and they return once it is zoomed all the way
@@ -2270,6 +2281,61 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   viewer while it is open, so it survives the feed row unmounting, and preloads it when idle.
   A stream has no Download and no Save frame (there is no file of it, and its host lets no
   page read it), and no thumbnail without a poster.
+- **Mini player.** `kit/MiniPlayer.svelte` is a small player that floats over the dashboard
+  (the grid and the phone's deck alike) and goes on playing one item whatever its post does:
+  scrolled out of view, unmounted far down a feed, trimmed from it. It plays a video, a
+  broadcast, an animated image, or a video of sound alone (a Space), which is a bar 48 px high
+  with no picture. Its state is the `miniPlayer` singleton (`kit/mini-player.svelte.ts`): the
+  gallery and the index of its item, the post's link, the gallery's `RevealedMedia` and, for a
+  video, its `VideoPlayer` (made by `show`, so a Space's row and the viewer read it without
+  the component). `+page.svelte` mounts the component while it is open, loaded on demand and
+  preloaded when idle, like the viewer. It holds one item at a time, plays until it is closed
+  and is gone after a reload.
+  - **Getting there.** The viewer's Pop out (or P; see "Media viewer") hands over the item it
+    shows: `miniPlayer.show(media, index, { time, paused, rate, postUrl, revealed, focus })`.
+    Each hand-over makes a new `<video>`, so a broadcast buffers again for a second or two; a
+    live one starts at its live edge (`VideoPlayer.resumeTime` is 0 for it). A Space's row
+    starts it there itself (see "Inline videos"). "Open in viewer" (not on a bar, which has a
+    link to its post in its place) opens the whole gallery again at the item, and the viewer
+    takes it back where it is: `mediaViewer.show` asks `miniPlayer.holds(item, postUrl)` (the
+    same file, as sound alone or not, of the same post: the demo's clips are in many posts)
+    and `take()`s its position, its speed and whether it was paused, which closes the mini
+    player. Opening the viewer from the item's own tile does the same.
+  - **Playing.** Its video is `floating` (`VideoPlayerOptions`): the viewer's `pauseAll` leaves
+    it, so a Space plays on under the viewer. A video started anywhere else still pauses it,
+    and starting it pauses that one (a looping clip apart, see "Inline videos"). A click on
+    the picture plays and pauses it. Its controls show while the pointer is on it, the
+    keyboard is in it, for 3 s after a tap and while it is paused: at its foot play/pause,
+    the time or "Live" (in one 18rem wide or more), a seek slider (files only) and mute (when
+    it has sound); at its top right "Open in viewer" and Close. They are pieces afloat like a
+    video tile's, fading over 120 ms, and while they are out of sight a progress line shows
+    along its foot. A bar shows its controls always: a grip (where to hold it), play/pause,
+    the time, the seek slider (from 18rem), "Open post" and Close. An animated image has
+    play/pause and its badge ("GIF"), and plays or is still as it was in the viewer. An item
+    that fails says so in a `type-report` line, with Close. An explicit item that is blurred
+    again (the dashboard's blur was turned on meanwhile) pauses under "Explicit" until it is
+    clicked.
+  - **Moving.** A press that moves more than 5 px drags it anywhere in the window (pointer
+    events with capture, so touch works; Escape calls the drag off), and four corner handles
+    outside its frame resize it, its shape kept: the item's own aspect, between 1:2 and 3:1,
+    the payload's until the media has loaded; a bar only gets wider, 240 to 560 px. A picture
+    is 200 px wide at least and 80% of the window's width and height at most. A move writes
+    `transform` alone, and only when it changed. Where it is left is a `MiniBox`
+    (`kit/mini-geometry.ts`, pure and unit-tested: `place`, `anchor`, `move`, `resize`,
+    `grow`): the window's nearest corner, how far it is from that corner's edges and how long
+    its longer side is. So it stays by its corner when the window is resized, comes back
+    inside a smaller window, and a tall video is no larger than a wide one. The box is kept in
+    `localStorage` (`overlord:mini-player`); at first it is at the bottom right, 16 px in, its
+    longer side 360 px.
+  - **Keyboard.** It is a `region` named "Mini player" with a tab stop of its own (its
+    controls are out of sight while a picture plays), and it takes the focus when the viewer
+    hands it an item (the viewer's `onCloseAutoFocus` then leaves the tile it was opened from
+    alone). With the focus in it: Space or K play and pause, J and L skip 5 s, M mutes, Escape
+    closes it; Alt and an arrow key move it 16 px, and with Shift resize it, the corner it is
+    kept by staying (right and up larger, left and down smaller).
+  - **Look.** `bg-popover` on a `border-border` hairline, `rounded-lg`, no shadow and no
+    `backdrop-filter`. It is `z-40`: over the sidebar and the widgets, under menus, dialogs,
+    the viewer and toasts (`z-50`); `brand/design-system.md` ("Layers") has the value.
 - **Demo media.** About one demo post in eight carries a note (context, a content warning or
   a dispute), about one in four replies to one to four other demo authors and about one in six
   was reposted by one to three of them, and about one in six quotes an earlier post (5 minutes to

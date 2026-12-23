@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { RevealedMedia } from './explicit.svelte.ts';
+import { miniPlayer } from './mini-player.svelte.ts';
 import { mediaViewer } from './viewer.svelte.ts';
 
 const images = ['a', 'b', 'c'].map((name) => ({
@@ -48,13 +49,42 @@ describe('mediaViewer', () => {
 	});
 
 	it('hands a video over once, at the index it was opened at', () => {
+		const fresh = { time: 0, paused: false };
 		mediaViewer.show(images, 1, { time: 4.5 });
-		expect(mediaViewer.takeStart(0)).toBe(0);
+		expect(mediaViewer.takeStart(0)).toEqual(fresh);
 		mediaViewer.show(images, 1, { time: 4.5 });
-		expect(mediaViewer.takeStart(1)).toBe(4.5);
-		expect(mediaViewer.takeStart(1)).toBe(0);
+		expect(mediaViewer.takeStart(1)).toEqual({ time: 4.5, paused: false });
+		expect(mediaViewer.takeStart(1)).toEqual(fresh);
 		mediaViewer.show(images, 1);
-		expect(mediaViewer.takeStart(1)).toBe(0);
+		expect(mediaViewer.takeStart(1)).toEqual(fresh);
+	});
+
+	describe('with the mini player', () => {
+		const POST = 'https://example.com/posts/1';
+		const media = [
+			{ type: 'image' as const, url: 'https://example.com/a.jpg' },
+			{ type: 'video' as const, url: 'https://example.com/clip.mp4', duration: 60 }
+		];
+
+		beforeEach(() => miniPlayer.close());
+
+		it('takes back the item it plays, where it was', () => {
+			miniPlayer.show(media, 1, { postUrl: POST, time: 12, paused: true, rate: 1.5 });
+			mediaViewer.show(media, 1, { postUrl: POST, time: 3 });
+			// The mini player's position, not the inline player's older one; and it is gone.
+			expect(miniPlayer.open).toBe(false);
+			expect(mediaViewer.rate).toBe(1.5);
+			expect(mediaViewer.takeStart(1)).toEqual({ time: 12, paused: true });
+		});
+
+		it('leaves it playing under another item, or the same file of another post', () => {
+			miniPlayer.show(media, 1, { postUrl: POST, time: 12 });
+			mediaViewer.show(media, 0, { postUrl: POST });
+			expect(miniPlayer.open).toBe(true);
+			mediaViewer.show(media, 1, { postUrl: 'https://example.com/posts/2', time: 3 });
+			expect(miniPlayer.open).toBe(true);
+			expect(mediaViewer.takeStart(1)).toEqual({ time: 3, paused: false });
+		});
 	});
 
 	it('keeps the link to the post of the gallery opened', () => {

@@ -73,6 +73,53 @@ describe('VideoPlayer', () => {
 		expect(b.paused).toBe(true);
 	});
 
+	it('leaves a looping clip out of the turns: it pauses no video, and none pauses it', () => {
+		const [video, clip] = [new VideoPlayer(), new VideoPlayer({ loop: true })];
+		attach(video, fakeVideo());
+		attach(clip, fakeVideo());
+		video.toggle();
+		clip.toggle();
+		expect(video.paused).toBe(false);
+		// Another video takes the first one's turn, not the clip's.
+		const other = new VideoPlayer();
+		attach(other, fakeVideo());
+		other.toggle();
+		expect(video.paused).toBe(true);
+		expect(clip.paused).toBe(false);
+		// The viewer, as it opens, pauses the clip with the rest.
+		pauseAll();
+		expect(other.paused).toBe(true);
+		expect(clip.paused).toBe(true);
+	});
+
+	it("plays the mini player's video on when the viewer opens, until another video starts", () => {
+		const [mini, clip] = [
+			new VideoPlayer({ floating: true }),
+			new VideoPlayer({ floating: true, loop: true })
+		];
+		attach(mini, fakeVideo());
+		attach(clip, fakeVideo());
+		mini.toggle();
+		clip.toggle();
+		pauseAll();
+		expect(mini.paused).toBe(false);
+		expect(clip.paused).toBe(false);
+		const viewer = new VideoPlayer();
+		attach(viewer, fakeVideo());
+		viewer.toggle();
+		expect(mini.paused).toBe(true);
+		expect(clip.paused).toBe(false);
+	});
+
+	it('says where another player of the video goes on', () => {
+		const player = new VideoPlayer({ duration: 10 });
+		attach(player, fakeVideo());
+		player.seek(4);
+		expect(player.resumeTime).toBe(4);
+		// A broadcast goes on where it is by then.
+		expect(new VideoPlayer({ live: true, startTime: 30 }).resumeTime).toBe(0);
+	});
+
 	it('seeks within the video and skips', () => {
 		const player = new VideoPlayer({ duration: 10 });
 		const video = fakeVideo();

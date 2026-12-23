@@ -1,10 +1,11 @@
 <script lang="ts" module>
+	import { loadMiniPlayer, miniPlayer } from '#lib/sources/kit/mini-player.svelte.ts';
 	import { loadMediaViewer, mediaViewer } from '#lib/sources/kit/viewer.svelte.ts';
 	import { loadWidgetSettings } from '#lib/widgets/WidgetHost.svelte';
 
-	// The add-widget menu, the dashboard and widget settings and the media viewer (and the form
-	// controls only they use) load on demand, keeping them out of the code the dashboard needs to
-	// first render. They are fetched once the page is idle.
+	// The add-widget menu, the dashboard and widget settings, the media viewer and the mini
+	// player (and the form controls only they use) load on demand, keeping them out of the code
+	// the dashboard needs to first render. They are fetched once the page is idle.
 	const loadAddWidgetMenu = () => import('#lib/components/AddWidgetMenu.svelte');
 	const loadDashboardSettings = () => import('#lib/sidebar/DashboardSettings.svelte');
 
@@ -13,6 +14,7 @@
 		void loadDashboardSettings();
 		void loadWidgetSettings();
 		void loadMediaViewer();
+		void loadMiniPlayer();
 	}
 </script>
 
@@ -278,5 +280,13 @@
 	<!-- Opened from an item's gallery; mounted here so it outlives the feed row it came from. -->
 	{#await loadMediaViewer() then { default: MediaViewer }}
 		<MediaViewer />
+	{/await}
+{/if}
+
+{#if miniPlayer.open}
+	<!-- What was popped out of the viewer, or a Space: afloat over the dashboard, and mounted
+	     here so it plays on whatever becomes of the feed row it came from. -->
+	{#await loadMiniPlayer() then { default: MiniPlayer }}
+		<MiniPlayer />
 	{/await}
 {/if}

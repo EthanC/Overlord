@@ -5,8 +5,9 @@
 	under reduced motion, with a play/pause button in the panel), previous and next at the
 	screen's sides, and a floating panel at the bottom centre with a video's playback controls,
 	the item's description and the gallery's thumbnails, and Download, Copy link (to the post the
-	gallery belongs to, when it has one) and Close at the top right, plus Save frame (the frame
-	shown, as a PNG) for a video or an animated image.
+	gallery belongs to, when it has one) and Close at the top right, plus, for a video or an
+	animated image, Save frame (the frame shown, as a PNG) and Pop out (or P), which hands it over
+	to the mini player (`mini-player.svelte.ts`) where it is and closes the viewer.
 	Arrow keys, Home/End and swipes change the item; Escape or a click beside it closes the viewer.
 	For a video or an animated image, Space or K plays and pauses; for a video, J and L skip back and on, < and > change the speed
 	(`SpeedMenu`, kept from one video to the next), M mutes (unless it has no sound) and F toggles full screen, and while it
@@ -30,6 +31,7 @@
 	import Link from '@lucide/svelte/icons/link';
 	import Maximize from '@lucide/svelte/icons/maximize';
 	import Minimize from '@lucide/svelte/icons/minimize';
+	import PictureInPicture2 from '@lucide/svelte/icons/picture-in-picture-2';
 	import Play from '@lucide/svelte/icons/play';
 	import X from '@lucide/svelte/icons/x';
 	import { on } from 'svelte/events';
@@ -48,6 +50,7 @@
 	import { downloadMedia, imageFrameName, saveBlob, saveFrame } from './download';
 	import { concealed } from './explicit.svelte.ts';
 	import { animationBadge, isAudio, tileLabel } from './gallery';
+	import { miniPlayer } from './mini-player.svelte.ts';
 	import SpeedMenu from './SpeedMenu.svelte';
 	import { pauseAll, SKIP_SECONDS, stepRate, type VideoPlayer } from './video.svelte.ts';
 	import VideoControls from './VideoControls.svelte';
@@ -69,7 +72,8 @@
 	/** How long Copy link shows a check mark after copying, in milliseconds. */
 	const COPIED_MS = 2000;
 
-	// The viewer takes over from any video playing inline.
+	// The viewer takes over from any video playing inline. The mini player's plays on under it,
+	// until a video starts here.
 	pauseAll();
 
 	const media = $derived(mediaViewer.media);
@@ -281,10 +285,12 @@
 						End: () => mediaViewer.go(count - 1)
 					}
 				: {};
+		const popKeys: Record<string, () => void> = canPopOut ? { p: popOut } : {};
 		const action =
 			videoKeys[event.key.toLowerCase()] ??
 			videoKeys[event.key] ??
 			animationKeys[event.key.toLowerCase()] ??
+			popKeys[event.key.toLowerCase()] ??
 			moves[event.key];
 		if (!action) return;
 		event.preventDefault();
@@ -340,6 +346,27 @@
 		} finally {
 			savingFrame = false;
 		}
+	}
+
+	/** Whether the item can go on in the mini player: a video or an animated image, shown and working. */
+	const canPopOut = $derived(!!item && !hidden && !broken && (item.type === 'video' || !!badge));
+
+	/** Whether the item went to the mini player, which takes the focus then. */
+	let popped = false;
+
+	/** Hands the item over to the mini player, which goes on from where it is, and closes. */
+	function popOut() {
+		if (!item || !canPopOut) return;
+		popped = true;
+		miniPlayer.show(media, index, {
+			postUrl,
+			revealed,
+			focus: true,
+			time: shownVideo?.resumeTime ?? 0,
+			paused: item.type === 'video' ? (shownVideo?.paused ?? false) : !animationPlaying,
+			rate: mediaViewer.rate
+		});
+		mediaViewer.close();
 	}
 
 	let downloading = $state(false);
@@ -424,6 +451,10 @@
 			event.preventDefault();
 			content?.focus();
 		}}
+		onCloseAutoFocus={(event) => {
+			// The mini player has the keyboard from here, not the tile the viewer was opened from.
+			if (popped) event.preventDefault();
+		}}
 		{onkeydown}
 		{@attach closeOnBackdrop}
 		{@attach idleTracking}
@@ -467,13 +498,16 @@
 			{/key}
 		{/if}
 
-		<!-- Top right: download, save frame (a video's or animated image's), copy link, close. While zoomed in (or a video plays on), only Close stays. -->
+		<!-- Top right: download, save frame and pop out (a video's or animated image's), copy link, close. While zoomed in (or a video plays on), only Close stays. -->
 		<div class="absolute top-3 right-3 flex gap-2">
 			{#if !stream}
 				{@render control('Download', download, Download, '', downloading || !item)}
 			{/if}
 			{#if canSaveFrame}
 				{@render control('Save frame', saveShownFrame, Camera, '', savingFrame)}
+			{/if}
+			{#if canPopOut}
+				{@render control('Pop out', popOut, PictureInPicture2)}
 			{/if}
 			{#if postUrl}
 				{@render control(

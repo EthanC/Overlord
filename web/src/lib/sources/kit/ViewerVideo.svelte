@@ -1,7 +1,8 @@
 <!--
 	One video of the media viewer: as large as it fits in `area` (up or down), centred in the
 	viewport. It plays as soon as it is shown,
-	from where its inline player was (`mediaViewer.takeStart`). A click or tap plays and pauses
+	from where its inline player was (`mediaViewer.takeStart`), or waits there paused if the mini
+	player handed it over paused. A click or tap plays and pauses
 	it. The wheel (or a trackpad pinch) zooms in and out at the pointer, between the fitted size
 	and `MAX_ZOOM`, as does a two-finger pinch on a touch screen; zoomed in, dragging pans
 	(clamped so the video never leaves the screen). Unzoomed, a horizontal swipe asks for the
@@ -74,20 +75,21 @@
 	/** Pinched zoom levels closer than this to the fitted size snap back to it. */
 	const SNAP = 1.05;
 
-	const player = untrack(
-		() =>
-			new VideoPlayer({
-				duration: video.duration,
-				live: video.live,
-				stream: video.stream,
-				audio: video.audio,
-				// Revealed, it is played by whoever revealed it.
-				autoplay: !concealed,
-				startTime: mediaViewer.takeStart(index),
-				rate: mediaViewer.rate,
-				trackFrames: true
-			})
-	);
+	const player = untrack(() => {
+		const start = mediaViewer.takeStart(index);
+		return new VideoPlayer({
+			duration: video.duration,
+			live: video.live,
+			stream: video.stream,
+			audio: video.audio,
+			loop: video.loop,
+			// Revealed, it is played by whoever revealed it; handed over paused, by whoever plays it.
+			autoplay: !concealed && !start.paused,
+			startTime: start.time,
+			rate: mediaViewer.rate,
+			trackFrames: true
+		});
+	});
 	untrack(() => onplayer(player));
 
 	/** The video's own size: from the payload until it has loaded, else 16:9. */

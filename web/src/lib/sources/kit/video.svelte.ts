@@ -1,7 +1,8 @@
-// Video playback shared by the gallery's inline players (`GalleryVideo.svelte`) and the media
-// viewer (`ViewerVideo.svelte`): one `VideoPlayer` per `<video>`, attached with
-// `{@attach player.attach}`, and the sound settings every player shares (`playback`). One video
-// plays at a time: starting one pauses the other.
+// Video playback shared by the gallery's inline players (`GalleryVideo.svelte`), the media
+// viewer (`ViewerVideo.svelte`) and the mini player (`MiniPlayer.svelte`): one `VideoPlayer` per
+// `<video>`, attached with `{@attach player.attach}`, and the sound settings every player
+// shares (`playback`). One video plays at a time: starting one pauses the other. A looping clip
+// (a GIF delivered as a video) takes no part in that.
 
 import { browser } from '$app/env';
 import { untrack } from 'svelte';
@@ -193,18 +194,30 @@ export function canPlayStreams(): boolean {
 	return HLS_TYPES.some((type) => probe.canPlayType(type) !== '');
 }
 
-/** The video playing, if any. */
+/** The video playing in its turn, if any. */
 let playing: HTMLVideoElement | null = null;
+/**
+ * The looping clips playing (`VideoPlayerOptions.loop`: a GIF delivered as a video). They take
+ * no turn: one pauses no other video, and none pauses it.
+ */
+const looping = new Set<HTMLVideoElement>();
+/** The videos that play on under the viewer (`VideoPlayerOptions.floating`): the mini player's. */
+const floatingVideos = new WeakSet<HTMLVideoElement>();
 
-/** Lets `video` play alone: pauses whichever other video plays. */
+/** Lets `video` play alone: pauses whichever other video plays in its turn. */
 function claim(video: HTMLVideoElement) {
 	if (playing && playing !== video && !playing.paused) playing.pause();
 	playing = video;
 }
 
-/** Pauses whichever video plays, e.g. before the viewer takes over. */
+/**
+ * Pauses what plays in the page, looping clips too, before the viewer takes over. Not the mini
+ * player's video, which plays on under the viewer until another video starts.
+ */
 export function pauseAll() {
-	if (playing && !playing.paused) playing.pause();
+	for (const video of [playing, ...looping]) {
+		if (video && !video.paused && !floatingVideos.has(video)) video.pause();
+	}
 }
 
 export interface VideoPlayerOptions {
@@ -219,6 +232,13 @@ export interface VideoPlayerOptions {
 	stream?: boolean;
 	/** Whether it is sound alone: it then plays at the shared volume but is never muted. */
 	audio?: boolean;
+	/**
+	 * Whether it starts over when it ends (a GIF delivered as a video). Such a clip takes no part
+	 * in "one video plays at a time": starting it pauses nothing, and nothing started pauses it.
+	 */
+	loop?: boolean;
+	/** Whether it plays on when the viewer opens (`pauseAll`): the mini player's video. */
+	floating?: boolean;
 	/** Start playing as soon as attached. */
 	autoplay?: boolean;
 	/** Playback speed; 1 is normal. */
@@ -265,6 +285,8 @@ export class VideoPlayer {
 	#autoplay: boolean;
 	#stream: boolean;
 	#audio: boolean;
+	#loop: boolean;
+	#floating: boolean;
 	#startTime: number;
 	#trackFrames: boolean;
 	#frame = 0;
@@ -282,6 +304,8 @@ export class VideoPlayer {
 		live = false,
 		stream = false,
 		audio = false,
+		loop = false,
+		floating = false,
 		autoplay = false,
 		startTime = 0,
 		rate = 1,
@@ -291,6 +315,8 @@ export class VideoPlayer {
 		this.live = live && this.duration === 0;
 		this.#stream = stream;
 		this.#audio = audio;
+		this.#loop = loop;
+		this.#floating = floating;
 		this.rate = rate > 0 && Number.isFinite(rate) ? rate : 1;
 		this.#autoplay = autoplay;
 		this.#trackFrames = trackFrames;
@@ -305,6 +331,14 @@ export class VideoPlayer {
 	/** Fraction played, 0 to 1. */
 	get progress() {
 		return this.duration > 0 ? Math.min(1, this.currentTime / this.duration) : 0;
+	}
+
+	/**
+	 * Where another player of the same video goes on from this one, in seconds (the viewer, the
+	 * mini player): its position, or 0 in a live video, which starts where the broadcast is.
+	 */
+	get resumeTime() {
+		return this.live ? 0 : this.currentTime;
 	}
 
 	/** Follows `currentTime` every frame while playing, so sliders move smoothly. */
@@ -329,6 +363,7 @@ export class VideoPlayer {
 	attach = (video: HTMLVideoElement) =>
 		untrack(() => {
 			this.element = video;
+			if (this.#floating) floatingVideos.add(video);
 			this.hasAudio = this.#stream || this.#audio ? true : audioByUrl.get(video.src);
 			// Until it is known to have sound; a guess of none is checked again as it plays.
 			const checkAudio = () => {
@@ -344,7 +379,8 @@ export class VideoPlayer {
 			};
 			const offs = [
 				on(video, 'play', () => {
-					claim(video);
+					if (this.#loop) looping.add(video);
+					else claim(video);
 					this.started = true;
 					this.failed = false;
 					sync();
@@ -355,11 +391,13 @@ export class VideoPlayer {
 					if (!this.#frame) this.#frame = requestAnimationFrame(this.#follow);
 				}),
 				on(video, 'pause', () => {
+					looping.delete(video);
 					this.#stopFollowing();
 					this.currentTime = this.#position(video);
 					sync();
 				}),
 				on(video, 'ended', () => {
+					looping.delete(video);
 					this.#stopFollowing();
 					this.currentTime = this.#position(video);
 					sync();
@@ -436,6 +474,8 @@ export class VideoPlayer {
 				this.#stopFollowing();
 				this.#pendingSeek = undefined;
 				if (playing === video) playing = null;
+				looping.delete(video);
+				floatingVideos.delete(video);
 				this.element = null;
 			};
 		});

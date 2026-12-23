@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 import GalleryVideo from './GalleryVideo.svelte';
+import { miniPlayer } from './mini-player.svelte.ts';
 
 const MINUTE = 60_000;
 
@@ -289,33 +290,85 @@ describe('a stream', () => {
 	});
 });
 
+/** Gives the mini player's video, which no component mounts here, its `<video>`. */
+function mountMini() {
+	const element = document.createElement('video');
+	const detach = $effect.root(() => miniPlayer.player!.attach(element));
+	flushSync();
+	return { element, detach };
+}
+
 describe('sound alone', () => {
-	it('plays and pauses in place, and never opens the viewer', async () => {
-		await show({ url: '/talk.mp4', audio: true, duration: 3725, views: 1200 }, { label: 'Audio' });
-		// No picture to show.
-		expect(video().classList.contains('hidden')).toBe(true);
+	const POST = 'https://example.com/posts/1';
+	const talk = { url: '/talk.mp4', audio: true, duration: 3725, views: 1200 };
+
+	afterEach(() => miniPlayer.close());
+
+	it('plays in the mini player, never in its row nor in the viewer', async () => {
+		await show(talk, { label: 'Audio', postUrl: POST });
+		// No picture to show, and nothing here to play it.
+		expect(document.querySelector('video')).toBeNull();
 		expect(text()).toBe('1:02:05 1.2K listeners');
 		click('Play Audio');
-		expect(playing.has(video())).toBe(true);
+		expect(miniPlayer.open).toBe(true);
+		expect(miniPlayer.item).toEqual({ type: 'video', ...talk });
+		expect(miniPlayer.postUrl).toBe(POST);
+
+		// The row shows the mini player's state, and its click plays and pauses that.
+		const { element, detach } = mountMini();
+		expect(playing.has(element)).toBe(true);
 		expect(text()).toBe('0:00 / 1:02:05 1.2K listeners');
+		const held = miniPlayer.player;
 		click('Pause Audio');
-		expect(playing.has(video())).toBe(false);
+		expect(playing.has(element)).toBe(false);
 		click('Play Audio');
-		expect(playing.has(video())).toBe(true);
+		expect(playing.has(element)).toBe(true);
+		expect(miniPlayer.player).toBe(held);
 		expect(onexpand).not.toHaveBeenCalled();
 		expect(button('Open Audio in viewer')).toBeUndefined();
+
+		// Closed, the row is as it was, and plays it anew.
+		detach();
+		miniPlayer.close();
+		flushSync();
+		expect(text()).toBe('1:02:05 1.2K listeners');
+		expect(button('Play Audio')).toBeDefined();
+	});
+
+	it('goes on playing whatever becomes of its row', async () => {
+		await show(talk, { label: 'Audio', postUrl: POST });
+		click('Play Audio');
+		const { element, detach } = mountMini();
+		// Left paused elsewhere for long, a video stops; scrolled away, its row unmounts.
+		pass(10 * MINUTE);
+		await unmount(app!);
+		app = undefined;
+		expect(miniPlayer.open).toBe(true);
+		expect(playing.has(element)).toBe(true);
+		detach();
+	});
+
+	it('leaves the same file in another post alone', async () => {
+		miniPlayer.show([{ type: 'video', ...talk }], 0, { postUrl: 'https://example.com/posts/2' });
+		const { detach } = mountMini();
+		await show(talk, { label: 'Audio', postUrl: POST });
+		expect(text()).toBe('1:02:05 1.2K listeners');
+		expect(button('Play Audio')).toBeDefined();
+		detach();
 	});
 
 	it('says "Live" while it is', async () => {
+		vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
 		await show(
 			{ url: '/api/v1/media/x/28_2', audio: true, stream: true, live: true, views: 12 },
 			{
 				label: 'Audio'
 			}
 		);
-		vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('maybe');
 		expect(text()).toBe('Live 12 listening');
 		click('Play Audio');
+		const { detach } = mountMini();
 		expect(text()).toBe('Live 12 listening');
+		detach();
 	});
 });

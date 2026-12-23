@@ -65,6 +65,50 @@ describe('feedText', () => {
 		);
 	});
 
+	it('keeps the time a span states, when it is a date', () => {
+		const time = '2026-12-13T12:30:53.366Z';
+		expect(feedText([{ text: '16 hours ago', time }, { text: ' · News' }])).toEqual(
+			para({ text: '16 hours ago', time }, { text: ' · News' })
+		);
+		// Anything else is no time, and the span joins its neighbours again.
+		for (const bad of ['yesterday', '', '   ', 1797165053366, null, true, {}]) {
+			expect(feedText([{ text: '16 hours ago', time: bad }, { text: ' · News' }])).toEqual(
+				para({ text: '16 hours ago · News' })
+			);
+		}
+		expect(feedText([{ text: 'Soon', time: ` ${time} ` }])).toEqual(para({ text: 'Soon', time }));
+	});
+
+	it('joins spans that state the same time only', () => {
+		const time = '2026-12-13T12:30:53Z';
+		expect(
+			feedText([
+				{ text: 'a', time },
+				{ text: 'b', time },
+				{ text: 'c', time: '2026-12-14T00:00:00Z' },
+				{ text: 'd' },
+				{ text: 'e', time, bold: true }
+			])
+		).toEqual(
+			para(
+				{ text: 'ab', time },
+				{ text: 'c', time: '2026-12-14T00:00:00Z' },
+				{ text: 'd' },
+				{ text: 'e', time, bold: true }
+			)
+		);
+	});
+
+	it('cuts a span that states a time without putting the ellipsis in it', () => {
+		const time = '2026-12-13T12:30:53Z';
+		expect(feedText([{ text: '16 hours ago', time }, { text: ' · News' }], 9)).toEqual(
+			para({ text: '16 hours', time }, { text: '…' })
+		);
+		expect(feedText([{ text: '16 hours ago', time }, { text: ' · News' }], 16)).toEqual(
+			para({ text: '16 hours ago', time }, { text: ' · …' })
+		);
+	});
+
 	it('trims across spans', () => {
 		expect(
 			feedText([{ text: '  ' }, { text: ' Hi ', bold: true }, { text: 'there ' }, { text: ' \n' }])

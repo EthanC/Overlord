@@ -10,11 +10,15 @@ export const MARKS = ['bold', 'italic', 'underline', 'strike', 'code'] as const;
 export type Mark = (typeof MARKS)[number];
 
 /**
- * A span ready to show: text that is not empty, the marks that are on, an `http(s)` link.
+ * A span ready to show: text that is not empty, the marks that are on, an `http(s)` link and
+ * the moment its text states (`time`, a date the browser can read: "6 hours ago" then tells
+ * its date and time in a tooltip).
  * `match` is no part of a payload: `markMatches` (`match.ts`) sets it on the pieces of a text
  * that its feed's search found, and `RichSpans` shows them marked.
  */
-export type ShownSpan = { text: string; link?: string; match?: true } & { [M in Mark]?: true };
+export type ShownSpan = { text: string; link?: string; time?: string; match?: true } & {
+	[M in Mark]?: true;
+};
 
 /** Heading levels: 1 is the largest. */
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
@@ -39,8 +43,9 @@ export type ShownBlock =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Whether `span` has neither marks nor a link. */
-export const isPlain = (span: ShownSpan) => !span.link && MARKS.every((mark) => !span[mark]);
+/** Whether `span` has neither marks nor a link, and states no time. */
+export const isPlain = (span: ShownSpan) =>
+	!span.link && !span.time && MARKS.every((mark) => !span[mark]);
 
 /** The spans of a string or an array of `FeedSpan`s, as they are: empty and unknown ones dropped. */
 function rawSpans(value: unknown): ShownSpan[] {
@@ -53,13 +58,15 @@ function rawSpans(value: unknown): ShownSpan[] {
 		for (const mark of MARKS) if (entry[mark] === true) span[mark] = true;
 		const link = typeof entry.link === 'string' ? entry.link.trim() : '';
 		if (link && isHttp(link)) span.link = link;
+		const time = typeof entry.time === 'string' ? entry.time.trim() : '';
+		if (time && Number.isFinite(Date.parse(time))) span.time = time;
 		spans.push(span);
 	}
 	return spans;
 }
 
 const sameFormat = (a: ShownSpan, b: ShownSpan) =>
-	a.link === b.link && MARKS.every((mark) => a[mark] === b[mark]);
+	a.link === b.link && a.time === b.time && MARKS.every((mark) => a[mark] === b[mark]);
 
 /** `spans` with adjacent spans of the same format joined. */
 function joined(spans: ShownSpan[]): ShownSpan[] {
@@ -237,7 +244,8 @@ function fitBlocks(blocks: ShownBlock[], budget: Budget): { blocks: ShownBlock[]
  * The blocks of a `FeedText` to show; empty when there is no text. Accepts anything:
  *
  * - A string, or an array of spans, is one paragraph. In spans, entries without text are
- *   dropped, marks other than `true` are off and a link that is not `http(s)` is none.
+ *   dropped, marks other than `true` are off, a link that is not `http(s)` is none and so is
+ *   a time that is no date.
  * - An array whose entries have a `type` is blocks. Unknown types are dropped, and so are
  *   paragraphs and headings without text, lists without items, block quotes without blocks,
  *   lists and block quotes nested deeper than `MAX_NESTING` and code without text. A heading level is rounded into 1 to 6.

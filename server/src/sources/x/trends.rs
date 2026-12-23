@@ -10,11 +10,14 @@
 //! posts, related topics) link to a search. Stories (a headline, a picture and
 //! "16 hours ago · News · 78K posts") link to the story's page. [`Trend`]
 //! reads both, and a place's trends; [`list`] turns them into rows, whose
-//! titles link there (and a topic's related topics to their searches).
+//! titles link there (and a topic's related topics to their searches). X
+//! tells a story's age in words alone; its id tells when X made it
+//! ([`story_time`]), which the age in the row states.
 
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use chrono::{DateTime, TimeDelta, Utc};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +42,19 @@ const ACCOUNT_LOCATION: &str = "account";
 /// How long a list on auto waits between polls while X has told no rate
 /// limit to pace it by.
 const FALLBACK: Duration = Duration::from_secs(300);
+
+/// What X's ids count from, in milliseconds since the Unix epoch
+/// (4 November 2010): an id is the milliseconds since then, and 22 bits that
+/// tell no time.
+const ID_EPOCH_MS: i64 = 1_288_834_974_657;
+
+/// How long ago X can have made a story it lists. An id that reads as older
+/// is no id of that kind, and tells no time.
+const STORY_MAX_AGE: TimeDelta = TimeDelta::days(365);
+
+/// What sets the parts of a description apart ("16 hours ago · News · 78K
+/// posts").
+const SEPARATOR: &str = " · ";
 
 /// Which of X's trend lists to read: the tabs of its Explore page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +228,46 @@ impl Target {
             Self::Story(id) => format!("https://x.com/i/trending/{id}"),
         }
     }
+
+    /// When X made the story, as of `now`; a search was made at no time.
+    fn made(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Search(_) => None,
+            Self::Story(id) => story_time(id, now),
+        }
+    }
+}
+
+/// When X made the story with this id, which is all X tells of a story's time
+/// but its age in words: the id starts with the milliseconds since
+/// [`ID_EPOCH_MS`]. None for an id that reads as a time yet to come as of
+/// `now`, or as one over [`STORY_MAX_AGE`] ago (a number counted up reads as
+/// 2010).
+///
+/// It is an estimate of the moment X's words count from: of 14 stories
+/// measured on 2026-12-22, each id's time was within the hour (or the day) of
+/// the age X stated, its hours 0.2 to 0.6 more than the id's.
+fn story_time(id: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let since_epoch = i64::try_from(id.parse::<u64>().ok()? >> 22).ok()?;
+    let made = DateTime::from_timestamp_millis(ID_EPOCH_MS.checked_add(since_epoch)?)?;
+    (made <= now && now - made <= STORY_MAX_AGE).then_some(made)
+}
+
+/// A story's context line ("16 hours ago · News · 78K posts"). The age it
+/// starts with states `made`, when X made the story; a line that starts with
+/// anything else ("Trending now") states no time.
+fn context(line: &str, made: Option<DateTime<Utc>>) -> FeedText {
+    let age = line.split_once(SEPARATOR).map_or(line, |(age, _)| age);
+    match made.filter(|_| age.ends_with(" ago")) {
+        Some(made) => {
+            let mut spans = vec![FeedSpan::new(age).time(made)];
+            if age.len() < line.len() {
+                spans.push(line[age.len()..].into());
+            }
+            FeedText::rich(spans)
+        }
+        None => line.into(),
+    }
 }
 
 impl Trend {
@@ -220,8 +276,9 @@ impl Trend {
     }
 
     /// The row's text under the title: a ranked trend's category, count and
-    /// related topics (each a link to its search), or a story's context line.
-    fn description(&self) -> Option<FeedText> {
+    /// related topics (each a link to its search), or a story's context line,
+    /// whose age states `made`.
+    fn description(&self, made: Option<DateTime<Utc>>) -> Option<FeedText> {
         let metadata = self.trend_metadata.as_ref();
         let mut parts: Vec<String> = [
             metadata.and_then(|m| m.domain_context.as_deref()),
@@ -251,13 +308,13 @@ impl Trend {
                 && let Some(text) = self.social_context.as_ref().and_then(|c| c.text.as_deref())
                 && !text.trim().is_empty()
             {
-                parts.push(text.trim().to_owned());
+                return Some(context(text.trim(), made));
             }
-            return (!parts.is_empty()).then(|| parts.join(" · ").into());
+            return (!parts.is_empty()).then(|| parts.join(SEPARATOR).into());
         }
 
         parts.push("Trending with ".to_owned());
-        let mut spans = vec![FeedSpan::new(parts.join(" · "))];
+        let mut spans = vec![FeedSpan::new(parts.join(SEPARATOR))];
         for (index, name) in grouped.into_iter().enumerate() {
             if index > 0 {
                 spans.push(", ".into());
@@ -305,8 +362,9 @@ fn ranked_in_order(trends: &mut [Trend]) {
     }
 }
 
-/// The trends as list rows, in X's order. Ranked trends are numbered.
-fn list(trends: &[Trend]) -> Vec<ListItem> {
+/// The trends as list rows, in X's order, as of `now`. Ranked trends are
+/// numbered.
+fn list(trends: &[Trend], now: DateTime<Utc>) -> Vec<ListItem> {
     let mut ranked: Vec<&Trend> = trends
         .iter()
         .filter(|trend| !trend.name.trim().is_empty())
@@ -328,7 +386,7 @@ fn list(trends: &[Trend]) -> Vec<ListItem> {
                     None => name.to_owned(),
                 })
                 .url(target.url());
-            if let Some(description) = trend.description() {
+            if let Some(description) = trend.description(target.made(now)) {
                 item = item.description(description);
             }
             if let Some(src) = trend.thumbnail() {
@@ -410,7 +468,7 @@ impl Source for XTrendsSource {
                     if request.place.is_some() {
                         ranked_in_order(&mut trends);
                     }
-                    ctx.set_list(list(&trends)).await?;
+                    ctx.set_list(list(&trends, Utc::now())).await?;
                 }
                 // Not a failure of the task: the list stays, and it keeps polling.
                 TrendsOutcome::RateLimited { retry_after } => {
@@ -429,6 +487,16 @@ mod tests {
     use super::*;
     use crate::sources::ListMedia;
 
+    /// A moment, from RFC 3339.
+    fn at(time: &str) -> DateTime<Utc> {
+        time.parse().unwrap()
+    }
+
+    /// Half a day after the newer of the fixtures' stories was made.
+    fn now() -> DateTime<Utc> {
+        at("2026-12-14T04:30:00Z")
+    }
+
     fn trends(fixture: &str) -> Vec<Trend> {
         match super::super::read_trends_reply(fixture).unwrap().0 {
             TrendsOutcome::Trends(trends) => trends,
@@ -438,7 +506,7 @@ mod tests {
 
     #[test]
     fn ranked_trends_link_to_a_search() {
-        let items = list(&trends(include_str!("fixtures/trends.json")));
+        let items = list(&trends(include_str!("fixtures/trends.json")), now());
         let rows: Vec<(&str, &str, Option<String>, &str)> = items
             .iter()
             .map(|item| {
@@ -509,7 +577,7 @@ mod tests {
 
     #[test]
     fn stories_link_to_their_page_with_a_picture() {
-        let items = list(&trends(include_str!("fixtures/stories.json")));
+        let items = list(&trends(include_str!("fixtures/stories.json")), now());
         assert_eq!(items.len(), 2);
         let story = &items[0];
         assert_eq!(story.id, "story:2132090882451247331");
@@ -520,9 +588,20 @@ mod tests {
                  Milwaukee"
             )
         );
+        // Its age states when X made it, which its id tells.
         assert_eq!(
             story.description,
-            Some("16 hours ago · News · 78K posts".into())
+            Some(FeedText::rich([
+                FeedSpan::new("16 hours ago").time(at("2026-12-13T12:30:53.366Z")),
+                " · News · 78K posts".into(),
+            ]))
+        );
+        assert_eq!(
+            items[1].description,
+            Some(FeedText::rich([
+                FeedSpan::new("1 day ago").time(at("2026-12-13T00:10:44.534Z")),
+                " · News · 16K posts".into(),
+            ]))
         );
         assert_eq!(
             story.url.as_deref(),
@@ -538,6 +617,83 @@ mod tests {
     }
 
     #[test]
+    fn a_story_id_tells_when_x_made_it() {
+        let made = at("2026-12-13T12:30:53.366Z");
+        assert_eq!(story_time("2132090882451247331", now()), Some(made));
+        // As of the moment it was made, and a year on.
+        assert_eq!(story_time("2132090882451247331", made), Some(made));
+        assert_eq!(
+            story_time("2132090882451247331", made + STORY_MAX_AGE),
+            Some(made)
+        );
+
+        // Not yet made, or too long ago for a story X lists.
+        let before = made - TimeDelta::milliseconds(1);
+        assert_eq!(story_time("2132090882451247331", before), None);
+        let late = made + STORY_MAX_AGE + TimeDelta::milliseconds(1);
+        assert_eq!(story_time("2132090882451247331", late), None);
+        // A number counted up reads as 2010; others are no id at all.
+        assert_eq!(story_time("120170", now()), None);
+        assert_eq!(story_time("0", now()), None);
+        assert_eq!(story_time("18446744073709551615", now()), None);
+        assert_eq!(story_time("99999999999999999999", now()), None);
+        assert_eq!(story_time("", now()), None);
+        assert_eq!(story_time("-5", now()), None);
+    }
+
+    #[test]
+    fn only_an_age_states_when_a_story_was_made() {
+        let made = at("2026-12-13T12:30:53.366Z");
+        let story = |text: &str| Trend {
+            name: "A story".into(),
+            trend_url: Some(TrendUrl {
+                url: "twitter://trending/2132090882451247331".into(),
+            }),
+            social_context: Some(SocialContext {
+                text: Some(text.into()),
+            }),
+            ..Trend::default()
+        };
+        let description = |trend: Trend, now| list(&[trend], now).remove(0).description;
+
+        // The age alone, and with the rest of the line.
+        assert_eq!(
+            description(story("16 hours ago"), now()),
+            Some(FeedText::rich([FeedSpan::new("16 hours ago").time(made)]))
+        );
+        assert_eq!(
+            description(story("  2 days ago · Sports "), now()),
+            Some(FeedText::rich([
+                FeedSpan::new("2 days ago").time(made),
+                " · Sports".into(),
+            ]))
+        );
+        // A line that starts with no age is as X wrote it.
+        for line in [
+            "Trending now · News · 224 posts",
+            "News · 2 hours ago",
+            "LIVE",
+        ] {
+            assert_eq!(description(story(line), now()), Some(line.into()));
+        }
+        // And so is an age whose id tells no time.
+        let unread = made - TimeDelta::hours(1);
+        assert_eq!(
+            description(story("16 hours ago · News"), unread),
+            Some("16 hours ago · News".into())
+        );
+        // A topic's age is no story's: there is no id to read.
+        let topic = Trend {
+            trend_url: None,
+            ..story("3 hours ago · Trending")
+        };
+        assert_eq!(
+            description(topic, now()),
+            Some("3 hours ago · Trending".into())
+        );
+    }
+
+    #[test]
     fn reads_odd_trends_leniently() {
         let trend: Trend = serde_json::from_value(json!({
             "name": "  Rust & Go  ",
@@ -548,18 +704,21 @@ mod tests {
             "thumbnail_image": { "original_img_url": "javascript:alert(1)" }
         }))
         .unwrap();
-        let items = list(&[
-            trend,
-            Trend {
-                name: " ".into(),
-                ..Trend::default()
-            },
-            Trend {
-                name: "Unranked".into(),
-                rank: None,
-                ..Trend::default()
-            },
-        ]);
+        let items = list(
+            &[
+                trend,
+                Trend {
+                    name: " ".into(),
+                    ..Trend::default()
+                },
+                Trend {
+                    name: "Unranked".into(),
+                    rank: None,
+                    ..Trend::default()
+                },
+            ],
+            now(),
+        );
         assert_eq!(items.len(), 2, "a trend without a name is dropped");
         assert_eq!(items[0].id, "trend:Rust & Go");
         assert_eq!(items[0].title.as_deref(), Some("3. Rust & Go"));
@@ -640,7 +799,7 @@ mod tests {
         ]))
         .unwrap();
         ranked_in_order(&mut trends);
-        let items = list(&trends);
+        let items = list(&trends, now());
         let rows: Vec<(&str, Option<String>, &str)> = items
             .iter()
             .map(|item| {

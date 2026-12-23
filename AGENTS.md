@@ -554,7 +554,8 @@ Rules for web code, since every component also runs in Node:
   trigger is then rendered anew, refocused or sent the pointer's move, and the tooltip opens
   as usual); until then the trigger gets a closed tooltip's props. Spread the `child` snippet's `props` onto the trigger element; pass event handlers
   to `SimpleTooltip` so they are merged with its own. Give non-interactive triggers
-  `tabindex={-1}`.
+  `tabindex={-1}`. A trigger may sit in a line of text (a time in `RichSpans`): the tooltip,
+  once mounted, leaves no whitespace beside it.
 - Icons come from `@lucide/svelte/icons/<name>`. Import each icon by its own path so the
   bundle stays small.
 - `oxlint` and `oxfmt` replace ESLint and Prettier: tabs, single quotes, width 100.
@@ -745,13 +746,16 @@ Rules for source authors:
   - a plain string;
   - a list of `FeedSpan`s, runs of text that are each `bold`, `italic`, `underline`, `strike`
     (struck through), `code` (inline) and/or a `link` (`http(s)`), in any mix: one span can be
-    bold, italic and a link at once;
+    bold, italic and a link at once. A span may also state a `time`: the moment its text
+    names ("6 hours ago", "Yesterday"). The web app shows the text as it is and tells the date
+    and time in a tooltip, as a post's timestamp does;
   - a list of `FeedBlock`s, tagged by `type`: `paragraph` and `heading` (`level` 1 to 6) hold
     spans, `list` (bulleted, or numbered with `ordered` and an optional `start`) holds items
     that are each a list of blocks (so lists nest), `blockquote` holds blocks too, and `code` is
     a code block (`text`, optional `language` label).
 
   Build it with `FeedText::rich(["Read ".into(), FeedSpan::new("docs").bold().italic().link(..)])`
+  (a time with `FeedSpan::new("6 hours ago").time(at)`)
   or `FeedText::blocks([FeedBlock::heading(2, [..]), FeedBlock::paragraph([..]),
   FeedBlock::bullets(["one", "two"]), FeedBlock::numbered(1, [..]), FeedBlock::blockquote([..]),
   FeedBlock::code(text, Some("rust"))])`
@@ -1031,7 +1035,8 @@ A list source keeps a list up to date, such as trends, instead of emitting items
 up: every push replaces the list whole, in the order given. List widgets show it, and only
 list sources are offered for them. Use `demo_list` as the reference
 (`server/src/sources/demo_list.rs`: made-up trends of topics, the demo authors and the demo
-articles, reshuffled every few seconds); `x_trends` (see [X sources](#x-sources)) is a real
+articles, each article saying how long ago it was published, reshuffled every few seconds);
+`x_trends` (see [X sources](#x-sources)) is a real
 one.
 
 1. In its `SourceMeta`, set `output: SourceOutput::List` (feed sources say `Feed`).
@@ -1041,7 +1046,8 @@ one.
    optional, `media` (a round `ListAvatar`: a `name` for its initials, a picture `src` and a
    `hue`; or a square `ListImage`: `src`, `alt`), a `title` (one line), a `url` (`http(s)`: the
    title links to it, in a new tab), a `description` (two lines; a `FeedText`: plain text,
-   or spans whose links open in a new tab, as `x_trends` links related topics) and `actions`
+   or spans whose links open in a new tab, as `x_trends` links related topics, and whose
+   `time` tells a date when pointed at, as `x_trends` gives a story's age) and `actions`
    (links shown as buttons, at most `MAX_LIST_ACTIONS`, 3). Build them
    with `ListItem::new(id).title(..).url(..).description(..).avatar(ListAvatar::new(name).src(..).hue(..))`
    (or `.image(ListImage::new(src).alt(..))`) `.action(label, url)`. Picture URLs are
@@ -1338,7 +1344,15 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   "11K posts". Their titles link to `x.com/search?q=<name>` (id `trend:<name>`). Stories (no
   rank; `social_context.text`, "16 hours ago · News · 78K posts"; `thumbnail_image`; a
   `twitter://trending/<id>` link) become rows with the picture (the original,
-  `image::original`) and a title linking to `x.com/i/trending/<id>` (id `story:<id>`). No row has buttons. Ranked rows
+  `image::original`) and a title linking to `x.com/i/trending/<id>` (id `story:<id>`). X tells
+  a story's age in those words alone, so the age its line starts with (a part ending in
+  "ago"; "Trending now" is none) is a span whose `time` is when X made the story, read from
+  its id (`story_time`: X's ids are the milliseconds since 4 November 2010, then 22 bits that
+  tell no time; none for an id that reads as a time yet to come, or as one over a year ago).
+  That is an estimate of the moment X's words count from, which the maker took as close
+  enough (2026-12-22): of 14 stories measured that day, each id's time was within the hour
+  (or the day) of the age X stated, its hours 0.2 to 0.6 more than the id's. A topic and a
+  place's trend state no age. No row has buttons. Ranked rows
   are sorted by rank; the rest keep X's order. A rate limit is handled as by `x_search`: the
   list stays. The web half is only `sources/x_trends/index.ts` (its icon).
 - **`XPost`** (`x/post.rs`) is the payload of every X source, built from the kit's types: an
@@ -1907,7 +1921,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   picture of …", `cursor-zoom-in`, that opens it in the media viewer; an `image-off` icon and
   no button if it fails to load), a
   title (one line; with the item's `url` a link that opens in a new tab, underlined on hover),
-  a description (two lines of `RichSpans`: text with links) and actions (outline buttons,
+  a description (two lines of `RichSpans`: text with links, and an age that tells its date
+  and time in a tooltip, where the source gave its time) and actions (outline buttons,
   links that open in a new tab, at most three). `shownRows` (`list.ts`) skips items without an id or anything
   to show and repeated ids, puts the texts on one line (a description's spans too: blocks
   become their plain text), cuts them and drops unsafe URLs (pictures may be `http(s)`, image
@@ -2155,11 +2170,14 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   `<u>`, in that order) with its other marks as classes, so marks combine freely (underline and
   strikethrough share one `text-decoration-line`). Bold is `font-semibold`; inline code is
   monospace on `bg-muted`; a link is an `<a>` (new tab, `noopener noreferrer`) around it,
-  underlined at 40% of the text colour and fully on hover. Its template has no whitespace
+  underlined at 40% of the text colour and fully on hover. A span that states a time (`time`)
+  is a `<time datetime>` in a `SimpleTooltip` that tells the date and time (`formatDateTime`,
+  as a post's timestamp does); it looks like the text around it and is no tab stop, and a
+  link goes around it. Its template has no whitespace
   between tags on purpose, since it would show between spans. `feedText` (`kit/rich-text.ts`)
   reads a string or spans as one paragraph and an array whose entries have a `type` as blocks;
   it drops empty spans and blocks, unknown block types, marks that are not `true`,
-  non-`http(s)` links and lists and block quotes nested deeper than `MAX_NESTING` (4, counted
+  non-`http(s)` links, a `time` that is no date and lists and block quotes nested deeper than `MAX_NESTING` (4, counted
   together), rounds heading levels into 1 to 6, joins adjacent spans of the same format, trims
   each paragraph, heading and item (code keeps its indentation) and can cut the whole to a
   length (quoted posts: `MAX_QUOTE_TEXT`), ending it with an ellipsis where it overruns.

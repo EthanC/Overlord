@@ -3,7 +3,8 @@
 //!
 //! - a plain string;
 //! - a list of [`FeedSpan`]s, runs of text that are each bold, italic,
-//!   underlined, struck through, inline code and/or a link, in any mix;
+//!   underlined, struck through, inline code and/or a link, in any mix, and
+//!   may state a time ("6 hours ago"), told in full when pointed at;
 //! - a list of [`FeedBlock`]s: paragraphs and headings of spans, bulleted and
 //!   numbered lists (whose items hold blocks, so lists nest), block quotes
 //!   (which hold blocks too) and code blocks.
@@ -15,6 +16,7 @@
 //! formatting changes and give each run its marks. Line breaks in span text
 //! are kept.
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -99,6 +101,11 @@ pub struct FeedSpan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<String>,
+    /// The moment the span's text states ("6 hours ago", "Yesterday"). The web
+    /// app shows the text as it is and tells the date and time in a tooltip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub time: Option<DateTime<Utc>>,
 }
 
 impl FeedText {
@@ -278,6 +285,12 @@ impl FeedSpan {
         self.link = Some(url.into());
         self
     }
+
+    /// Says which moment the span's text states.
+    pub fn time(mut self, at: DateTime<Utc>) -> Self {
+        self.time = Some(at);
+        self
+    }
 }
 
 impl From<&str> for FeedSpan {
@@ -324,6 +337,22 @@ mod tests {
         );
         assert_eq!(serde_json::from_value::<FeedText>(value).unwrap(), text);
         assert_eq!(text.to_plain(), "Read the docs or run cargo test");
+    }
+
+    #[test]
+    fn a_span_states_a_time() {
+        let at = DateTime::from_timestamp(1_797_165_053, 0).unwrap();
+        let text = FeedText::rich([FeedSpan::new("16 hours ago").time(at), " · News".into()]);
+        let value = serde_json::to_value(&text).unwrap();
+        assert_eq!(
+            value,
+            json!([
+                {"text": "16 hours ago", "time": "2026-12-13T12:30:53Z"},
+                {"text": " · News"}
+            ])
+        );
+        assert_eq!(serde_json::from_value::<FeedText>(value).unwrap(), text);
+        assert_eq!(text.to_plain(), "16 hours ago · News");
     }
 
     #[test]

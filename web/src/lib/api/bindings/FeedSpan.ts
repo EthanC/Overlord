@@ -20,4 +20,9 @@ code?: boolean,
  * Makes the span a link (`http(s)`), opened in a new tab. The web app
  * shows a span with another link as plain text.
  */
-link?: string, };
+link?: string, 
+/**
+ * The moment the span's text states ("6 hours ago", "Yesterday"). The web
+ * app shows the text as it is and tells the date and time in a tooltip.
+ */
+time?: string, };

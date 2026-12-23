@@ -79,13 +79,19 @@
 </script>
 
 {#if armed}
+	<!-- No whitespace between the trigger and the content: it would stay behind the trigger as
+	     a space, which shows after one set in a line of text (a time in `RichSpans`). -->
 	<Tooltip.Root {disabled}>
 		<Tooltip.Trigger {...triggerProps} {tabindex} data-tooltip-id={triggerId}>
 			{#snippet child({ props })}
 				{@render childSnippet({ props })}
 			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content {side} sideOffset={6} collisionPadding={8} class={cn(contentClass)}>
+		</Tooltip.Trigger><Tooltip.Content
+			{side}
+			sideOffset={6}
+			collisionPadding={8}
+			class={cn(contentClass)}
+		>
 			<EmojiText text={content} />
 		</Tooltip.Content>
 	</Tooltip.Root>

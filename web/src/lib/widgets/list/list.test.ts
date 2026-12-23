@@ -142,6 +142,25 @@ describe('shownRow', () => {
 			{ text: 'Bills', link: 'https://x.com/search?q=Bills' },
 			{ text: ', Bad' }
 		]);
+		// An age keeps the time it states, a link beside it or not.
+		const time = '2026-12-13T12:30:53.366Z';
+		expect(
+			shownRow({
+				id: 'x',
+				description: [
+					{ text: ' 16 hours\n ago', time },
+					{ text: ' · News · ' },
+					{ text: '78K posts', link: 'https://x.com/i/trending/1' }
+				]
+			})?.description
+		).toEqual([
+			{ text: '16 hours ago', time },
+			{ text: ' · News · ' },
+			{ text: '78K posts', link: 'https://x.com/i/trending/1' }
+		]);
+		expect(
+			shownRow({ id: 'x', description: [{ text: '16 hours ago', time: 'then' }] })?.description
+		).toEqual([{ text: '16 hours ago' }]);
 		// Blocks show as their text, on one line.
 		expect(
 			shownRow({

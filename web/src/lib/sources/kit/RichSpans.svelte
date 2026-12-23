@@ -2,11 +2,15 @@
      spans that are bold, italic, underlined, struck through, inline code and/or a link, in any
      mix, with emoji as Twemoji pictures (`EmojiText`; not in inline code). A span that its
      feed's search found (`match`, set by `markMatches` in `match.ts`) is marked
-     (`Mark`). Text only, never HTML. The
+     (`Mark`). A span that states a time (`time`: "6 hours ago") is a `<time>` that tells the
+     date and time in a tooltip, as a post's timestamp does; it looks like the text around
+     it. Text only, never HTML. The
      template is kept on few lines on purpose: whitespace between tags would show between
      spans. -->
 <script lang="ts">
+	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
+	import { formatDateTime } from '#lib/time.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 	import Mark from './Mark.svelte';
 	import type { ShownSpan } from './rich-text';
@@ -54,11 +58,22 @@
 			{@render text(span)}
 		</svelte:element>{:else}{@render text(span)}{/if}{/snippet}
 
+<!-- No tab stop: the text already reads the time (as a post's timestamp without a link).
+     `type` is meant for a <button> trigger; a <time> has none. -->
+{#snippet timed(span: ShownSpan)}{#if span.time}<SimpleTooltip
+			content={formatDateTime(span.time)}
+			tabindex={-1}
+		>
+			{#snippet child({ props: { type: _button, ...props } })}<time {...props} datetime={span.time}>
+					{@render marked(span)}
+				</time>{/snippet}
+		</SimpleTooltip>{:else}{@render marked(span)}{/if}{/snippet}
+
 {#each spans as span, index (index)}{#if span.link}<a
 			href={span.link}
 			target="_blank"
 			rel="noopener noreferrer"
 			class="rounded-xs font-medium underline decoration-current/40 underline-offset-2 transition-colors hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 		>
-			{@render marked(span)}
-		</a>{:else}{@render marked(span)}{/if}{/each}
+			{@render timed(span)}
+		</a>{:else}{@render timed(span)}{/if}{/each}

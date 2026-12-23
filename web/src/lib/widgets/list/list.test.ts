@@ -10,6 +10,7 @@ import {
 	MAX_TITLE,
 	NO_LIMIT_POSITION,
 	positionLimit,
+	rowPicture,
 	shownRow,
 	shownRows
 } from './list';
@@ -175,6 +176,44 @@ describe('shownRow', () => {
 		const title = shownRow({ id: 'x', title: 'x'.repeat(MAX_TITLE + 10) })?.title ?? '';
 		expect(Array.from(title)).toHaveLength(MAX_TITLE);
 		expect(title.endsWith('…')).toBe(true);
+	});
+});
+
+/** The viewer's picture of the row an item makes. */
+const pictureOf = (item: Record<string, unknown>) => {
+	const shown = shownRow({ id: 'x', ...item });
+	return shown ? rowPicture(shown) : undefined;
+};
+
+describe('rowPicture', () => {
+	const image = { type: 'image', src: 'https://example.com/a.png' };
+
+	it('is the picture as the viewer shows it, described by its own description', () => {
+		expect(pictureOf({ title: 'Title', media: { ...image, alt: 'A cat' } })).toEqual({
+			type: 'image',
+			url: 'https://example.com/a.png',
+			alt: 'A cat'
+		});
+	});
+
+	it('is described by the row title without a description, else by nothing', () => {
+		expect(pictureOf({ title: 'Title', media: image })).toEqual({
+			type: 'image',
+			url: 'https://example.com/a.png',
+			alt: 'Title'
+		});
+		expect(pictureOf({ title: 'Title', media: { ...image, alt: '  ' } })?.alt).toBe('Title');
+		expect(pictureOf({ media: image })).toEqual({
+			type: 'image',
+			url: 'https://example.com/a.png'
+		});
+	});
+
+	it('is none for a row with an avatar or without media', () => {
+		expect(
+			pictureOf({ media: { type: 'avatar', name: 'Ada Byte', src: 'https://example.com/p.png' } })
+		).toBeUndefined();
+		expect(pictureOf({ title: 'Title' })).toBeUndefined();
 	});
 });
 

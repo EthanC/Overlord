@@ -1,8 +1,8 @@
 <!--
 	The list a list source keeps up to date (a shadcn `Item.Group`), in the source's order, up
-	to the widget's limit: each item a row with an optional avatar or picture, title (a link,
-	with the item's `url`), description (formatted text, its links included) and actions
-	(links shown as buttons). Each list the source pushes replaces
+	to the widget's limit: each item a row with an optional avatar or picture (a button that
+	opens it in the media viewer), title (a link, with the item's `url`), description (formatted
+	text, its links included) and actions (links shown as buttons). Each list the source pushes replaces
 	the last (`ListStore`); with the dashboard's "Animate New Items" on, a row that stays in the
 	list slides from its old place to its new one, at the dashboard's speed. Rows off screen
 	skip rendering (`content-visibility`).
@@ -22,10 +22,11 @@
 	import { listStore } from '#lib/feeds/list.svelte.ts';
 	import Avatar from '#lib/sources/kit/Avatar.svelte';
 	import RichSpans from '#lib/sources/kit/RichSpans.svelte';
+	import { mediaViewer } from '#lib/sources/kit/viewer.svelte.ts';
 	import LiveBody from '../LiveBody.svelte';
 	import { keepLive } from '../status.svelte';
 	import type { WidgetProps } from '../types';
-	import { listSettings, MEDIA_PX, shownRows } from './list';
+	import { listSettings, MEDIA_PX, rowPicture, shownRows } from './list';
 	import ListImage from './ListImage.svelte';
 
 	let { widget, settings, source }: WidgetProps = $props();
@@ -69,6 +70,7 @@
 		<ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
 			<Item.Group class="@container p-3" aria-label={widget.title || source?.name || 'List'}>
 				{#each rows as row (row.id)}
+					{@const picture = rowPicture(row)}
 					<div
 						role="listitem"
 						class="[contain-intrinsic-size:auto_3.5rem] [content-visibility:auto]"
@@ -86,9 +88,16 @@
 										/>
 									{/key}
 								</Item.Media>
-							{:else if row.media?.type === 'image'}
-								<Item.Media variant="image">
-									<ListImage src={row.media.src} alt={row.media.alt} size={MEDIA_PX} />
+							{:else if row.media?.type === 'image' && picture}
+								<!-- The picture clips itself, so its button's focus outline shows. -->
+								<Item.Media variant="image" class="overflow-visible">
+									<ListImage
+										src={row.media.src}
+										alt={row.media.alt}
+										name={picture.alt}
+										size={MEDIA_PX}
+										onopen={() => mediaViewer.show([picture], 0, { postUrl: row.url })}
+									/>
 								</Item.Media>
 							{/if}
 							{#if row.title || row.description}

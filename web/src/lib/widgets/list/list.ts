@@ -1,7 +1,7 @@
 // The List widget: its settings (the rows' style, size and limit) and its rows, read from the
 // `ListItem`s a list source pushes. Pure, so it is unit-tested.
 
-import type { JsonValue } from '#lib/api/types.ts';
+import type { FeedMedia, JsonValue } from '#lib/api/types.ts';
 import { isSafeImageUrl } from '#lib/sources/kit/gallery.ts';
 import { httpUrl } from '#lib/sources/kit/link.ts';
 import { clamp } from '#lib/sources/kit/note.ts';
@@ -162,6 +162,16 @@ export function shownRow(value: unknown): ShownRow | undefined {
 	if (url) row.url = url;
 	if (description) row.description = description;
 	return row;
+}
+
+/**
+ * A row's square picture as the media viewer shows it: described by its own description, else
+ * by the row's title. `undefined` for a row without one (an avatar is none).
+ */
+export function rowPicture(row: ShownRow): FeedMedia | undefined {
+	if (row.media?.type !== 'image') return undefined;
+	const alt = row.media.alt || row.title;
+	return alt ? { type: 'image', url: row.media.src, alt } : { type: 'image', url: row.media.src };
 }
 
 /**

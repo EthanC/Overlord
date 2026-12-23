@@ -1044,7 +1044,9 @@ one.
    (links shown as buttons, at most `MAX_LIST_ACTIONS`, 3). Build them
    with `ListItem::new(id).title(..).url(..).description(..).avatar(ListAvatar::new(name).src(..).hue(..))`
    (or `.image(ListImage::new(src).alt(..))`) `.action(label, url)`. Picture URLs are
-   `http(s)`, image `data:` URLs or server paths; action URLs `http(s)`. `set_list` keeps the
+   `http(s)`, image `data:` URLs or server paths; action URLs `http(s)`. A square picture
+   opens in the media viewer when clicked, so give the original (see "Media is the original"
+   under [Recipe: add a data source](#recipe-add-a-data-source)). `set_list` keeps the
    first `MAX_LIST_ITEMS` (100), drops repeated ids and extra actions, stores the list only
    when it differs from the stored one (then it pushes it and returns `true`) and sets the
    status to `ok`.
@@ -1882,14 +1884,17 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   [List sources](#list-sources); "X Trending" and the demo's trends are the ones offered): a
   shadcn `Item.Group` with one `Item` per `ListItem`, in the source's
   order, replaced whole by each list it pushes. A row has an optional avatar (`kit/Avatar`,
-  initials without a picture) or square picture (an `image-off` icon if it fails to load), a
+  initials without a picture) or square picture (`list/ListImage.svelte`: a button, "View
+  picture of …", `cursor-zoom-in`, that opens it in the media viewer; an `image-off` icon and
+  no button if it fails to load), a
   title (one line; with the item's `url` a link that opens in a new tab, underlined on hover),
   a description (two lines of `RichSpans`: text with links) and actions (outline buttons,
   links that open in a new tab, at most three). `shownRows` (`list.ts`) skips items without an id or anything
   to show and repeated ids, puts the texts on one line (a description's spans too: blocks
   become their plain text), cuts them and drops unsafe URLs (pictures may be `http(s)`, image
   `data:` URLs or server paths; actions, the title's link and the description's links
-  `http(s)`). In a
+  `http(s)`). The viewer shows a row's picture alone (`rowPicture`: described by its `alt`,
+  else by the row's title), with the row's `url` for Copy link; avatars do not open. In a
   list narrower than 18rem (a container query) the actions take a line of their own below the
   text. Rows skip rendering off screen (`content-visibility: auto`). Loading, empty, failing
   and "doesn't provide a list" (a feed source) states show like the feed's. Rows are plain

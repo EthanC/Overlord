@@ -24,7 +24,7 @@ async function show(video: Props['video'], rest: Partial<Props> = {}) {
 		onexpand,
 		...rest
 	};
-	// The bar's tooltips need their provider, as the layout gives it. A snippet, like a component,
+	// The controls' tooltips need their provider, as the layout gives it. A snippet, like a component,
 	// is a function of the node it renders before.
 	const children = ((anchor: never) => void GalleryVideo(anchor, props)) as unknown as Snippet;
 	app = mount(Tooltip.Provider, { target: document.body, props: { children } });
@@ -56,7 +56,7 @@ beforeEach(async () => {
 	}
 	vi.stubGlobal('IntersectionObserver', Observer);
 	vi.stubGlobal('ResizeObserver', Observer);
-	// The bar fades in and out.
+	// The controls fade in and out.
 	Element.prototype.animate = () => ({ cancel() {}, finished: Promise.resolve() }) as never;
 	const media = HTMLMediaElement.prototype;
 	vi.spyOn(media, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
@@ -136,7 +136,7 @@ describe('GalleryVideo', () => {
 	it.each([
 		{ by: 'the keyboard', visible: true },
 		{ by: 'a click', visible: false }
-	])('takes the focus $by left in the bar out of it', async ({ visible }) => {
+	])('takes the focus $by left in the controls out of them', async ({ visible }) => {
 		click('Play Video');
 		// Focused first, a button is rendered anew by its tooltip, which focuses it again.
 		button('Open Video in viewer')!.focus();
@@ -154,7 +154,61 @@ describe('GalleryVideo', () => {
 		pass(5 * MINUTE);
 		expect(document.activeElement).toBe(visible ? button('Play Video') : document.body);
 	});
+
+	it('keeps its controls while a control is rendered anew by its tooltip', async () => {
+		click('Play Video');
+		button('Open Video in viewer')!.focus();
+		await tick();
+		button('Pause')!.focus();
+		await tick();
+		// A browser takes the focus from the button that goes, and tells: it goes nowhere. The
+		// new one has it by the time anything else runs.
+		const toggle = button('Pause')!;
+		toggle.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+		flushSync();
+		pass(0);
+		expect(button('Pause')).toBe(toggle);
+		expect(shown(toggle)).toBe(true);
+
+		// Focus that has left the tile takes the controls with it.
+		toggle.blur();
+		pass(0);
+		expect(shown(button('Pause'))).toBe(false);
+	});
+
+	it('shows its controls as two pieces, with the tile between them', async () => {
+		click('Play Video');
+		button('Open Video in viewer')!.focus();
+		await tick();
+		const toggle = button('Pause')!;
+		const time = [...document.querySelectorAll('span')].find(
+			(span) => span.textContent?.trim() === '0:00 / 0:10'
+		)!;
+		// Neither holds the other, and only the button's piece takes the pointer: a click between
+		// them, or on the time, is the tile's.
+		const controls = time.parentElement!;
+		expect([...controls.children]).toEqual([toggle.closest('.pointer-events-auto'), time]);
+		expect(controls.classList.contains('pointer-events-none')).toBe(true);
+	});
+
+	it('shows no time without one to tell', async () => {
+		await show({ url: '/clip.mp4' });
+		click('Play Video');
+		button('Open Video in viewer')!.focus();
+		await tick();
+		const piece = button('Pause')!.closest('.pointer-events-auto')!;
+		expect(piece.parentElement!.children).toHaveLength(1);
+	});
 });
+
+/**
+ * Whether a control is there to use: not gone, and not on its way out (what fades out is made
+ * inert meanwhile; jsdom keeps that as a property, with no attribute to select by).
+ */
+function shown(control: HTMLElement | undefined) {
+	for (let node = control ?? null; node; node = node.parentElement) if (node.inert) return false;
+	return !!control;
+}
 
 /** What the page shows, as text. */
 const text = () => document.body.textContent?.replace(/\s+/g, ' ').trim();

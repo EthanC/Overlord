@@ -611,7 +611,7 @@ notification shows when the post's author has no picture (`APP_ICON` in
 
 Checked, and as they should be: weights are 400, 500 and 600 only; every icon is imported
 from Lucide by its own path; `backdrop-filter` is only on overlays, the viewer and a hovered
-video's bar; figures that change in place carry `tabular-nums` (18 places).
+video's play button; figures that change in place carry `tabular-nums` (18 places).
 
 ---
 

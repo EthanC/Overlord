@@ -1,13 +1,13 @@
 <!--
 	A video tile of a gallery: an inline player. The first click (or Enter/Space) plays it; once
 	it has started, a click on the tile opens the media viewer where the video is, and pointing
-	at the tile (or focusing into it, or a tap) shows a bar across its foot: play/pause at the
-	left and the time at the right (when the tile is wide enough). Pausing is that button's
-	alone; seeking and sound are the viewer's. Before it has started, only the play button and
-	the length show. While playing with the bar hidden, a thin progress line shows. It pauses
-	once scrolled out of view, and left paused for five minutes it stops: the tile goes back to
-	how it was before the video first played. Videos load only their metadata (or nothing, with a
-	poster) until played.
+	at the tile (or focusing into it, or a tap) shows its controls, two pieces afloat over its
+	foot with the video showing between them: play/pause at the left and the time at the right
+	(when the tile is wide enough). Pausing is that button's alone; seeking and sound are the
+	viewer's. Before it has started, only the play button and the length show. While it plays, a
+	thin progress line shows along its foot. It pauses once scrolled out of view, and left paused
+	for five minutes it stops: the tile goes back to how it was before the video first played.
+	Videos load only their metadata (or nothing, with a poster) until played.
 
 	A stream (a broadcast: `video.stream`) loads nothing at all until played, since its address
 	is asked of its source then. Before it plays, the tile says "Live" in place of a length while
@@ -94,7 +94,7 @@
 
 	let tile = $state<HTMLElement | null>(null);
 	let tileButton = $state<HTMLElement | null>(null);
-	let bar = $state<HTMLElement | null>(null);
+	let controls = $state<HTMLElement | null>(null);
 	let hovered = $state(false);
 	let focused = $state(false);
 	let tapped = $state(false);
@@ -122,6 +122,15 @@
 	}
 
 	$effect(() => () => clearTimeout(tapTimer));
+
+	function onfocusout(event: FocusEvent) {
+		const next = event.relatedTarget;
+		if (next instanceof Node) focused = !!tile?.contains(next);
+		// Focus that goes nowhere may be back at once: a control first focused is rendered anew
+		// by its tooltip, which focuses it again. Taken as gone meanwhile, the controls would go,
+		// and that control with them. So look once that has had its turn.
+		else setTimeout(() => (focused = !!tile?.contains(document.activeElement)));
+	}
 
 	// Scrolled out of view, it pauses: nobody watches it, and its sound would come from nowhere.
 	$effect(() => {
@@ -151,10 +160,10 @@
 	 * `<video>` do that whole: the poster shows again and what was loaded is let go.
 	 */
 	function stop() {
-		// The bar goes, and the focus a click or a key left in it with it. Only the keyboard's
-		// place is kept: focusing the tile after a click would open its tooltip unasked.
+		// The controls go, and the focus a click or a key left in them with them. Only the
+		// keyboard's place is kept: focusing the tile after a click would open its tooltip unasked.
 		const focus = document.activeElement;
-		if (focus instanceof HTMLElement && bar?.contains(focus)) {
+		if (focus instanceof HTMLElement && controls?.contains(focus)) {
 			if (focus.matches(':focus-visible')) tileButton?.focus();
 			else focus.blur();
 		}
@@ -206,8 +215,7 @@
 	onpointerleave={(event) => event.pointerType === 'mouse' && (hovered = false)}
 	{onpointerdown}
 	onfocusin={() => (focused = true)}
-	onfocusout={(event) =>
-		(focused = event.relatedTarget instanceof Node && !!tile?.contains(event.relatedTarget))}
+	{onfocusout}
 	role="group"
 	aria-label={label}
 >
@@ -234,7 +242,7 @@
 		{/key}
 	{/if}
 
-	<!-- The whole tile plays the video, then opens the viewer; the bar sits above it. -->
+	<!-- The whole tile plays the video, then opens the viewer; the controls sit above it. -->
 	<SimpleTooltip content={tooltip} disabled={!tooltip || concealed} onclick={press}>
 		{#snippet child({ props })}
 			<button
@@ -298,39 +306,38 @@
 		{/snippet}
 	</SimpleTooltip>
 
-	{#if video.audio}
-		{#if !player.paused && !player.live}
-			<span
-				class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-foreground/20"
-				aria-hidden="true"
-			>
-				<span
-					class="block h-full origin-left bg-primary"
-					style:transform="scaleX({player.progress})"
-				></span>
-			</span>
-		{/if}
-	{:else if active && !player.failed}
+	{#if active && !player.failed}
+		<!-- The controls: two pieces afloat over the video, one at each end of its foot. Only the
+		     button takes the pointer, so a click between them, or on the time, is the tile's. -->
+		{@const time = figure(`${formatTime(player.currentTime)} / ${formatTime(player.duration)}`)}
 		<div
-			bind:this={bar}
-			class="absolute inset-x-1 bottom-1 flex items-center justify-between gap-1 rounded-md bg-popover/85 p-0.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10 supports-backdrop-filter:backdrop-blur-sm"
+			bind:this={controls}
+			class="pointer-events-none absolute inset-x-1 bottom-1 flex items-center justify-between gap-1 text-popover-foreground"
 			transition:fade={{ duration: 120 }}
 		>
-			<SimpleTooltip content={playLabel} onclick={() => player.toggle()}>
-				{#snippet child({ props })}
-					<Button {...props} variant="ghost" size="icon-sm" class="shrink-0" aria-label={playLabel}>
-						<PlayIcon aria-hidden="true" />
-					</Button>
-				{/snippet}
-			</SimpleTooltip>
 			<span
-				class="hidden pe-1.5 text-muted-foreground type-figure @[8rem]:inline"
-				aria-hidden="true"
+				class="pointer-events-auto flex shrink-0 rounded-md bg-popover/85 p-0.5 shadow-sm ring-1 ring-foreground/10 supports-backdrop-filter:backdrop-blur-sm"
 			>
-				{figure(`${formatTime(player.currentTime)} / ${formatTime(player.duration)}`)}
+				<SimpleTooltip content={playLabel} onclick={() => player.toggle()}>
+					{#snippet child({ props })}
+						<Button {...props} variant="ghost" size="icon-sm" aria-label={playLabel}>
+							<PlayIcon aria-hidden="true" />
+						</Button>
+					{/snippet}
+				</SimpleTooltip>
 			</span>
+			{#if time}
+				<!-- A badge like those the tile has at rest, as far from the edge as they are: no blur,
+				     so one layer a tile, as before. -->
+				<span
+					class="me-0.5 hidden rounded-sm bg-popover/85 px-1.5 py-0.5 type-figure @[8rem]:inline"
+					aria-hidden="true"
+				>
+					{time}
+				</span>
+			{/if}
 		</div>
-	{:else if player.paused && (player.live || player.duration > 0 || (count && !player.started))}
+	{:else if !video.audio && player.paused && (player.live || player.duration > 0 || (count && !player.started))}
 		<!-- At rest: "Live" or the length (what is left of it, once it has played), then, before it
 		     has played and where there is room, how many watched, in a badge of its own. -->
 		{@const length = figure(
@@ -354,8 +361,10 @@
 				</span>
 			{/if}
 		</span>
-	{:else if !player.paused && !player.live}
-		<!-- Progress while the controls are hidden: transform only. -->
+	{/if}
+
+	{#if !player.paused && !player.live}
+		<!-- Progress while it plays, under the controls too: transform only. -->
 		<span
 			class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-foreground/20"
 			aria-hidden="true"

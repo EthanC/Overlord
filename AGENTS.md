@@ -580,7 +580,7 @@ Rules for web code, since every component also runs in Node:
 - No `backdrop-filter` (`backdrop-blur-*`) on anything a feed row shows at rest: each one is a
   compositor layer of its own (and another for what overlaps it), and with a blurred play
   button on every video tile, every frame the page drew cost twice the time to layerize. Keep
-  it for what shows one at a time (a hovered video's bar, the media viewer).
+  it for what shows one at a time (a hovered video's play button, the media viewer).
 - Code only a dialog or rarely opened UI needs is loaded with a dynamic `import()` and
   prefetched when idle (see the dialogs in `+page.svelte` and `loadWidgetSettings` in
   `widgets/WidgetHost.svelte`), keeping the first load small.
@@ -2168,10 +2168,16 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
 - **Inline videos.** A video tile is a player (`kit/GalleryVideo.svelte`). Before it has
   started, it shows a play button and the length, and a click (or Enter/Space) plays it. Once
   it has started, a click on the tile opens the media viewer at the video instead, and pointing
-  at it, focusing into it or tapping it shows a bar across its foot: a play/pause button at the
-  left (the only way to pause it inline) and the time at the right (hidden in a tile narrower
-  than 8rem, a container query). Seeking and sound are left to the viewer, whose controls are
-  `kit/VideoControls.svelte`. While playing without the bar, a thin progress line shows.
+  at it, focusing into it or tapping it shows its controls, two pieces afloat over its foot
+  with the video showing between them: a play/pause button at the left (the only way to pause
+  it inline) and the time at the right (a badge like the length's; hidden in a tile narrower
+  than 8rem, a container query, and when there is no time to tell). Only the button takes the
+  pointer, so a click between the two, or on the time, opens the viewer like any other on the
+  tile. Focus that leaves the tile for nowhere is looked at again a task later before the
+  controls go: a control first focused is rendered anew by its tooltip, which focuses it
+  again. Seeking and sound are left to the viewer, whose controls are
+  `kit/VideoControls.svelte`. While it plays, a thin progress line shows along its foot, under
+  the controls too.
   Opening the viewer hands the position over to it. One video plays at a time (starting
   one pauses the other), a playing tile pauses once scrolled out of view, and a video loads
   only its metadata (nothing, with a poster) until played. One left paused (or at its end) for
@@ -2190,8 +2196,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   second badge beside it how many watched or watch (`viewsLabel` in `kit/gallery.ts`; it
   gives way in a tile narrower than 11rem). `VideoPlayer.live` says a video is being broadcast: the payload's word until
   the video tells (an endless `duration`, or a length, which ends it); it has no length,
-  nowhere to seek and no frames to step, and the bar and `VideoControls` say "Live" in place
-  of the times. Where the browser plays no HLS by itself (`canPlayStreams`: Firefox), and
+  nowhere to seek and no frames to step, and the tile's controls and `VideoControls` say
+  "Live" in place of the times. Where the browser plays no HLS by itself (`canPlayStreams`: Firefox), and
   once a stream has failed to play, a click on the tile opens the post it belongs to
   (`postUrl`) in a new tab instead. A video of sound alone (`audio`) shows no picture: its
   tile is a row with a play button, "Live" or the time, and the count; a click plays and

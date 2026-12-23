@@ -2,8 +2,8 @@
 	The media viewer's playback controls of a `VideoPlayer`: play/pause (replay at the end), the
 	time, a seek slider and a speaker that mutes, with a volume flyout on hover (`VolumeMenu`;
 	none for a video known to have no sound). `children` adds buttons at the end (speed and full
-	screen). The seek slider's arrow keys skip `SKIP_SECONDS`. A gallery tile has its own, smaller
-	bar (`GalleryVideo`). A live video has no times and nowhere to seek: it says "Live".
+	screen). The seek slider's arrow keys skip `SKIP_SECONDS`. A gallery tile has its own, fewer
+	(`GalleryVideo`). A live video has no times and nowhere to seek: it says "Live".
 -->
 <script lang="ts">
 	import Pause from '@lucide/svelte/icons/pause';

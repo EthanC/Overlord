@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 
 import type { Feed, FeedItem } from '#lib/api/types.ts';
 import type { IconComponent } from '#lib/widgets/types.ts';
+import type { ThreadPlace } from './kit/thread';
 
 /**
  * A switch a source offers every widget that shows it: how the widget shows the source's
@@ -33,6 +34,12 @@ export interface SourceItemProps<P = unknown> {
 	feed: Feed;
 	/** The source's `options` as the widget showing the item has them. */
 	options: SourceOptions;
+	/**
+	 * Where the item stands in a thread, in a feed that shows it as part of one (only for a
+	 * source whose definition says `threads`): the feed then shows no rule between it and the
+	 * thread's other posts, so one that follows another shows no author of its own.
+	 */
+	thread?: ThreadPlace;
 }
 
 /** Front-end half of a data source: its icon and how its items look. */
@@ -55,6 +62,13 @@ export interface SourceDefinition<P = unknown> {
 	rowHeight?: number;
 	/** Switches every widget showing the source has (see `SourceOption`); none without it. */
 	options?: readonly SourceOption[];
+	/**
+	 * Whether a feed merges the source's threads: posts one author wrote one after another,
+	 * each a reply to the last (`kit/thread.ts`), shown in the order they are read, as one post.
+	 * Only for a source whose `item` lays a post out as its `thread` prop says, as
+	 * `kit/Post.svelte` does. Not without it.
+	 */
+	threads?: boolean;
 }
 
 /** The `rowHeight` of a source that gives none: a short item of `GenericItem`'s. */

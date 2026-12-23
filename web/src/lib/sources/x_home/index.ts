@@ -11,5 +11,6 @@ export default defineSource<XPost>({
 	icon: House,
 	item: XItem,
 	rowHeight: POST_ROW_HEIGHT,
-	options: [STOCK_CARDS]
+	options: [STOCK_CARDS],
+	threads: true
 });

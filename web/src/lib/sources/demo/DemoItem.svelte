@@ -1,7 +1,8 @@
 <!--
 	Renders a `DemoPost` (payload type generated from server/src/sources/demo.rs): a post
 	(`kit/Post.svelte`) with its three counts, and its stock card unless the widget's
-	`stock_cards` option is off.
+	`stock_cards` option is off. A post of a thread its feed shows as one post is laid out by
+	its place in it (`thread`).
 -->
 <script lang="ts">
 	import Heart from '@lucide/svelte/icons/heart';
@@ -13,7 +14,7 @@
 	import type { PostMetric } from '../kit/post';
 	import type { SourceItemProps } from '../types';
 
-	let { item, payload, options }: SourceItemProps<DemoPost> = $props();
+	let { item, payload, options, thread }: SourceItemProps<DemoPost> = $props();
 
 	const metrics = $derived<PostMetric[]>([
 		{ icon: MessageCircle, value: payload.metrics.replies, label: 'replies' },
@@ -22,4 +23,4 @@
 	]);
 </script>
 
-<Post {item} post={payload} {metrics} stocks={options.stock_cards} />
+<Post {item} post={payload} {metrics} stocks={options.stock_cards} {thread} />

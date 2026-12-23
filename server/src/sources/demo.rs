@@ -29,7 +29,9 @@
 //! and carries its translation ([`foreign`]). About one post in five that
 //! shows nothing else below its text names a made-up asset by its cashtag and
 //! carries its stock card ([`stock`]), whose price and chart [`DemoStocks`]
-//! makes up.
+//! makes up. About one post in six goes on the post before it as a thread
+//! ([`goes_on`]): by the same author, as a reply to that very post, which the
+//! web app shows as one post.
 
 use std::{collections::VecDeque, time::Duration};
 
@@ -52,7 +54,25 @@ pub struct DemoSource;
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct DemoState {
     counter: u64,
+    /// The post made last, which the next may go on as a thread; none after a
+    /// repost (and in a state saved before there were threads).
+    #[serde(default)]
+    last: Option<Last>,
 }
+
+/// The post made last, as the post after it needs it to go on from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct Last {
+    /// Its author, an index into [`AUTHORS`].
+    author: usize,
+    /// Its number, which its link ends with.
+    n: u64,
+    /// How many posts long its thread is so far: 1 for a post in none.
+    length: u8,
+}
+
+/// The most posts of a thread.
+const MAX_THREAD: u8 = 5;
 
 /// Item payload. The web renderer is `web/src/lib/sources/demo/DemoItem.svelte`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -69,7 +89,9 @@ pub struct DemoPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub repost: Option<FeedRepost>,
-    /// Whom the post replies to, shown above it; absent on most posts.
+    /// Whom the post replies to, shown above it; absent on most posts. A post
+    /// that goes on a thread replies to its own author, with the link of the
+    /// post before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reply: Option<FeedReply>,
@@ -196,7 +218,9 @@ impl Source for DemoSource {
                 .rev()
                 .map(|published_at| {
                     state.counter += 1;
-                    generate(state.counter, published_at).0
+                    let (item, _, last) = generate_after(state.counter, published_at, state.last);
+                    state.last = last;
+                    item
                 })
                 .collect();
             ctx.emit(backlog).await?;
@@ -205,7 +229,8 @@ impl Source for DemoSource {
 
         while ctx.sleep(gap()).await {
             state.counter += 1;
-            let (item, post) = generate(state.counter, Utc::now());
+            let (item, post, last) = generate_after(state.counter, Utc::now(), state.last);
+            state.last = last;
             let mut batch = vec![item.clone()];
 
             // Now and then, some engagement on a recent post.
@@ -1455,9 +1480,46 @@ impl StockResolver for DemoStocks {
     }
 }
 
+/// The post that the one after `last` goes on as a thread, if it does: about
+/// one post in eight starts a thread, and a thread goes on about every other
+/// time, up to [`MAX_THREAD`] posts. So about one post in six goes on another.
+fn goes_on(last: Option<Last>) -> Option<Last> {
+    let last = last.filter(|last| last.author < AUTHORS.len() && last.length < MAX_THREAD)?;
+    let chance = if last.length == 1 { 8 } else { 2 };
+    (fastrand::u8(..chance) == 0).then_some(last)
+}
+
+/// Post `n`, a post of its own.
+#[cfg(test)]
 fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
-    let author = fastrand::usize(..AUTHORS.len());
+    let (item, post, _) = generate_after(n, published_at, None);
+    (item, post)
+}
+
+/// Post `n`, and what the post after it may go on from. Now and then it goes
+/// on `last` itself ([`goes_on`]): it is then by the same author, replies to
+/// that post (its reply's link is that post's own, which is what the web app
+/// takes a thread by) and is no repost. A repost leaves nothing to go on from.
+fn generate_after(
+    n: u64,
+    published_at: DateTime<Utc>,
+    last: Option<Last>,
+) -> (NewItem, DemoPost, Option<Last>) {
+    let parent = goes_on(last);
+    let author = parent.map_or_else(|| fastrand::usize(..AUTHORS.len()), |parent| parent.author);
     let (name, handle) = AUTHORS[author];
+    let (repost, reply) = match parent {
+        Some(parent) => (
+            None,
+            Some(FeedReply::new([author_user(author)]).url(post_url(handle, parent.n))),
+        ),
+        None => (repost(author), reply(author)),
+    };
+    let next = repost.is_none().then_some(Last {
+        author,
+        n,
+        length: parent.map_or(1, |parent| parent.length + 1),
+    });
     let media = if fastrand::u8(..) < 90 {
         gallery()
     } else {
@@ -1512,8 +1574,8 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
             badges: badges(handle),
         },
         url: Some(post_url(handle, n)),
-        repost: repost(author),
-        reply: reply(author),
+        repost,
+        reply,
         body,
         translation,
         media,
@@ -1533,7 +1595,7 @@ fn generate(n: u64, published_at: DateTime<Utc>) -> (NewItem, DemoPost) {
         published_at,
         payload: serde_json::to_value(&post).expect("DemoPost serializes"),
     };
-    (item, post)
+    (item, post, next)
 }
 
 #[cfg(test)]
@@ -1879,6 +1941,82 @@ mod tests {
     #[test]
     fn some_posts_reply_to_other_authors() {
         check_named_authors(|author| reply(author).map(|reply| reply.to), 300..700, 4);
+    }
+
+    #[test]
+    fn some_posts_go_on_the_post_before_them_as_a_thread() {
+        let now = Utc::now();
+        let mut last = None;
+        let posts: Vec<DemoPost> = (1..=4000)
+            .map(|n| {
+                let (_, post, next) = generate_after(n, now, last);
+                last = next;
+                post
+            })
+            .collect();
+
+        // The web app's rule (`web/src/lib/sources/kit/thread.ts`): a reply to
+        // the very post before it, by the same author, neither a repost.
+        let mut going_on = 0;
+        let mut lengths = Vec::new();
+        let mut length = 1;
+        for pair in posts.windows(2) {
+            let (older, newer) = (&pair[0], &pair[1]);
+            let parent = newer.reply.as_ref().and_then(|reply| reply.url.as_ref());
+            if parent.is_none() {
+                lengths.push(length);
+                length = 1;
+                continue;
+            }
+            assert_eq!(parent, older.url.as_ref());
+            assert_eq!(newer.author.handle, older.author.handle);
+            assert!(newer.repost.is_none() && older.repost.is_none());
+            // It replies to its own author alone.
+            let to = &newer.reply.as_ref().unwrap().to;
+            assert_eq!(to.len(), 1);
+            assert_eq!(to[0].handle.as_deref(), Some(newer.author.handle.as_str()));
+            going_on += 1;
+            length += 1;
+        }
+        lengths.push(length);
+        assert!(
+            (450..900).contains(&going_on),
+            "{going_on} of 4000 posts go on a thread"
+        );
+        assert!(lengths.iter().all(|length| *length <= MAX_THREAD));
+        for length in 1..=MAX_THREAD {
+            assert!(lengths.contains(&length), "no thread of {length} posts");
+        }
+    }
+
+    #[test]
+    fn a_post_goes_on_no_repost_and_no_thread_at_its_longest() {
+        let now = Utc::now();
+        for n in 1..=500 {
+            let (_, post, next) = generate_after(n, now, None);
+            assert_eq!(next.is_none(), post.repost.is_some());
+            assert!(next.is_none_or(|next| next.n == n && next.length == 1));
+        }
+        let full = Last {
+            author: 0,
+            n: 1,
+            length: MAX_THREAD,
+        };
+        assert!((0..200).all(|_| goes_on(Some(full)).is_none()));
+        assert!((0..200).all(|_| goes_on(None).is_none()));
+        // An author a saved state names that is no more.
+        let gone = Last {
+            author: AUTHORS.len(),
+            n: 1,
+            length: 2,
+        };
+        assert!((0..200).all(|_| goes_on(Some(gone)).is_none()));
+    }
+
+    #[test]
+    fn a_state_saved_before_threads_reads() {
+        let state: DemoState = serde_json::from_value(serde_json::json!({"counter": 7})).unwrap();
+        assert_eq!((state.counter, state.last), (7, None));
     }
 
     #[test]

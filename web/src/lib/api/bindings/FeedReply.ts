@@ -13,5 +13,9 @@ export type FeedReply = {
 to: Array<FeedUser>, 
 /**
  * Link to the parent post (`http(s)`); the line opens it in a new tab.
+ * Give it exactly as the parent's own payload has it in `url`: a feed
+ * takes a thread by it (`web/src/lib/sources/kit/thread.ts`), showing an
+ * item as going on the one before it when it is by the same author and
+ * this link is that item's.
  */
 url?: string, };

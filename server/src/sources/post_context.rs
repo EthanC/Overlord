@@ -4,7 +4,9 @@
 //! shows each as one line above the item ("Replying to @ada and 2 others",
 //! "Reposted by @grace"), with the avatars of the people named
 //! (`web/src/lib/sources/kit/PostContext.svelte`), and `GenericItem` does so
-//! for any payload with such fields.
+//! for any payload with such fields. A reply to the item before it in the
+//! feed, by the same author, is a thread, which a feed of posts shows as one
+//! post ([`FeedReply::url`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -20,6 +22,10 @@ pub struct FeedReply {
     /// not shown.
     pub to: Vec<FeedUser>,
     /// Link to the parent post (`http(s)`); the line opens it in a new tab.
+    /// Give it exactly as the parent's own payload has it in `url`: a feed
+    /// takes a thread by it (`web/src/lib/sources/kit/thread.ts`), showing an
+    /// item as going on the one before it when it is by the same author and
+    /// this link is that item's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub url: Option<String>,

@@ -11,5 +11,6 @@ export default defineSource<DemoPost>({
 	icon: Sparkles,
 	item: DemoItem,
 	rowHeight: POST_ROW_HEIGHT,
-	options: [STOCK_CARDS]
+	options: [STOCK_CARDS],
+	threads: true
 });

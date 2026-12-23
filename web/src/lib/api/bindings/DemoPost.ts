@@ -27,7 +27,9 @@ url?: string,
  */
 repost?: FeedRepost, 
 /**
- * Whom the post replies to, shown above it; absent on most posts.
+ * Whom the post replies to, shown above it; absent on most posts. A post
+ * that goes on a thread replies to its own author, with the link of the
+ * post before it.
  */
 reply?: FeedReply, 
 /**

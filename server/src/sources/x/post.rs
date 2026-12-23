@@ -1156,6 +1156,39 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_to_its_authors_own_post_links_that_posts_own_page() {
+        // What a feed takes a thread by (`web/src/lib/sources/kit/thread.ts`):
+        // the same author, and a reply whose link is the parent's own, to the
+        // letter. twscrape makes a post's link from its author's handle, as
+        // `reply` makes the parent's from the handle of the one replied to.
+        let user = json!({"id_str": "42", "username": "AdaByte", "displayname": "Ada Byte"});
+        let parent: Tweet = serde_json::from_value(json!({
+            "id_str": "10",
+            "url": "https://x.com/AdaByte/status/10",
+            "user": user,
+            "rawContent": "One"
+        }))
+        .unwrap();
+        let reply: Tweet = serde_json::from_value(json!({
+            "id_str": "11",
+            "url": "https://x.com/AdaByte/status/11",
+            "user": user,
+            "rawContent": "@AdaByte Two",
+            "inReplyToTweetIdStr": "10",
+            "inReplyToUser": user
+        }))
+        .unwrap();
+        let (parent, reply) = (post(&parent), post(&reply));
+        assert_eq!(
+            parent.url.as_deref(),
+            Some("https://x.com/AdaByte/status/10")
+        );
+        assert_eq!(reply.reply.unwrap().url, parent.url);
+        assert_eq!(reply.author.handle, parent.author.handle);
+        assert_eq!((reply.repost, parent.repost), (None, None));
+    }
+
+    #[test]
     fn a_post_that_starts_with_a_mention_is_no_reply() {
         // X names the one mentioned as replied to, but no parent post.
         let tweet: Tweet = serde_json::from_value(json!({

@@ -8,6 +8,13 @@
 	place (`PostText.svelte`), the quoted posts' too, while the dashboard translates posts; a
 	post with one has a button at the end of its author line that switches it between the two
 	and whose tooltip says what it was translated from (`TranslateButton.svelte`).
+
+	In a thread (`thread`, `thread.ts`: posts one author wrote one after another, each a reply to
+	the last, which the feed shows in the order they are read with no rule between them), a post
+	that follows another is the thread's first post going on: no "Replying to" line, no avatar
+	and no author line, its content in the text's column, and its age (the link to it) and its
+	translation button at the end of its metrics' row. The posts of a thread stand half as far
+	apart as two posts do.
 -->
 <script lang="ts">
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
@@ -26,6 +33,7 @@
 	import ProfileLink from './ProfileLink.svelte';
 	import QuotedPost from './QuotedPost.svelte';
 	import StockCard from './StockCard.svelte';
+	import { continuesThread, threadGoesOn, type ThreadPlace } from './thread';
 	import Timestamp from './Timestamp.svelte';
 	import TranslateButton from './TranslateButton.svelte';
 	import { useTranslation } from './translated.svelte.ts';
@@ -43,9 +51,11 @@
 		highlight?: TermMatcher;
 		/** Whether the asset the post names shows as a stock card; it does unless this is false. */
 		stocks?: boolean;
+		/** Where the post stands in a thread its feed shows as one post; in none without it. */
+		thread?: ThreadPlace;
 	}
 
-	let { item, post, metrics = [], highlight, stocks = true }: Props = $props();
+	let { item, post, metrics = [], highlight, stocks = true, thread }: Props = $props();
 
 	// Which text the post shows is one choice, shared by its text, its quoted posts' and its
 	// button: outside a feed row this makes it the post's own.
@@ -60,13 +70,23 @@
 	const translations = $derived(postTranslations(shown));
 	/** A row that drops metrics where the post is narrow closes up there too. */
 	const crowded = $derived(metrics.some((metric) => metric.drop));
+	/** Whether the post follows another of its thread: that one's author line is its own. */
+	const follows = $derived(continuesThread(thread));
+	/** Whether another post of its thread follows it. */
+	const followed = $derived(threadGoesOn(thread));
 </script>
 
 <div
-	class={['@container flex flex-col gap-2 px-4 py-3', shown.url && 'cursor-pointer']}
+	class={[
+		'@container flex flex-col gap-2 px-4',
+		follows ? 'pt-1.5' : 'pt-3',
+		followed ? 'pb-1.5' : 'pb-3',
+		shown.url && 'cursor-pointer'
+	]}
 	{@attach postLink(shown.url)}
 >
-	{#if shown.contexts.length > 0}
+	<!-- A post that follows another replies to it, which its place says already. -->
+	{#if !follows && shown.contexts.length > 0}
 		<div class="flex flex-col">
 			{#each shown.contexts as context (context.kind)}
 				<PostContext {context} />
@@ -74,43 +94,53 @@
 		</div>
 	{/if}
 	<div class="flex gap-3">
-		<ViewableAvatar
-			name={author.name}
-			src={author.avatar}
-			hue={author.hue}
-			size={36}
-			class="self-start"
-		/>
+		{#if follows}
+			<!-- The avatar's column, kept empty: the thread's first post shows whose it is. -->
+			<span class="w-9 shrink-0" aria-hidden="true"></span>
+		{:else}
+			<ViewableAvatar
+				name={author.name}
+				src={author.avatar}
+				hue={author.hue}
+				size={36}
+				class="self-start"
+			/>
+		{/if}
 		<div class="flex min-w-0 flex-1 flex-col gap-1">
-			<div class="flex items-baseline gap-1.5">
-				<ProfileLink href={author.url} class="flex min-w-0 items-baseline gap-1.5">
-					<span class="min-w-8 truncate font-semibold hover:underline">
-						{#if highlight}
-							<MarkedText text={author.name} {highlight} />
-						{:else}
-							<EmojiText text={author.name} />
-						{/if}
-					</span>
-					{#if author.badges}
-						<UserBadges badges={author.badges} class="-ml-0.5 self-center" />
-					{/if}
-					{#if author.handle}
-						<span class="-mb-1 truncate pb-1 text-xs text-muted-foreground hover:underline">
+			{#if follows}
+				<!-- Each post is a row of the feed: a screen reader hears whose this one is, too. -->
+				<span class="sr-only">{author.name}</span>
+			{:else}
+				<div class="flex items-baseline gap-1.5">
+					<ProfileLink href={author.url} class="flex min-w-0 items-baseline gap-1.5">
+						<span class="min-w-8 truncate font-semibold hover:underline">
 							{#if highlight}
-								<MarkedText text={`@${author.handle}`} {highlight} handle />
+								<MarkedText text={author.name} {highlight} />
 							{:else}
-								@{author.handle}
+								<EmojiText text={author.name} />
 							{/if}
 						</span>
+						{#if author.badges}
+							<UserBadges badges={author.badges} class="-ml-0.5 self-center" />
+						{/if}
+						{#if author.handle}
+							<span class="-mb-1 truncate pb-1 text-xs text-muted-foreground hover:underline">
+								{#if highlight}
+									<MarkedText text={`@${author.handle}`} {highlight} handle />
+								{:else}
+									@{author.handle}
+								{/if}
+							</span>
+						{/if}
+					</ProfileLink>
+					<span class="text-xs text-dim-foreground" aria-hidden="true">·</span>
+					<Timestamp iso={item.published_at} href={shown.url} />
+					{#if translations.length > 0}
+						<!-- Past the line's own height on both sides, so it makes the line no taller. -->
+						<TranslateButton {translations} class="-my-1 ms-auto -me-1.5 shrink-0 self-center" />
 					{/if}
-				</ProfileLink>
-				<span class="text-xs text-dim-foreground" aria-hidden="true">·</span>
-				<Timestamp iso={item.published_at} href={shown.url} />
-				{#if translations.length > 0}
-					<!-- Past the line's own height on both sides, so it makes the line no taller. -->
-					<TranslateButton {translations} class="-my-1 ms-auto -me-1.5 shrink-0 self-center" />
-				{/if}
-			</div>
+				</div>
+			{/if}
 			{#if shown.body.length > 0}
 				<PostText
 					text={shown.body}
@@ -134,8 +164,8 @@
 			{#if shown.quote}
 				<QuotedPost quote={shown.quote} postAuthor={author} {highlight} class="mt-1.5" />
 			{/if}
-			{#if metrics.length > 0}
-				<div class={['mt-0.5 flex items-center gap-5', crowded && '@max-[18rem]:gap-4']}>
+			{#snippet counts(space?: string)}
+				<div class={['flex items-center gap-5', crowded && '@max-[18rem]:gap-4', space]}>
 					{#each metrics as metric (metric.label)}
 						{#if metric.drop}
 							<span class={['contents', DROP[metric.drop]]}>
@@ -146,6 +176,23 @@
 						{/if}
 					{/each}
 				</div>
+			{/snippet}
+			{#if follows}
+				<!-- Where the row is too narrow for the counts and the age, the age goes below. -->
+				<div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+					{#if metrics.length > 0}
+						{@render counts()}
+					{/if}
+					<!-- What the author line holds of a post, for one that has none. -->
+					<div class="ms-auto flex items-center gap-1.5">
+						<Timestamp iso={item.published_at} href={shown.url} />
+						{#if translations.length > 0}
+							<TranslateButton {translations} class="-my-1 -me-1.5 shrink-0" />
+						{/if}
+					</div>
+				</div>
+			{:else if metrics.length > 0}
+				{@render counts('mt-0.5')}
 			{/if}
 			{#if shown.note}
 				<Note note={shown.note} class="mt-1.5" />

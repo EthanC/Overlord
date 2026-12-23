@@ -334,6 +334,12 @@ the app silently keeps the old behaviour. Check that the container is newer than
 payload reaches stored items only when the source emits them again; most sources re-emit only
 recent items.
 
+The dashboard in the dev database (the stack's `db`, database `overlord`) is there to be
+changed: add, change and remove its widgets, and change its settings, as a task needs
+(demo feeds to look at a change, another theme, the lock), without asking first. Leave it
+alone only when explicitly told not to edit it. The maker said so on 2026-12-23. This goes
+for the dev database alone.
+
 Run the web checks inside the container, so they use its Linux dependencies:
 `docker compose -f compose.dev.yaml exec web pnpm verify` (or `pnpm fmt`). The Rust checks
 run on the host as usual; `cargo test` uses the stack's Postgres on 127.0.0.1:5432. Logs:
@@ -863,7 +869,11 @@ Rules for source authors:
   `FeedRepost::new([...])`. The web app skips people without a name or handle, drops unsafe
   URLs and shows no line when nobody is left. `GenericItem` shows such fields with no web code;
   your own renderer passes each of `postContexts(payload)` (`kit/post-context.ts`: the repost,
-  then the reply) to `<PostContext context={...} />` above the post.
+  then the reply) to `<PostContext context={...} />` above the post. Give a reply's `url`
+  exactly as the parent post's own payload has it in `url`: a feed takes a thread by it (a
+  reply to the item before it, by the same author; see "Threads" under
+  [Front-end behaviour](#front-end-behaviour-worth-knowing)), and a link that differs by a
+  letter makes none.
 - **Badges beside a person's name go in `badges: Vec<FeedBadge>`** (`sources/badge.rs`), on a
   `FeedUser` or a field of the same name in your own author type, in order: a `label` ("Verified",
   "Bot"; the tooltip and accessible name), an optional `icon` (`check`, `bot`, `shield`, `star`,
@@ -999,8 +1009,9 @@ export default defineSource<HackerNewsStory>({
 ```
 
 `StoryItem.svelte` receives `SourceItemProps<HackerNewsStory>`, which is
-`{ item, payload, feed, options }`: the item, its payload, the feed it is shown from (its
-`source`, `config` and `match_terms`) and the source's options as the widget has them.
+`{ item, payload, feed, options, thread }`: the item, its payload, the feed it is shown from
+(its `source`, `config` and `match_terms`), the source's options as the widget has them and,
+only for a source whose definition says `threads`, the item's place in a thread (see below).
 
 A definition's `options` are switches the source gives every widget showing it
 (`SourceOption`: a `key`, a `label`, optional `help` and a `default`), for how a widget shows
@@ -1023,6 +1034,16 @@ below it, in order (`PostMetric`: an `icon`, a `value`, a `label` and, for one t
 where the post is narrow, `drop`). `stocks={options.stock_cards}` has the post leave its
 stock card out where the widget turned them off. What "Rules for source authors" says a renderer of your own passes to
 each part, `Post` does.
+
+A definition with `threads: true` (the demo, `x_search` and `x_home`) has the feed merge its
+threads: posts one author wrote one after another, each a reply to the last, shown in the
+order they are read, as one post (see "Threads" under
+[Front-end behaviour](#front-end-behaviour-worth-knowing)). The feed does its part (the
+order, no rule between a thread's rows) and gives each of those rows its `thread`
+(`ThreadPlace`, `kit/thread.ts`: `start`, `middle` or `end`), which the renderer must lay
+the post out by; `{thread}` passed on to `Post` does. Say `threads` only for such a
+renderer: one that ignores `thread` would show whole posts with no rule between them.
+`GenericItem`, which shows no author, has none merged.
 
 A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `StockCard`, `ProfileLink`, `UserBadges`, `postLink`) and follows
 `kit/Post.svelte` for tokens. For pictures and videos, pass
@@ -1480,6 +1501,10 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
   `Post` a matcher of the feed's `match_terms` (`highlight`). `x_search` and `x_home` give
   each widget `stock_cards` ("Show stock cards", on by default), passed to `Post` as `stocks`.
+  Both have their threads merged (`threads`): a self-reply's `reply.url` and its parent's
+  `url` are the same string, `https://x.com/<handle>/status/<id>` with the author's handle as
+  X spells it (twscrape makes the one, `reply` in `x/post.rs` the other; a test there holds
+  them together), so posts stored before merge too.
   Media loads straight from X's CDNs (`pbs.twimg.com`, `video.twimg.com`) in the browser.
   `video.twimg.com` answers 403 to a request whose `Referer` names another site, which is why
   `app.html` sets the page's referrer policy to `same-origin` (no `Referer` leaves Overlord
@@ -1500,7 +1525,7 @@ config form:
    for each post, remembers the newest, reports X's rate limit, watches the broadcasts that
    have not ended and, on auto, paces itself by the queue's budget.
 4. `web/src/lib/sources/x_<kind>/index.ts`:
-   `defineSource<XPost>({ id, icon, item: XItem, rowHeight: POST_ROW_HEIGHT })`.
+   `defineSource<XPost>({ id, icon, item: XItem, rowHeight: POST_ROW_HEIGHT, threads: true })`.
 5. Extend the stub in the bridge test and add a supervised test.
 
 ## Recipe: add a widget type
@@ -1995,6 +2020,39 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     object (`mergeItems` compares the payloads), so the rows showing it do not render again;
     likewise a list store keeps its list when the one loaded has the same `updated_at`.
   - A failed "load older" request shows a Retry button instead of retrying on its own.
+  - **Threads.** Posts one author wrote one after another, each a reply to the last, show as
+    one post, in a feed of a source whose definition says `threads` (the demo, X Search, X
+    Home; there is no setting). `threadOrder` (`kit/thread.ts`, pure) finds them in the
+    store's items, newest first: an item continues the one after it (the next older) when
+    its `reply.url` is that item's `url`, both have the same author (by handle in any case,
+    else by profile link, never by name) and neither is a repost (`continues`). A thread is
+    a run of such items next to each other. Anything else between two posts ends it there:
+    another author's post, the author's own post that is no reply, a reply to an earlier
+    post of the thread; what the author replies after that is a post of its own, with its
+    "Replying to" line. It is all read from the payloads, so nothing is stored for it. The
+    list shows `threadOrder`'s `items`: the store's item objects (so a row whose item is
+    unchanged does not render again), each thread turned around to read from its first post
+    down, with each threaded post's place by id (`places`: `start`, `middle`, `end`). It
+    stays one `<li>` a post, keyed by id, so everything kept per row holds: the context
+    menu copies that post's link and text, explicit media and translations are that post's,
+    rows mount near the viewport, and arrivals are announced and counted one by one. The
+    rule under a row (`border-b`, in place of the list's `divide-y`) is left out under a
+    `start` and a `middle` row. `Post` lays out by `thread`: a post that follows another
+    (`middle`, `end`) has no "Replying to" line, no avatar and no author line (its author's
+    name stays for screen readers), its content keeps the text's column, and its age (the
+    link to it, the keyboard's way there) and its translation button stand at the end of its
+    metrics' row, which it has even without a count; where that row is too narrow, they go
+    under it. A thread's posts stand 12 px apart, where two posts stand 24 (`pb-1.5` under
+    one that is followed, `pt-1.5` over one that follows). The first post is as any post,
+    and keeps its "Replying to" line when it answers something not shown before it. Each
+    post takes the hover fill and opens its own link. A reply that goes on a thread arrives
+    while the thread is the newest thing in the feed (anything newer would have ended it),
+    so it comes in at the thread's foot, under its earlier posts: `arrive` slides the list
+    down as for any arrival and gives the rows above it, and the row itself, the opposite
+    slide, so only the rows below move while it fades in (at most `MAX_HELD_ROWS`, 30, rows
+    above; further down a row comes in without a slide). A thread that a page of the feed
+    ends in shows the part loaded, its first loaded post with its "Replying to" line; the
+    older posts join above it when their page loads, and no row is made anew.
   - **Search highlights.** With "Highlight matching text" on (the widget's
     `settings.highlight_matches`, an option of the X Search source, off by default), the
     words its feed's search found each post by (`Feed.match_terms`) are marked in the post's
@@ -2576,7 +2634,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     the viewer and toasts (`z-50`); `brand/design-system.md` ("Layers") has the value.
 - **Demo media.** About one demo post in eight carries a note (context, a content warning or
   a dispute), about one in four replies to one to four other demo authors and about one in six
-  was reposted by one to three of them, and about one in six quotes an earlier post (5 minutes to
+  was reposted by one to three of them, about one in six goes on the post before it as a
+  thread (`goes_on` in `demo.rs`: by the same author, a reply to that very post, never after
+  a repost; about one post in eight starts a thread and a thread goes on about every other
+  time, so threads of two to five posts turn up; the feed's state keeps the last post,
+  `DemoState.last`), and about one in six quotes an earlier post (5 minutes to
   3 days old) by another of them: text, text and a gallery, or only a gallery (no links in the
   text); about one such quote in eight is unavailable, for a random reason, and about one of the
   others in four quotes an earlier post by a third author in turn (made the same way, an

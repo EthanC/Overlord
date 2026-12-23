@@ -1,6 +1,6 @@
 # Overlord — Design system
 
-**Version:** 0.13 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Version:** 0.14 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
 **Inputs used:** `brand/style-guide.md` (0.12), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
@@ -326,6 +326,7 @@ variables:
 | Widget header | 40 px high, 12 px left, 6 px right | `WidgetFrame` |
 | Header button | 28 px square, 16 px icon | `WidgetFrame`, `NotifyButton`, `Sidebar` |
 | Post row | 16 px sides, 12 px top and bottom; 36 px avatar; 12 px gutter | `kit/Post` |
+| Post in a thread | 6 px towards the thread's next or last post, in place of the 12; the avatar's 36 px left empty beside a post that follows another | `kit/Post` |
 | Gap between widgets | 0, 8, 16 or 24 px, the dashboard's | `WIDGET_MARGIN_PX` |
 | Corner tick | 10 px a side, 1 px | `.widget-frame` (`app.css`) |
 | Live light | 6 px, 8 px after the title | `LiveLight` |
@@ -841,5 +842,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.11 | 2026-12-22 | A post that comes with a translation shows it in place of its text (`PostText`) while the dashboard's "Translate Posts" is on, and has `TranslateButton`, a ghost icon button at the end of its author line that switches it and whose tooltip says what it was translated from. No new token, and no label inside the post. |
 | 0.12 | 2026-12-22 | The mini player (`kit/MiniPlayer`): a video, a broadcast, a Space or an animated image plays on in a small player afloat over the dashboard, handed over by the viewer's Pop out; a Space always plays there. A fourth layer value, `z-40`, between the page and shadcn's overlays. `popover` on a hairline, the video tile's floating controls and their 120 ms fade: no new colour, type style or token. |
 | 0.13 | 2026-12-22 | A post that names a traded asset shows a stock card (`kit/StockCard`, `kit/StockChart`): a shadcn `Item` with the asset, its price and change as figures, and the day's chart drawn by shadcn's `Chart`, a 26th primitive, loaded on demand. The line is `success`, `destructive` or `muted-foreground`, its contrast computed on the three themes; the change's text takes no colour. `skeleton` has its first user, without its pulse. No new token, role or type style. |
+| 0.14 | 2026-12-22 | A thread (posts one author wrote one after another, each a reply to the last) shows as one post, in the order it is read: the first post as any post, each post after it in the text's column with no avatar, author line, "Replying to" line or rule above it, its age and translation button at the end of its metrics' row, 12 px from the post before it. No new token, role, type style or component. |
 
 **Sign-off:** none yet.

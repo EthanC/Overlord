@@ -1,3 +1,4 @@
+import Heart from '@lucide/svelte/icons/heart';
 import { flushSync, mount, unmount, type ComponentProps, type Snippet } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -92,6 +93,13 @@ const swaps = () =>
 	);
 const named = () => swaps().map((button) => button.getAttribute('aria-label'));
 const said = () => document.body.textContent ?? '';
+/** The classes of the post's own element, which hold how far it stands from its neighbours. */
+const padding = () => (document.querySelector('[data-post-link]') as HTMLElement).className;
+/** The names of the links to post 2. */
+const postLinks = () =>
+	[...document.querySelectorAll('a[href="https://example.com/posts/2"]')].map((link) =>
+		link.getAttribute('aria-label')
+	);
 
 afterEach(async () => {
 	if (app) await unmount(app);
@@ -250,6 +258,60 @@ describe('Post', () => {
 		show(undefined, { post: { ...POST, stock }, stocks: false });
 		expect(document.querySelector('a[href="https://example.com/stocks/LMNA"]')).toBeNull();
 		expect(said()).not.toContain('Lumina Robotics');
+	});
+
+	describe('in a thread', () => {
+		const REPLY: PostFields = {
+			...TRANSLATED,
+			url: 'https://example.com/posts/2',
+			reply: { to: [{ name: 'Ada Byte', handle: 'adabyte' }], url: 'https://example.com/posts/1' }
+		};
+		const LIKES = [{ icon: Heart, value: 3, label: 'likes' }];
+
+		it('shows a post of its own with its author line and whom it replies to', () => {
+			show(undefined, { post: REPLY, metrics: LIKES });
+			expect(said()).toContain('Replying to');
+			expect(said()).toContain('@adabyte');
+			expect(padding()).toContain('pt-3');
+			expect(padding()).toContain('pb-3');
+		});
+
+		it('leaves the first post as it is, but closer to the post that follows it', () => {
+			show(undefined, { post: REPLY, metrics: LIKES, thread: 'start' });
+			// It may answer a post that is not shown before it.
+			expect(said()).toContain('Replying to');
+			expect(said()).toContain('@adabyte');
+			expect(padding()).toContain('pt-3');
+			expect(padding()).toContain('pb-1.5');
+		});
+
+		it.each(['middle', 'end'] as const)(
+			'shows a post that follows another (%s) without its author line',
+			(thread) => {
+				show(undefined, { post: REPLY, metrics: LIKES, thread });
+				expect(said()).not.toContain('Replying to');
+				expect(said()).not.toContain('@adabyte');
+				expect(document.querySelector('[aria-label="View Ada Byte\'s avatar"]')).toBeNull();
+				// Its author is still named, to a screen reader alone.
+				expect(document.querySelector('.sr-only')?.textContent).toBe('Ada Byte');
+				// Its text, its counts, the link to it and its translation button are its own.
+				expect(said()).toContain('Hello, world');
+				expect(document.querySelector('[aria-label="3 likes"]')).not.toBeNull();
+				expect(postLinks()).toHaveLength(1);
+				expect(postLinks()[0]).toMatch(/^Open post, /);
+				expect(named()).toEqual(['Show original']);
+				expect(padding()).toContain('pt-1.5');
+				expect(padding()).toContain(thread === 'middle' ? 'pb-1.5' : 'pb-3');
+			}
+		);
+
+		it('keeps the link to a post that follows another where it has no counts', () => {
+			show(undefined, { post: REPLY, thread: 'end' });
+			expect(postLinks()).toHaveLength(1);
+			swaps()[0]!.click();
+			flushSync();
+			expect(said()).toContain('こんにちは、世界');
+		});
 	});
 
 	it('marks what the search found in whichever text shows', () => {

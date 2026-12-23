@@ -10,6 +10,7 @@
 
 	import type { Feed, FeedItem } from '#lib/api/types.ts';
 	import { provideRevealedOf } from '#lib/sources/kit/explicit.svelte.ts';
+	import type { ThreadPlace } from '#lib/sources/kit/thread.ts';
 	import { provideTranslationOf } from '#lib/sources/kit/translated.svelte.ts';
 	import type { SourceDefinition, SourceOptions } from '#lib/sources/types.ts';
 	import { DEFAULT_ROW_ESTIMATE, type Proximity } from './proximity';
@@ -22,6 +23,8 @@
 		options: SourceOptions;
 		/** The source's item renderer. */
 		renderer: SourceDefinition['item'];
+		/** Where the item stands in a thread the list shows as one post; in none without it. */
+		thread?: ThreadPlace;
 		proximity: Proximity | null;
 		/** Render at once, before the first report (the row is probably in view). Read once. */
 		eager: boolean;
@@ -29,7 +32,16 @@
 		nativeAnchoring: boolean;
 	}
 
-	let { item, feed, options, renderer: Item, proximity, eager, nativeAnchoring }: Props = $props();
+	let {
+		item,
+		feed,
+		options,
+		renderer: Item,
+		thread,
+		proximity,
+		eager,
+		nativeAnchoring
+	}: Props = $props();
 
 	// Explicit media revealed in this item is revealed in this item alone (a row is one item's:
 	// the list is keyed by id). Set here, since the content below comes and goes.
@@ -81,6 +93,6 @@
 	{@attach watch}
 >
 	{#if near && feed}
-		<Item {item} payload={item.payload} {feed} {options} />
+		<Item {item} payload={item.payload} {feed} {options} {thread} />
 	{/if}
 </div>

@@ -5,7 +5,8 @@
 	is on (X Search offers it), the words its feed's search found the post by are marked. A post
 	X sent its translation with shows that in place of its text while the dashboard translates
 	posts. A post whose cashtag names an asset shows its stock card unless the widget's
-	`stock_cards` option is off.
+	`stock_cards` option is off. A post of a thread its feed shows as one post is laid out by
+	its place in it (`thread`).
 -->
 <script lang="ts">
 	import Bookmark from '@lucide/svelte/icons/bookmark';
@@ -20,7 +21,7 @@
 	import type { PostMetric } from '../kit/post';
 	import type { SourceItemProps } from '../types';
 
-	let { item, payload, feed, options }: SourceItemProps<XPost> = $props();
+	let { item, payload, feed, options, thread }: SourceItemProps<XPost> = $props();
 
 	/** One matcher a feed, shared by its rows (`termMatcher` keeps it). */
 	const highlight = $derived(options.highlight_matches ? termMatcher(feed.match_terms) : undefined);
@@ -42,4 +43,4 @@
 	});
 </script>
 
-<Post {item} post={payload} {metrics} {highlight} stocks={options.stock_cards} />
+<Post {item} post={payload} {metrics} {highlight} stocks={options.stock_cards} {thread} />

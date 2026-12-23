@@ -9,6 +9,13 @@
 	dashboard animates arrivals, items arriving while the reader is at the top slide in,
 	and the first page cascades in from the top.
 
+	A thread (posts one author wrote one after another, each a reply to the last:
+	`kit/thread.ts`) of a source that has them merged shows as one post: its rows stand in the
+	order they are read, oldest first, with no rule between them, and each row's renderer
+	leaves out what the first one says (`kit/Post.svelte`). It stays a row a post, so
+	everything here that is kept per row holds. A reply that goes on the newest thread
+	therefore comes in at the thread's foot, under its earlier posts, not at the top.
+
 	New items pushed live are announced as the widget's `notify` setting asks (`notifier`).
 -->
 <script lang="ts">
@@ -33,6 +40,12 @@
 	import { notificationTitle } from '#lib/notifications/summary.ts';
 	import { unlockAudio } from '#lib/notifications/sound.ts';
 	import { sourceOptions } from '#lib/sources/options.ts';
+	import {
+		continuesThread,
+		threadGoesOn,
+		threadOrder,
+		unthreaded
+	} from '#lib/sources/kit/thread.ts';
 	import { getSourceDefinition } from '#lib/sources/registry.ts';
 	import type { WidgetProps } from '../types';
 	import LiveBody from '../LiveBody.svelte';
@@ -62,6 +75,12 @@
 	const CASCADE_STEP_MS = 60;
 	/** `cubicOut` as a CSS easing, for the animations made here rather than by Svelte. */
 	const CUBIC_OUT = 'cubic-bezier(0.33, 1, 0.68, 1)';
+	/**
+	 * Most rows held still above a reply that comes in at the foot of a thread (the thread's
+	 * earlier posts, since it is the newest thing in the feed). Further down, a row comes in
+	 * without a slide.
+	 */
+	const MAX_HELD_ROWS = 30;
 
 	const feed = $derived(widget.feed);
 	// A store made while the page hydrates starts with the items the server rendered.
@@ -126,6 +145,12 @@
 	let releaseHold: (() => void) | null = null;
 
 	const items = $derived(store?.items ?? []);
+	/**
+	 * The items as the list shows them: newest first, each thread as it is read, where the
+	 * source has its threads merged. The item objects are the store's, so a row whose item is
+	 * unchanged does not render again.
+	 */
+	const rows = $derived(renderer.threads ? threadOrder(items) : unthreaded(items));
 	/** Ids of items that arrived above the viewport and have not been scrolled into view. */
 	const unseen = new SvelteSet<number>();
 
@@ -281,11 +306,12 @@
 
 	/**
 	 * Slides in a live arrival while the reader is at the top, and cascades in the rows of
-	 * the first page that fill a view; anything else appears at once.
+	 * the first page that fill a view; anything else appears at once. `threaded` is a row that
+	 * follows another of its thread: it comes in under that one, not at the top.
 	 */
 	function arrive(
 		row: HTMLElement,
-		{ duration, index }: { duration: number; index: number }
+		{ duration, index, threaded }: { duration: number; index: number; threaded: boolean }
 	): TransitionConfig {
 		if (duration <= 0 || prefersReducedMotion.current || !atTop) return { duration: 0 };
 		if (row.parentElement && !shownLists.has(row.parentElement)) {
@@ -306,11 +332,22 @@
 		// coming down: one transform, where growing the row would lay out and paint the list
 		// on every frame. Added to the list's other slides, so arrivals during one stack.
 		const height = row.offsetHeight;
-		if (height > 0) {
+		if (height > 0 && (!threaded || index <= MAX_HELD_ROWS)) {
+			const timing = { duration, easing: CUBIC_OUT, composite: 'add' } as const;
 			row.parentElement?.animate(
 				[{ transform: `translateY(${-height}px)` }, { transform: 'translateY(0)' }],
-				{ duration, easing: CUBIC_OUT, composite: 'add' }
+				timing
 			);
+			if (threaded) {
+				// The row came in under its thread's earlier posts, which it pushes nowhere: they
+				// and the row itself (which fades in where it stands) take the opposite slide, so
+				// only the rows below come down. Still one transform on the list, and one on each
+				// of the few rows above.
+				const held = [{ transform: `translateY(${height}px)` }, { transform: 'translateY(0)' }];
+				for (let above: Element | null = row; above; above = above.previousElementSibling) {
+					above.animate(held, timing);
+				}
+			}
 		}
 		return { duration, easing: cubicOut, css: (t) => `opacity: ${t};` };
 	}
@@ -342,15 +379,20 @@
 		>
 			<PostMenu {items}>
 				{#snippet children({ props })}
-					<ol {...props} class="divide-y divide-border outline-none">
+					<ol {...props} class="outline-none">
 						<!-- `|global` plays the intro when the list itself is created, too: the first page. -->
-						{#each items as item, index (item.id)}
+						{#each rows.items as item, index (item.id)}
+							{@const place = rows.places.get(item.id)}
+							<!-- A rule under every row but the last, and none inside a thread. -->
 							<li
-								class="hover:bg-accent/40"
+								class={[
+									'hover:bg-accent/40',
+									!threadGoesOn(place) && 'border-b border-border last:border-b-0'
+								]}
 								aria-posinset={index + 1}
 								aria-setsize={live.hasMore ? -1 : items.length}
 								data-id={item.id}
-								in:arrive|global={{ duration: arrivalMs, index }}
+								in:arrive|global={{ duration: arrivalMs, index, threaded: continuesThread(place) }}
 								{@attach trackRow}
 							>
 								<FeedRow
@@ -358,6 +400,7 @@
 									{feed}
 									{options}
 									renderer={renderer.item}
+									thread={place}
 									{proximity}
 									eager={startsNear(index)}
 									{nativeAnchoring}

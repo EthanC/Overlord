@@ -21,5 +21,6 @@ export default defineSource<XPost>({
 			default: false
 		},
 		STOCK_CARDS
-	]
+	],
+	threads: true
 });

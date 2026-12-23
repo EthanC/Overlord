@@ -1,8 +1,9 @@
 // Marking, in a post, the words its feed's source found it by (`Feed.match_terms`, from
 // `Source::match_terms` on the server): the spans of formatted text (`rich-text.ts`) are cut at
 // the edges of each match, and the pieces inside one are marked (`ShownSpan.match`), which
-// `RichSpans` shows as a `Mark`; a plain text (a name, a handle) is cut the same way
-// (`markText`, shown by `MarkedText`). Pure, so it is unit-tested.
+// `RichSpans` shows as a `Mark`; a plain text is cut the same way (a name by `markText`, a
+// handle, whose words are written together, by `markHandle`; both shown by `MarkedText`). Pure,
+// so it is unit-tested.
 
 import type { ShownBlock, ShownSpan } from './rich-text';
 
@@ -10,6 +11,11 @@ import type { ShownBlock, ShownSpan } from './rich-text';
 export interface TermMatcher {
 	/** Global, so only for `matchAll`, which copies it and leaves its `lastIndex` alone. */
 	readonly pattern: RegExp;
+	/**
+	 * The same for a handle with its `@` (`handlePattern`); none when no term can be in one.
+	 * Global too.
+	 */
+	readonly handles: RegExp | undefined;
 }
 
 /** Most term lists a matcher is kept for: a dashboard's searches, with room to spare. */
@@ -46,12 +52,36 @@ function termPattern(term: string): string {
 	return `${before}${hash}${body}${after}`;
 }
 
+/** A term with fewer letters than this is found in a handle as a whole word only. */
+const MIN_INSIDE_HANDLE = 3;
+
+/**
+ * The pattern of one term in a handle with its `@`, or `undefined` for a term no handle holds
+ * (a hashtag, a cashtag). A handle's words are written together, so a term is found anywhere in
+ * it (`rust` in "@rustlang", and in "@trusty": nothing tells where a word ends there), and a
+ * phrase with its words run together or joined by `_`. A mention is the whole handle, and so is
+ * a term too short to mean anything inside another word (`ai` in "@brain").
+ */
+function handlePattern(term: string): string | undefined {
+	const first = term[0] ?? '';
+	if (first === '#' || first === '$') return undefined;
+	const words = term.split(/\s+/);
+	if (first === '@' || Array.from(words.join('')).length < MIN_INSIDE_HANDLE) {
+		return termPattern(term);
+	}
+	return words.map(escaped).join('_*');
+}
+
+/** One pattern that finds any of `patterns`, the first of them where several start together. */
+const anyOf = (patterns: string[]) => new RegExp(patterns.join('|'), 'giu');
+
 /**
  * A matcher of `terms` (a feed's `match_terms`), or `undefined` when there is nothing to find.
  * A term is found in any case and only as whole words: `rust` in "Rust!" and "#rust", not in
  * "trust". A phrase's words may be apart by any whitespace or a dash, as X reads them. Where
- * two terms match at the same place the longer one wins. The matcher of a list is made once and kept, so every row of a
- * feed shares one.
+ * two terms match at the same place the longer one wins. In a handle a term is found by
+ * `handlePattern`'s rules instead. The matcher of a list is made once and kept, so every row
+ * of a feed shares one.
  */
 export function termMatcher(terms: readonly string[] | null | undefined): TermMatcher | undefined {
 	if (!Array.isArray(terms)) return undefined;
@@ -63,33 +93,37 @@ export function termMatcher(terms: readonly string[] | null | undefined): TermMa
 		const text = typeof term === 'string' ? term.trim() : '';
 		if (text) wanted.add(text);
 	}
-	const patterns = Array.from(wanted)
-		.toSorted((a, b) => b.length - a.length)
-		.map(termPattern);
+	const sorted = Array.from(wanted).toSorted((a, b) => b.length - a.length);
+	const inHandles = sorted.map(handlePattern).filter((pattern) => pattern !== undefined);
 	const matcher =
-		patterns.length > 0 ? { pattern: new RegExp(patterns.join('|'), 'giu') } : undefined;
+		sorted.length > 0
+			? {
+					pattern: anyOf(sorted.map(termPattern)),
+					handles: inHandles.length > 0 ? anyOf(inHandles) : undefined
+				}
+			: undefined;
 
 	if (matchers.size >= MAX_MATCHERS) matchers.clear();
 	matchers.set(key, matcher);
 	return matcher;
 }
 
-/** Where `matcher` finds its terms in `text`: `[start, end)` pairs, in order, apart. */
-function ranges(text: string, matcher: TermMatcher): [number, number][] {
+/** Where `pattern` (a matcher's) finds terms in `text`: `[start, end)` pairs, in order, apart. */
+function ranges(text: string, pattern: RegExp): [number, number][] {
 	const found: [number, number][] = [];
-	for (const match of text.matchAll(matcher.pattern)) {
+	for (const match of text.matchAll(pattern)) {
 		found.push([match.index, match.index + match[0].length]);
 	}
 	return found;
 }
 
 /**
- * `run` (spans next to each other, none of them code) with the matches in its text marked.
- * The text is matched as one, so a phrase is found across a change of format (a link in it).
- * `undefined` when nothing matches.
+ * `run` (spans next to each other, none of them code) with what `pattern` (a matcher's) finds
+ * in its text marked. The text is matched as one, so a phrase is found across a change of
+ * format (a link in it). `undefined` when nothing matches.
  */
-function markRun(run: readonly ShownSpan[], matcher: TermMatcher): ShownSpan[] | undefined {
-	const found = ranges(run.map((span) => span.text).join(''), matcher);
+function markRun(run: readonly ShownSpan[], pattern: RegExp): ShownSpan[] | undefined {
+	const found = ranges(run.map((span) => span.text).join(''), pattern);
 	if (found.length === 0) return undefined;
 	const out: ShownSpan[] = [];
 	let offset = 0;
@@ -124,11 +158,19 @@ export interface TextPiece {
 }
 
 /**
- * `text` (a name, a handle with its `@`) cut at the edges of what `matcher` finds in it, the
- * pieces inside a match marked. `undefined` when it finds nothing.
+ * `text` (a name) cut at the edges of what `matcher` finds in it, the pieces inside a match
+ * marked. `undefined` when it finds nothing.
  */
 export function markText(text: string, matcher: TermMatcher): TextPiece[] | undefined {
-	return markRun([{ text }], matcher);
+	return markRun([{ text }], matcher.pattern);
+}
+
+/**
+ * `handle` (with its `@`) cut like `markText`'s text, a term found inside it too
+ * (`handlePattern`). `undefined` when nothing is found.
+ */
+export function markHandle(handle: string, matcher: TermMatcher): TextPiece[] | undefined {
+	return matcher.handles ? markRun([{ text: handle }], matcher.handles) : undefined;
 }
 
 /** `spans` with the matches marked; the same array when nothing matches. Code is left alone. */
@@ -138,7 +180,7 @@ function markSpans(spans: ShownSpan[], matcher: TermMatcher): ShownSpan[] {
 	let run: ShownSpan[] = [];
 	const flush = () => {
 		if (run.length === 0) return;
-		const marked = markRun(run, matcher);
+		const marked = markRun(run, matcher.pattern);
 		if (marked) changed = true;
 		out.push(...(marked ?? run));
 		run = [];

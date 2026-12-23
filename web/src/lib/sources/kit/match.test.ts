@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { markMatches, markText, termMatcher } from './match';
+import { markHandle, markMatches, markText, termMatcher } from './match';
 import { feedText, type ShownBlock, type ShownSpan } from './rich-text';
 
 /** The spans of `blocks`' first block, each as its text, in `[brackets]` when marked. */
@@ -45,16 +45,117 @@ describe('markText', () => {
 		]);
 	});
 
-	it('finds a word in a handle, and a mention as the handle', () => {
-		const matcher = termMatcher(['rust', '@cern'])!;
-		expect(markText('@rust', matcher)).toEqual([{ text: '@' }, { text: 'rust', match: true }]);
-		expect(markText('@CERN', matcher)).toEqual([{ text: '@CERN', match: true }]);
-		expect(markText('@rust_lang', matcher)).toBeUndefined();
+	it('finds whole words only', () => {
+		const matcher = termMatcher(['rust', 'open source'])!;
+		expect(markText('Rustacean, trusty', matcher)).toBeUndefined();
+		expect(markText('rust_lang', matcher)).toBeUndefined();
+		expect(markText('OpenSource', matcher)).toBeUndefined();
 	});
 
 	it('is none for a text without a match', () => {
 		expect(markText('Ada Byte', termMatcher(['rust'])!)).toBeUndefined();
 		expect(markText('', termMatcher(['rust'])!)).toBeUndefined();
+	});
+});
+
+describe('markHandle', () => {
+	it('finds a word anywhere in a handle', () => {
+		const matcher = termMatcher(['rust'])!;
+		expect(markHandle('@rust', matcher)).toEqual([{ text: '@' }, { text: 'rust', match: true }]);
+		expect(markHandle('@rustlang', matcher)).toEqual([
+			{ text: '@' },
+			{ text: 'rust', match: true },
+			{ text: 'lang' }
+		]);
+		expect(markHandle('@the_rust_dev', matcher)).toEqual([
+			{ text: '@the_' },
+			{ text: 'rust', match: true },
+			{ text: '_dev' }
+		]);
+		expect(markHandle('@TheRustDev', matcher)).toEqual([
+			{ text: '@The' },
+			{ text: 'Rust', match: true },
+			{ text: 'Dev' }
+		]);
+		// Nothing tells where a handle's words end.
+		expect(markHandle('@trusty', matcher)).toEqual([
+			{ text: '@t' },
+			{ text: 'rust', match: true },
+			{ text: 'y' }
+		]);
+	});
+
+	it('finds every term in it, the longer one where two start together', () => {
+		const matcher = termMatcher(['rust', 'rustlang', 'dev'])!;
+		expect(markHandle('@rustlang_dev', matcher)).toEqual([
+			{ text: '@' },
+			{ text: 'rustlang', match: true },
+			{ text: '_' },
+			{ text: 'dev', match: true }
+		]);
+	});
+
+	it('finds a phrase with its words run together or joined by underscores', () => {
+		const matcher = termMatcher(['open source'])!;
+		expect(markHandle('@OpenSource', matcher)).toEqual([
+			{ text: '@' },
+			{ text: 'OpenSource', match: true }
+		]);
+		expect(markHandle('@open_source_dev', matcher)).toEqual([
+			{ text: '@' },
+			{ text: 'open_source', match: true },
+			{ text: '_dev' }
+		]);
+		expect(markHandle('@open_the_source', matcher)).toBeUndefined();
+	});
+
+	it('finds a mention as the whole handle only', () => {
+		const matcher = termMatcher(['@cern'])!;
+		expect(markHandle('@CERN', matcher)).toEqual([{ text: '@CERN', match: true }]);
+		expect(markHandle('@cern_lab', matcher)).toBeUndefined();
+		expect(markHandle('@concern', matcher)).toBeUndefined();
+		// Beside the word, the mention is the longer term.
+		const both = termMatcher(['rust', '@rust'])!;
+		expect(markHandle('@rust', both)).toEqual([{ text: '@rust', match: true }]);
+		expect(markHandle('@rustlang', both)).toEqual([
+			{ text: '@' },
+			{ text: 'rust', match: true },
+			{ text: 'lang' }
+		]);
+	});
+
+	it('finds a term of one or two letters as a whole word only', () => {
+		const matcher = termMatcher(['ai', 'x', 'a b'])!;
+		expect(markHandle('@AI', matcher)).toEqual([{ text: '@' }, { text: 'AI', match: true }]);
+		expect(markHandle('@x', matcher)).toEqual([{ text: '@' }, { text: 'x', match: true }]);
+		expect(markHandle('@brain', matcher)).toBeUndefined();
+		expect(markHandle('@max', matcher)).toBeUndefined();
+		expect(markHandle('@ai_news', matcher)).toBeUndefined();
+		expect(markHandle('@ab', matcher)).toBeUndefined();
+	});
+
+	it('finds no hashtag and no cashtag in a handle', () => {
+		const matcher = termMatcher(['#rust', '$tsla'])!;
+		expect(matcher.handles).toBeUndefined();
+		expect(markHandle('@rust', matcher)).toBeUndefined();
+		expect(markHandle('@tsla', matcher)).toBeUndefined();
+		// Nor where other terms may be in one.
+		expect(markHandle('@rust', termMatcher(['#rust', 'tokio'])!)).toBeUndefined();
+	});
+
+	it('reads a term as text, not as a pattern', () => {
+		const matcher = termMatcher(['a.b', 'r.st'])!;
+		expect(markHandle('@rust', matcher)).toBeUndefined();
+		expect(markHandle('@a.b.example', matcher)).toEqual([
+			{ text: '@' },
+			{ text: 'a.b', match: true },
+			{ text: '.example' }
+		]);
+	});
+
+	it('is none for a handle without a match', () => {
+		expect(markHandle('@adabyte', termMatcher(['rust'])!)).toBeUndefined();
+		expect(markHandle('', termMatcher(['rust'])!)).toBeUndefined();
 	});
 });
 

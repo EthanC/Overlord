@@ -121,7 +121,7 @@
 								class="-mb-1 hidden truncate pb-1 text-xs text-muted-foreground hover:underline @3xs:inline"
 							>
 								{#if highlight}
-									<MarkedText text={`@${author.handle}`} {highlight} />
+									<MarkedText text={`@${author.handle}`} {highlight} handle />
 								{:else}
 									@{author.handle}
 								{/if}

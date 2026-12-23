@@ -115,8 +115,10 @@ describe('Post', () => {
 			// The text.
 			'Rust',
 			'open-source',
-			// The quoted post's author, then its text; `@open_source` is another word.
+			// The quoted post's author's name and handle, whose words an underscore joins, then
+			// its text.
 			'Grace',
+			'open_source',
 			'open source',
 			// The post that one quotes.
 			'Rust'

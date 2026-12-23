@@ -94,7 +94,7 @@
 					{#if author.handle}
 						<span class="-mb-1 truncate pb-1 text-xs text-muted-foreground hover:underline">
 							{#if highlight}
-								<MarkedText text={`@${author.handle}`} {highlight} />
+								<MarkedText text={`@${author.handle}`} {highlight} handle />
 							{:else}
 								@{author.handle}
 							{/if}

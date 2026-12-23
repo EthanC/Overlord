@@ -1842,8 +1842,14 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     so a phrase is found across a link, and cuts its spans at the edges of each match
     (`ShownSpan.match`), which `RichSpans` shows as a `kit/Mark.svelte`, the one place the
     look is set: a `<mark>` with a blue fill (`bg-info/40`) under `foreground` text, without
-    padding, so rows are laid out the same with the switch on or off. A name or handle is cut
-    the same way (`markText`) and shown by `kit/MarkedText.svelte`, which `Post` and
+    padding, so rows are laid out the same with the switch on or off. A name is cut the same
+    way (`markText`). A handle's words are written together, so it has rules of its own
+    (`markHandle`; the matcher's second RegExp, `handles`, made by `handlePattern`): a term of
+    three letters or more is found anywhere in it (`rust` in "@rustlang" and "@the_rust_dev",
+    and in "@trusty" too, since nothing tells where a word ends there), a phrase with its words
+    run together or joined by `_` ("@OpenSource", "@open_source"), a shorter term (`ai`) and an
+    `@mention` as the whole handle only, and a `#hashtag` or `$cashtag` never. Both are shown by
+    `kit/MarkedText.svelte` (its `handle` says which), which `Post` and
     `QuotedPost` use only when they have a matcher. X matches more than a post shows (other
     forms of a word, accents, link addresses), so a post may have no mark; a search of
     filters alone marks nothing.

@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use super::{
     article::article_text,
+    image::original,
     stream,
     text::{TextContext, feed_text},
     tweet::{
@@ -20,10 +21,6 @@ use crate::sources::{
     FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost,
     FeedText, FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
 };
-
-/// Videos play inline in small tiles: take the best MP4 up to this bitrate
-/// (about 720p on X), in bits per second.
-const MAX_VIDEO_BITRATE: u64 = 2_500_000;
 
 /// A post on X. For a repost it is the original post, with `repost` naming
 /// who reposted it.
@@ -258,13 +255,14 @@ fn person(name: &str, handle: &str) -> FeedUser {
     }
 }
 
-/// X's 48 px `_normal` avatar as its 400 px rendition: sharp at any size the
-/// feed shows it, and in the media viewer.
+/// X's 48 px `_normal` avatar as the picture the account uploaded: the same
+/// address without the size's suffix. (X answers 404 to `name=orig` on a
+/// profile picture, so `original` leaves these alone.)
 fn avatar(url: &str) -> Option<String> {
     let url = http(url)?;
     Some(match url.rsplit_once("_normal") {
         Some((start, end)) if end.is_empty() || end.starts_with('.') => {
-            format!("{start}_400x400{end}")
+            format!("{start}{end}")
         }
         _ => url,
     })
@@ -326,10 +324,10 @@ fn reply(tweet: &Tweet) -> Option<FeedReply> {
     Some(FeedReply::new([to]).url(format!("https://x.com/{path}/status/{parent}")))
 }
 
-/// `photo` as a picture, with its size when X gives it; none without an
-/// `http(s)` address.
+/// `photo` as a picture at its original size, with that size when X gives it;
+/// none without an `http(s)` address.
 fn picture(photo: &Photo) -> Option<FeedImage> {
-    let image = FeedImage::new(http(&photo.url)?);
+    let image = FeedImage::new(original(&http(&photo.url)?));
     Some(match (photo.width, photo.height) {
         (Some(width), Some(height)) => image.size(width, height),
         _ => image,
@@ -356,17 +354,13 @@ fn media(media: &Media) -> Vec<FeedMedia> {
         }))
     });
     let videos = media.videos.iter().filter_map(|video| {
-        let mut mp4: Vec<_> = video
+        // The best file X has: the MP4 of the highest bitrate (the playlists are
+        // HLS, which is played only as a stream).
+        let best = video
             .variants
             .iter()
             .filter(|variant| variant.content_type == "video/mp4" && http(&variant.url).is_some())
-            .collect();
-        mp4.sort_by_key(|variant| variant.bitrate);
-        let best = mp4
-            .iter()
-            .rev()
-            .find(|variant| variant.bitrate <= MAX_VIDEO_BITRATE)
-            .or(mp4.first())?;
+            .max_by_key(|variant| variant.bitrate)?;
         let mut out = clip(
             &best.url,
             &video.thumbnail_url,
@@ -406,7 +400,7 @@ fn clip(
 ) -> FeedVideo {
     let mut video = FeedVideo::new(url);
     if let Some(poster) = http(poster) {
-        video = video.poster(poster);
+        video = video.poster(original(&poster));
     }
     sized(video, size, alt_text)
 }
@@ -487,7 +481,7 @@ fn article(tweet: &Tweet) -> Option<FeedQuote> {
         .or_else(|| filled(&article.preview_text).map(FeedText::from));
     let cover = article.cover_media.as_ref().and_then(|cover| {
         let info = &cover.media_info;
-        let image = FeedImage::new(http(&info.original_img_url)?);
+        let image = FeedImage::new(original(&http(&info.original_img_url)?));
         Some(match (info.original_img_width, info.original_img_height) {
             (Some(width), Some(height)) => image.size(width, height),
             _ => image,
@@ -841,7 +835,7 @@ pub(super) fn playing_quote(playing: &Playing) -> Option<FeedQuote> {
         };
         video = sized(video, size, &None);
         if let Some(poster) = cover.as_ref().and_then(|cover| http(&cover.url)) {
-            video = video.poster(poster);
+            video = video.poster(original(&poster));
         }
     }
     let count = |count: Option<i64>| count.and_then(|count| u64::try_from(count).ok());
@@ -1013,7 +1007,7 @@ mod tests {
                 "author": {
                     "name": "Ada Byte",
                     "handle": "adabyte",
-                    "avatar": "https://pbs.twimg.com/profile_images/42/ada_400x400.jpg",
+                    "avatar": "https://pbs.twimg.com/profile_images/42/ada.jpg",
                     "url": "https://x.com/adabyte",
                     "badges": [{"label": "Verified", "icon": "check", "tone": "info"}]
                 },
@@ -1041,12 +1035,12 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&post.media).unwrap(),
             json!([
-                {"type": "image", "url": "https://pbs.twimg.com/media/a.jpg", "width": 1600, "height": 900, "alt": "A harbour at dusk"},
-                {"type": "video", "url": "https://video.twimg.com/ext_tw_video/1/vid/1280x720/b.mp4",
-                    "poster": "https://pbs.twimg.com/ext_tw_video_thumb/1/img/b.jpg",
+                {"type": "image", "url": "https://pbs.twimg.com/media/a.jpg?name=orig", "width": 1600, "height": 900, "alt": "A harbour at dusk"},
+                {"type": "video", "url": "https://video.twimg.com/ext_tw_video/1/vid/1920x1080/b.mp4",
+                    "poster": "https://pbs.twimg.com/ext_tw_video_thumb/1/img/b.jpg?name=orig",
                     "width": 1920, "height": 1080, "duration": 12.5},
                 {"type": "video", "url": "https://video.twimg.com/tweet_video/c.mp4",
-                    "poster": "https://pbs.twimg.com/tweet_video_thumb/c.jpg", "width": 480, "height": 270,
+                    "poster": "https://pbs.twimg.com/tweet_video_thumb/c.jpg?name=orig", "width": 480, "height": 270,
                     "loop": true}
             ])
         );
@@ -1113,7 +1107,7 @@ mod tests {
                 "to": [{
                     "name": "Grace Loop",
                     "handle": "graceloop",
-                    "avatar": "https://pbs.twimg.com/profile_images/7/grace_400x400.png",
+                    "avatar": "https://pbs.twimg.com/profile_images/7/grace.png",
                     "url": "https://x.com/graceloop"
                 }],
                 "url": "https://x.com/graceloop/status/1899999999999999999"
@@ -1201,7 +1195,7 @@ mod tests {
             json!({
                 "author": {
                     "name": "Grace Loop", "handle": "graceloop",
-                    "avatar": "https://pbs.twimg.com/profile_images/7/grace_400x400.png",
+                    "avatar": "https://pbs.twimg.com/profile_images/7/grace.png",
                     "url": "https://x.com/graceloop",
                     "badges": [
                         {"label": "Verified organization", "icon": "check", "tone": "warning"},
@@ -1246,7 +1240,7 @@ mod tests {
             json!({
                 "author": {
                     "name": "Lin Ker", "handle": "linker",
-                    "avatar": "https://pbs.twimg.com/profile_images/11/lin_400x400.jpg",
+                    "avatar": "https://pbs.twimg.com/profile_images/11/lin.jpg",
                     "url": "https://x.com/linker"
                 },
                 "published_at": "2026-11-30T20:00:00Z",
@@ -1300,7 +1294,7 @@ mod tests {
                 "title": "Release notes",
                 "description": "Everything that changed.",
                 "site_name": "blog.example.com",
-                "image": {"url": "https://pbs.twimg.com/card_img/1/cover.jpg"}
+                "image": {"url": "https://pbs.twimg.com/card_img/1/cover.jpg?name=orig"}
             })
         );
         assert_eq!(post.poll, None);
@@ -1392,7 +1386,7 @@ mod tests {
             json!({
                 "author": {
                     "name": "Ada Byte", "handle": "adabyte",
-                    "avatar": "https://pbs.twimg.com/profile_images/42/ada_400x400.jpg",
+                    "avatar": "https://pbs.twimg.com/profile_images/42/ada.jpg",
                     "url": "https://x.com/adabyte",
                     "badges": [{"label": "Verified", "icon": "check", "tone": "info"}]
                 },
@@ -1411,7 +1405,7 @@ mod tests {
                         {"text": "on sale", "link": "https://shop.example.com/kb"}
                     ]}]]}
                 ],
-                "media": [{"type": "image", "url": "https://pbs.twimg.com/media/cover.jpg", "width": 750, "height": 300}],
+                "media": [{"type": "image", "url": "https://pbs.twimg.com/media/cover.jpg?name=orig", "width": 750, "height": 300}],
                 "url": "https://x.com/adabyte/article/2100000000000000001"
             })
         );
@@ -1454,35 +1448,43 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_best_video_up_to_the_bitrate_cap() {
+    fn picks_the_best_video_file() {
         let media: Media = serde_json::from_value(json!({
             "videos": [{
                 "thumbnailUrl": "https://pbs.twimg.com/t.jpg",
                 "duration": 0,
                 "variants": [
                     {"contentType": "application/x-mpegURL", "bitrate": 0, "url": "https://video.twimg.com/pl.m3u8"},
+                    {"contentType": "video/mp4", "bitrate": 832000, "url": "https://video.twimg.com/360.mp4"},
                     {"contentType": "video/mp4", "bitrate": 10368000, "url": "https://video.twimg.com/1080.mp4"},
                     {"contentType": "video/mp4", "bitrate": 5000000, "url": "https://video.twimg.com/900.mp4"}
                 ]
             }]
         }))
         .unwrap();
-        // Nothing fits the cap: the smallest MP4, never the playlist.
+        // The MP4 of the highest bitrate, never the playlist.
         assert_eq!(
             serde_json::to_value(super::media(&media)).unwrap(),
-            json!([{"type": "video", "url": "https://video.twimg.com/900.mp4", "poster": "https://pbs.twimg.com/t.jpg"}])
+            json!([{"type": "video", "url": "https://video.twimg.com/1080.mp4", "poster": "https://pbs.twimg.com/t.jpg"}])
         );
     }
 
     #[test]
-    fn avatars_use_the_large_rendition() {
+    fn avatars_are_the_original_picture() {
         assert_eq!(
             avatar("https://pbs.twimg.com/profile_images/1/a_normal.jpg").unwrap(),
-            "https://pbs.twimg.com/profile_images/1/a_400x400.jpg"
+            "https://pbs.twimg.com/profile_images/1/a.jpg"
         );
         assert_eq!(
             avatar("https://pbs.twimg.com/profile_images/1/a_normal").unwrap(),
-            "https://pbs.twimg.com/profile_images/1/a_400x400"
+            "https://pbs.twimg.com/profile_images/1/a"
+        );
+        assert_eq!(
+            avatar(
+                "https://abs.twimg.com/sticky/default_profile_images/default_profile_normal.png"
+            )
+            .unwrap(),
+            "https://abs.twimg.com/sticky/default_profile_images/default_profile.png"
         );
         assert_eq!(
             avatar("https://pbs.twimg.com/profile_images/1/not_normal_at_all.jpg").unwrap(),
@@ -1586,7 +1588,7 @@ mod tests {
             json!({
                 "author": {
                     "name": "Whales", "handle": "whales",
-                    "avatar": "https://pbs.twimg.com/profile_images/7/w_400x400.jpg",
+                    "avatar": "https://pbs.twimg.com/profile_images/7/w.jpg",
                     "url": "https://x.com/whales"
                 },
                 "kind": "broadcast",

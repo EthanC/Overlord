@@ -144,7 +144,7 @@
 						<button
 							{...props}
 							class={[
-								'group relative min-h-0 min-w-0 overflow-hidden bg-muted outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
+								'relative min-h-0 min-w-0 overflow-hidden bg-muted outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
 								// The "+N" tile opens the rest of the gallery rather than enlarging one picture.
 								more > 0 || reveals ? 'cursor-pointer' : 'cursor-zoom-in',
 								hide && 'explicit-box'
@@ -172,7 +172,10 @@
 									referrerpolicy="no-referrer"
 									draggable="false"
 									class={[
-										'size-full object-cover transition-opacity group-hover:opacity-90',
+										// Nothing of the picture answers the pointer (the cursor does): an
+										// opacity dims a post's media, and fading one has the browser draw the
+										// picture on a layer of its own, where it is scaled differently.
+										'size-full object-cover',
 										// Scaled, so the tile clips the blur's soft edge.
 										hide && 'scale-140 explicit-veil'
 									]}

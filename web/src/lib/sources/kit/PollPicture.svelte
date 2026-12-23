@@ -57,7 +57,7 @@
 			decoding="async"
 			referrerpolicy="no-referrer"
 			draggable="false"
-			class="size-full object-cover transition-opacity hover:opacity-90"
+			class="size-full object-cover"
 			onerror={() => (failedUrl = image.url)}
 		/>
 	</button>

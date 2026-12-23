@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     RATE_LIMITED, TrendsOutcome, TrendsRequest, XApi,
+    image::original,
     pace::{AUTO, AUTO_HELP, Schedule},
     places::PLACES,
     tweet::{lenient, nullable},
@@ -266,25 +267,11 @@ impl Trend {
         Some(FeedText::rich(spans))
     }
 
-    /// A story's picture, at the size X serves for thumbnails.
+    /// A story's picture, at its original size.
     fn thumbnail(&self) -> Option<String> {
         let src = self.thumbnail_image.as_ref()?.original_img_url.as_deref()?;
-        let mut url = Url::parse(src.trim()).ok()?;
-        if !matches!(url.scheme(), "http" | "https") {
-            return None;
-        }
-        if url.host_str() == Some("pbs.twimg.com") {
-            let pairs: Vec<(String, String)> = url
-                .query_pairs()
-                .filter(|(key, _)| key != "name")
-                .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                .collect();
-            url.query_pairs_mut()
-                .clear()
-                .extend_pairs(pairs)
-                .append_pair("name", "thumb");
-        }
-        Some(url.into())
+        let url = Url::parse(src.trim()).ok()?;
+        matches!(url.scheme(), "http" | "https").then(|| original(url.as_str()))
     }
 }
 
@@ -545,7 +532,7 @@ mod tests {
         assert_eq!(
             story.media,
             Some(ListMedia::Image(ListImage::new(
-                "https://pbs.twimg.com/media/HZZz72RWwAALT7V.jpg?name=thumb"
+                "https://pbs.twimg.com/media/HZZz72RWwAALT7V.jpg?name=orig"
             )))
         );
     }

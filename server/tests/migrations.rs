@@ -1,5 +1,6 @@
 //! Migrations that move data, run against rows as an older schema held them.
 
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -141,5 +142,162 @@ async fn obsidian_default_leaves_existing_dashboards(pool: PgPool) {
             .await
             .unwrap();
         assert_eq!(found, expected);
+    }
+}
+
+/// `0006_x_original_pictures`: the pictures of stored X posts become the originals, as the
+/// X sources now store them; nothing else in a payload changes, nor another source's.
+#[sqlx::test(migrations = false)]
+async fn stored_x_pictures_become_originals(pool: PgPool) {
+    for migration in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_one_grid.sql"),
+        include_str!("../migrations/0003_blur_explicit.sql"),
+        include_str!("../migrations/0004_translate_posts.sql"),
+        include_str!("../migrations/0005_obsidian_default.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    }
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A post as the X sources stored it before, and as they store it now.
+    let before = json!({
+        "author": {
+            "name": "Ada Byte", "handle": "adabyte", "url": "https://x.com/adabyte",
+            "avatar": "https://pbs.twimg.com/profile_images/42/ada_400x400.jpg"
+        },
+        "url": "https://x.com/adabyte/status/1",
+        "reply": {"to": [
+            {"name": "Grace", "avatar": "https://pbs.twimg.com/profile_images/7/grace_400x400.png"},
+            {"name": "New", "avatar": "https://abs.twimg.com/sticky/default_profile_images/default_profile_400x400.png"},
+            {"name": "Odd", "avatar": "https://pbs.twimg.com/profile_images/9/odd_400x400"}
+        ]},
+        // An address in the text is the post's own words.
+        "body": [
+            {"text": "see https://pbs.twimg.com/media/told.jpg"},
+            {"text": "this", "link": "https://pbs.twimg.com/media/linked.jpg"},
+            {"text": "\"url\": \"https://pbs.twimg.com/media/quoted.jpg\""}
+        ],
+        "media": [
+            {"type": "image", "url": "https://pbs.twimg.com/media/a.jpg", "width": 4096, "height": 2730},
+            {"type": "image", "url": "https://pbs.twimg.com/media/b.png"},
+            {"type": "image", "url": "https://pbs.twimg.com/media/c?format=jpg&name=small"},
+            {"type": "image", "url": "https://pbs.twimg.com/media/d.jpg?name=orig"},
+            {"type": "video", "url": "https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/e.mp4?tag=12",
+                "poster": "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/e.jpg"},
+            {"type": "video", "url": "https://video.twimg.com/amplify_video/2/vid/avc1/720x720/f.mp4",
+                "poster": "https://pbs.twimg.com/amplify_video_thumb/2/img/f.jpg"},
+            {"type": "video", "url": "https://video.twimg.com/tweet_video/g.mp4", "loop": true,
+                "poster": "https://pbs.twimg.com/tweet_video_thumb/g.jpg"},
+            {"type": "video", "url": "/api/v1/media/x/28_1", "stream": true,
+                "poster": "https://pbs.twimg.com/media/h.jpg?name=orig"}
+        ],
+        "link_preview": {
+            "url": "https://blog.example.com/release",
+            "image": {"url": "https://pbs.twimg.com/card_img/1/cover?format=jpg&name=800x419"}
+        },
+        "quote": {
+            "author": {"name": "Lin", "avatar": "https://pbs.twimg.com/profile_images/11/lin_400x400.jpeg"},
+            "media": [{"type": "image", "url": "https://pbs.twimg.com/media/i.jpg"}],
+            "quote": {
+                "author": {"name": "Kay", "avatar": "https://example.com/kay_400x400.jpg"},
+                "media": [{"type": "image", "url": "https://example.com/media/j.jpg"}]
+            }
+        }
+    });
+    let after = json!({
+        "author": {
+            "name": "Ada Byte", "handle": "adabyte", "url": "https://x.com/adabyte",
+            "avatar": "https://pbs.twimg.com/profile_images/42/ada.jpg"
+        },
+        "url": "https://x.com/adabyte/status/1",
+        "reply": {"to": [
+            {"name": "Grace", "avatar": "https://pbs.twimg.com/profile_images/7/grace.png"},
+            {"name": "New", "avatar": "https://abs.twimg.com/sticky/default_profile_images/default_profile.png"},
+            {"name": "Odd", "avatar": "https://pbs.twimg.com/profile_images/9/odd"}
+        ]},
+        "body": [
+            {"text": "see https://pbs.twimg.com/media/told.jpg"},
+            {"text": "this", "link": "https://pbs.twimg.com/media/linked.jpg"},
+            {"text": "\"url\": \"https://pbs.twimg.com/media/quoted.jpg\""}
+        ],
+        "media": [
+            {"type": "image", "url": "https://pbs.twimg.com/media/a.jpg?name=orig", "width": 4096, "height": 2730},
+            {"type": "image", "url": "https://pbs.twimg.com/media/b.png?name=orig"},
+            {"type": "image", "url": "https://pbs.twimg.com/media/c?format=jpg&name=orig"},
+            {"type": "image", "url": "https://pbs.twimg.com/media/d.jpg?name=orig"},
+            {"type": "video", "url": "https://video.twimg.com/ext_tw_video/1/pu/vid/1280x720/e.mp4?tag=12",
+                "poster": "https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/e.jpg?name=orig"},
+            {"type": "video", "url": "https://video.twimg.com/amplify_video/2/vid/avc1/720x720/f.mp4",
+                "poster": "https://pbs.twimg.com/amplify_video_thumb/2/img/f.jpg?name=orig"},
+            {"type": "video", "url": "https://video.twimg.com/tweet_video/g.mp4", "loop": true,
+                "poster": "https://pbs.twimg.com/tweet_video_thumb/g.jpg?name=orig"},
+            {"type": "video", "url": "/api/v1/media/x/28_1", "stream": true,
+                "poster": "https://pbs.twimg.com/media/h.jpg?name=orig"}
+        ],
+        "link_preview": {
+            "url": "https://blog.example.com/release",
+            "image": {"url": "https://pbs.twimg.com/card_img/1/cover?format=jpg&name=orig"}
+        },
+        "quote": {
+            "author": {"name": "Lin", "avatar": "https://pbs.twimg.com/profile_images/11/lin.jpeg"},
+            "media": [{"type": "image", "url": "https://pbs.twimg.com/media/i.jpg?name=orig"}],
+            "quote": {
+                "author": {"name": "Kay", "avatar": "https://example.com/kay_400x400.jpg"},
+                "media": [{"type": "image", "url": "https://example.com/media/j.jpg"}]
+            }
+        }
+    });
+
+    let mut stored = Vec::new();
+    for (source, payload) in [
+        ("x_search", &before),
+        ("x_home", &before),
+        // Not X's: whatever it holds stays.
+        ("demo", &before),
+        // Nothing of X's pictures in it.
+        (
+            "x_search",
+            &json!({"author": {"name": "Plain"}, "body": "No pictures."}),
+        ),
+    ] {
+        let feed = Uuid::now_v7();
+        sqlx::query("INSERT INTO feeds (id, user_id, source, shared) VALUES ($1, $2, $3, false)")
+            .bind(feed)
+            .bind(user)
+            .bind(source)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO feed_items (feed_id, external_id, published_at, payload)
+             VALUES ($1, '1', now(), $2) RETURNING id",
+        )
+        .bind(feed)
+        .bind(payload)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        stored.push(id);
+    }
+
+    let migration = include_str!("../migrations/0006_x_original_pictures.sql");
+    // Applying it to what it has rewritten changes nothing.
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+        let plain = json!({"author": {"name": "Plain"}, "body": "No pictures."});
+        for (id, expected) in stored.iter().zip([&after, &after, &before, &plain]) {
+            let found: Value = sqlx::query_scalar("SELECT payload FROM feed_items WHERE id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(&found, expected);
+        }
     }
 }

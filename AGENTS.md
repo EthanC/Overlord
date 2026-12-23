@@ -140,7 +140,8 @@ server/                      Rust crate `overlord` (lib + bin)
                              a source resolves when it is played), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
-                             often a feed on auto is), stream.rs (where a broadcast plays from)
+                             often a feed on auto is), stream.rs (where a broadcast plays from),
+                             image.rs (the size a picture is asked of X at: the original)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -805,6 +806,21 @@ Rules for source authors:
   `web/static/`); images may also be `data:image/` URLs. `GenericItem` renders such a field
   (or an older `images: Vec<FeedImage>` one) as a gallery with no web code; your own renderer
   uses `kit/Gallery.svelte` (see below).
+- **Media is the original, or the best its upstream has**, everywhere it shows: a gallery's
+  tile, a poster, an avatar, a link preview's or a poll's picture, a list row's picture and
+  the media viewer alike. This is the maker's decision (2026-12-22: "We should be using
+  original (or highest available) images everywhere", video included), taken knowing what it
+  costs. So a source puts in the payload the address of the original, or of the largest size
+  and the highest bitrate upstream offers, never a thumbnail, a "medium" size or a capped
+  bitrate, even for a picture shown 24 px wide. Many upstreams serve a reduced size from the
+  plain address and the original only when asked (X does: see `x/image.rs` under
+  [X sources](#x-sources)): look at what the address returns, by its pixels, before taking
+  it. Give `width` and `height` as the original's. The web app shows the payload's address
+  as it is, in every place: no `srcset` of smaller sizes and no second, lighter address for
+  rows. A source that changes the addresses it stores rewrites the stored ones in a
+  migration (`0006_x_original_pictures`), since stored items are otherwise emitted again
+  only while recent. Say what the change costs (bytes, decode time) when it is made, but do
+  not trade the quality away for it.
 - **Media whose address does not last is resolved when it is played**, not when it is
   emitted: a stored item must hold nothing that goes stale. Give the video the URL
   `/api/v1/media/<name>/<key>` and register a `MediaResolver` (`sources/resolve.rs`) under
@@ -1253,13 +1269,13 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   spans); a place's trends (`tweet_volume`, ranked in the order X gives them) are described
   "11K posts". Their titles link to `x.com/search?q=<name>` (id `trend:<name>`). Stories (no
   rank; `social_context.text`, "16 hours ago · News · 78K posts"; `thumbnail_image`; a
-  `twitter://trending/<id>` link) become rows with the picture (X's `name=thumb` size) and a
-  title linking to `x.com/i/trending/<id>` (id `story:<id>`). No row has buttons. Ranked rows
+  `twitter://trending/<id>` link) become rows with the picture (the original,
+  `image::original`) and a title linking to `x.com/i/trending/<id>` (id `story:<id>`). No row has buttons. Ranked rows
   are sorted by rank; the rest keep X's order. A rate limit is handled as by `x_search`: the
   list stays. The web half is only `sources/x_trends/index.ts` (its icon).
 - **`XPost`** (`x/post.rs`) is the payload of every X source, built from the kit's types: an
-  `author` (`FeedUser`: name, handle, the 400 px avatar, profile link and badges, which are a
-  blue check for X Premium, an amber one for an organization, a grey one for a government
+  `author` (`FeedUser`: name, handle, the avatar as the account uploaded it, profile link and
+  badges, which are a blue check for X Premium, an amber one for an organization, a grey one for a government
   account and a lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
   `media`, `quote`, `link_preview`, `poll` and `metrics` (`XMetrics`: replies, reposts,
   quotes, likes, bookmarks, views). A repost is shown as the original post with "Reposted
@@ -1293,8 +1309,23 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   only when X gives the post it replies to (`inReplyToTweetIdStr`, `parent_id` in `x/post.rs`):
   X also names a user as replied to on a post that merely starts with their `@handle` (a
   quote post, say), which has no "Replying to" line, keeps the handle in its text and costs
-  no profile lookup. Videos use the
-  best MP4 up to 2.5 Mbit/s; a GIF is an MP4 on X, so it is a `FeedVideo` that loops. X marks
+  no profile lookup. Every picture is X's original, in a feed as in the media viewer, never a
+  smaller size of it. X keeps the pictures of posts and cards and the posters of videos in
+  several sizes on `pbs.twimg.com`, and an address that names none (which is what twscrape
+  gives) gets `medium`: 1200 px at most on its longer side, encoded again. `original`
+  (`x/image.rs`) sets `name=orig` on an address in a folder X keeps sizes of (`media`,
+  `ext_tw_video_thumb`, `amplify_video_thumb`, `tweet_video_thumb`, `card_img`), in place of
+  any size it names, and leaves every other address alone; `picture` and `clip` in
+  `x/post.rs` pass every picture and poster through it, and `x_trends` its stories' pictures.
+  A profile picture is not sized by name (X answers 404 to `name=orig` on one): `avatar` drops
+  the `_normal` from X's 48 px address, which leaves the picture the account uploaded,
+  whatever its size (often 400 px, sometimes less). The payload's `width` and `height` were
+  the original's already. Originals run to 4096 px and 3 MB: a wall of four X feeds loaded
+  56 MB of pictures where `medium` took 16 MB, and decoding them took 4.3 s (off the main
+  thread) where it took 1.6 s, when measured on 2026-12-22. Migration
+  `0006_x_original_pictures` rewrote the addresses of posts stored before. Videos use the
+  MP4 of the highest bitrate X has (its playlists are HLS, played only as a stream); a GIF is
+  an MP4 on X, so it is a `FeedVideo` that loops. X marks
   a post, not its pictures, as sensitive (`possibly_sensitive`, the one key of twscrape's
   `Tweet` in snake case), so every picture and video of such a post is `explicit`
   (`post_media` in `x/post.rs`); a quoted post goes by its own mark, a repost by the
@@ -1903,6 +1934,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   narrower. Their size comes from the payload, never from the loaded media, so rows keep
   their height. Hovering a tile shows its item's alt text in a tooltip (none without one); the
   "+N" tile's says what it stands for ("3 more images", "3 more: 2 images and 1 video").
+  Nothing of a picture answers the pointer but the cursor: no opacity and no transition on the
+  `<img>` (a poll's picture likewise). A tile once faded to 90% on hover, which dimmed a
+  post's media and, while it faded, had the browser draw the picture on a layer of its own,
+  scaled by the GPU instead of resampled: about 60% of a tile's pixels changed for the length
+  of the fade.
   A picture tile (and the "+N" tile) opens the media viewer at that item. A gallery of one
   video of sound alone (`audio`) is a row 3rem high instead, there being no picture. A tile
   whose item is explicit is blurred until clicked (see "Explicit media").
@@ -2409,6 +2445,8 @@ in eight is structured: a heading now and then, a paragraph, then a bulleted or 
   [Docker dev session](#docker-dev-session-with-hot-reload)).
 - Generated bindings are committed and in sync, so `cargo test` leaves no diff.
 - New behaviour has tests: Rust integration tests for API and DB, vitest for pure TS logic.
+- Media a change adds or touches is the original or the best its upstream has, wherever it
+  shows (see "Media is the original" under [Recipe: add a data source](#recipe-add-a-data-source)).
 - The UI works at desktop and phone widths, in light and dark themes (and the Obsidian theme),
   with the keyboard, and
   shows loading, empty and error states.

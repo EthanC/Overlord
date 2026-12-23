@@ -28,6 +28,7 @@
 
 mod article;
 mod home;
+mod image;
 pub mod pace;
 mod places;
 pub mod post;

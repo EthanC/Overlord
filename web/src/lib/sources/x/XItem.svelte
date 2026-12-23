@@ -30,15 +30,29 @@
 	const metrics = $derived.by((): PostMetric[] => {
 		const { replies, reposts, quotes, likes, views, bookmarks } = payload.metrics;
 		return [
-			{ icon: MessageCircle, value: replies, label: 'replies' },
+			{ icon: MessageCircle, value: replies, label: 'replies', singular: 'reply' },
 			// A quote is a repost with a comment; X counts them apart, its own page together.
-			{ icon: Repeat2, value: reposts + quotes, label: 'reposts' },
-			{ icon: Heart, value: likes, label: 'likes' },
+			{ icon: Repeat2, value: reposts + quotes, label: 'reposts', singular: 'repost' },
+			{ icon: Heart, value: likes, label: 'likes', singular: 'like' },
 			// X reports no views for old posts.
 			...(views === undefined
 				? []
-				: [{ icon: ChartNoAxesColumn, value: views, label: 'views', drop: 'second' } as const]),
-			{ icon: Bookmark, value: bookmarks, label: 'bookmarks', drop: 'first' }
+				: [
+						{
+							icon: ChartNoAxesColumn,
+							value: views,
+							label: 'views',
+							singular: 'view',
+							drop: 'second'
+						} as const
+					]),
+			{
+				icon: Bookmark,
+				value: bookmarks,
+				label: 'bookmarks',
+				singular: 'bookmark',
+				drop: 'first'
+			}
 		];
 	});
 </script>

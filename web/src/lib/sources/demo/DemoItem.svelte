@@ -17,9 +17,9 @@
 	let { item, payload, options, thread }: SourceItemProps<DemoPost> = $props();
 
 	const metrics = $derived<PostMetric[]>([
-		{ icon: MessageCircle, value: payload.metrics.replies, label: 'replies' },
-		{ icon: Repeat2, value: payload.metrics.reposts, label: 'reposts' },
-		{ icon: Heart, value: payload.metrics.likes, label: 'likes' }
+		{ icon: MessageCircle, value: payload.metrics.replies, label: 'replies', singular: 'reply' },
+		{ icon: Repeat2, value: payload.metrics.reposts, label: 'reposts', singular: 'repost' },
+		{ icon: Heart, value: payload.metrics.likes, label: 'likes', singular: 'like' }
 	]);
 </script>
 

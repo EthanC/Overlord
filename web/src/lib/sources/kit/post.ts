@@ -55,6 +55,8 @@ export interface PostMetric {
 	value: number;
 	/** What is counted, in the plural: "replies". */
 	label: string;
+	/** The same for a count of one: "reply". */
+	singular: string;
 	/**
 	 * Left out where the post is too narrow for all of its metrics: the `first` to go under
 	 * 18rem, the `second` under 14rem. A row with such a metric also closes up under 18rem.

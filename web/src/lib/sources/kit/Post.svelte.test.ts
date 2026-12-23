@@ -260,13 +260,23 @@ describe('Post', () => {
 		expect(said()).not.toContain('Lumina Robotics');
 	});
 
+	it.each([
+		[0, '0 replies'],
+		[1, '1 reply'],
+		[2, '2 replies']
+	])('names a count of %i as "%s"', (value, name) => {
+		const metrics = [{ icon: Heart, value, label: 'replies', singular: 'reply' }];
+		show(undefined, { metrics });
+		expect(document.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
+	});
+
 	describe('in a thread', () => {
 		const REPLY: PostFields = {
 			...TRANSLATED,
 			url: 'https://example.com/posts/2',
 			reply: { to: [{ name: 'Ada Byte', handle: 'adabyte' }], url: 'https://example.com/posts/1' }
 		};
-		const LIKES = [{ icon: Heart, value: 3, label: 'likes' }];
+		const LIKES = [{ icon: Heart, value: 3, label: 'likes', singular: 'like' }];
 
 		it('shows a post of its own with its author line and whom it replies to', () => {
 			show(undefined, { post: REPLY, metrics: LIKES });

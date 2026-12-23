@@ -169,10 +169,20 @@
 					{#each metrics as metric (metric.label)}
 						{#if metric.drop}
 							<span class={['contents', DROP[metric.drop]]}>
-								<Metric icon={metric.icon} value={metric.value} label={metric.label} />
+								<Metric
+									icon={metric.icon}
+									value={metric.value}
+									label={metric.label}
+									singular={metric.singular}
+								/>
 							</span>
 						{:else}
-							<Metric icon={metric.icon} value={metric.value} label={metric.label} />
+							<Metric
+								icon={metric.icon}
+								value={metric.value}
+								label={metric.label}
+								singular={metric.singular}
+							/>
 						{/if}
 					{/each}
 				</div>

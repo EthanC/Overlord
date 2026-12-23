@@ -1030,8 +1030,9 @@ names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `poll`, `stock`
 field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what is malformed or
 unsafe) and lays the post out: the context lines, the author line, the text, gallery, poll,
 stock card, link preview and quoted post, the metrics, the note. `metrics` lists the counts
-below it, in order (`PostMetric`: an `icon`, a `value`, a `label` and, for one that gives way
-where the post is narrow, `drop`). `stocks={options.stock_cards}` has the post leave its
+below it, in order (`PostMetric`: an `icon`, a `value`, a `label` in the plural with its
+`singular`, which a count of one is named by, "1 reply", and, for one that gives way where
+the post is narrow, `drop`). `stocks={options.stock_cards}` has the post leave its
 stock card out where the widget turned them off. What "Rules for source authors" says a renderer of your own passes to
 each part, `Post` does.
 

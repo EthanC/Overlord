@@ -1,6 +1,8 @@
 <!-- The badges after a person's name (`ShownBadge`s, read with `feedBadges` in `badge.ts`), such
      as a verified check. A badge shows its picture, else its icon in its tone, else its label as a
-     small tag; each names itself in a tooltip and to screen readers. Place it inside the author's
+     small tag; each names itself in a tooltip and to screen readers. A picture (an organization's
+     logo or avatar) is cropped to a square inside a hairline, which keeps one the colour of the
+     surface apart from it. Place it inside the author's
      `ProfileLink`, between the name and the handle, with `self-center` in a baseline row, and give
      the name a minimum width. In a container (`@container`) narrower than 18rem only the first
      badge shows, so the badges never squeeze the name out. -->
@@ -87,7 +89,7 @@
 						alt={badge.label}
 						draggable="false"
 						decoding="async"
-						class={cn('rounded-[3px] object-contain', iconSize, narrow)}
+						class={cn('rounded-[3px] border border-border object-cover', iconSize, narrow)}
 						onerror={() => failed.add(image)}
 					/>
 				{:else if badge.icon}

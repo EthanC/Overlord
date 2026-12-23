@@ -12,8 +12,8 @@ use super::{
     stock, stream,
     text::{TextContext, feed_text},
     tweet::{
-        Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard, TextLink,
-        Tweet, User, UserRef,
+        Affiliation, Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard,
+        TextLink, Tweet, User, UserRef,
     },
 };
 use crate::sources::{
@@ -261,17 +261,30 @@ fn person(name: &str, handle: &str) -> FeedUser {
     }
 }
 
-/// X's 48 px `_normal` avatar as the picture the account uploaded: the same
-/// address without the size's suffix. (X answers 404 to `name=orig` on a
-/// profile picture, so `original` leaves these alone.)
+/// The sizes X keeps a profile picture in, each named by a suffix of the
+/// file's name: 48 px (what X gives of an account), 73 px (what it gives of
+/// the organization an account belongs to), 24, 96, 128, 200 and 400 px.
+const AVATAR_SIZES: [&str; 7] = [
+    "_normal",
+    "_bigger",
+    "_mini",
+    "_x96",
+    "_reasonably_small",
+    "_200x200",
+    "_400x400",
+];
+
+/// X's avatar of some size (its 48 px `_normal`, mostly) as the picture the
+/// account uploaded: the same address without the size's suffix. (X answers
+/// 404 to `name=orig` on a profile picture, so `original` leaves these
+/// alone.)
 fn avatar(url: &str) -> Option<String> {
     let url = http(url)?;
-    Some(match url.rsplit_once("_normal") {
-        Some((start, end)) if end.is_empty() || end.starts_with('.') => {
-            format!("{start}{end}")
-        }
-        _ => url,
-    })
+    let sized = AVATAR_SIZES.iter().find_map(|size| {
+        let (start, end) = url.rsplit_once(size)?;
+        (end.is_empty() || end.starts_with('.')).then(|| format!("{start}{end}"))
+    });
+    Some(sized.unwrap_or(url))
 }
 
 fn badges(user: &User) -> Vec<FeedBadge> {
@@ -288,10 +301,24 @@ fn badges(user: &User) -> Vec<FeedBadge> {
         _ if user.blue == Some(true) => badges.push(FeedBadge::verified()),
         _ => {}
     }
+    badges.extend(user.affiliation.as_ref().and_then(organization));
     if user.protected == Some(true) {
         badges.push(FeedBadge::new("Protected account").icon(FeedBadgeIcon::Lock));
     }
     badges
+}
+
+/// The organization an account belongs to, as a badge after its check: the
+/// organization's name, and its profile picture as it uploaded it. X labels
+/// such an account `BusinessLabel`; a label for anything else is no badge,
+/// and neither is one without a name or a picture.
+fn organization(label: &Affiliation) -> Option<FeedBadge> {
+    let name = label.description.trim();
+    if label.kind != "BusinessLabel" || name.is_empty() {
+        return None;
+    }
+    let picture = avatar(&label.badge.url).filter(|url| url.starts_with("https://"))?;
+    Some(FeedBadge::new(name).image(picture))
 }
 
 /// The post `tweet` replies to. X also names a user as replied to
@@ -1526,8 +1553,113 @@ mod tests {
             avatar("https://pbs.twimg.com/profile_images/1/not_normal_at_all.jpg").unwrap(),
             "https://pbs.twimg.com/profile_images/1/not_normal_at_all.jpg"
         );
+        // Whatever size X gives it in.
+        for sized in [
+            "a_bigger.jpg",
+            "a_mini.jpg",
+            "a_x96.jpg",
+            "a_reasonably_small.jpg",
+            "a_200x200.jpg",
+            "a_400x400.jpg",
+        ] {
+            assert_eq!(
+                avatar(&format!("https://pbs.twimg.com/profile_images/1/{sized}")).unwrap(),
+                "https://pbs.twimg.com/profile_images/1/a.jpg"
+            );
+        }
+        // Only the size: a name that ends like one keeps its end.
+        assert_eq!(
+            avatar("https://pbs.twimg.com/profile_images/1/a_mini_normal.jpg").unwrap(),
+            "https://pbs.twimg.com/profile_images/1/a_mini.jpg"
+        );
         assert_eq!(avatar(""), None);
         assert_eq!(avatar("data:image/png;base64,AAAA"), None);
+    }
+
+    #[test]
+    fn an_organizations_member_carries_its_picture() {
+        const PICTURE: &str =
+            "https://pbs.twimg.com/profile_images/1714301666445402112/5U5myYFv_bigger.jpg";
+        let label = |kind: &str, name: &str, picture: &str| -> Affiliation {
+            serde_json::from_value(json!({
+                "userLabelType": kind, "description": name, "badge": {"url": picture}
+            }))
+            .unwrap()
+        };
+        let shown = |user: &User| serde_json::to_value(badges(user)).unwrap();
+
+        // After the check and before the lock: the organization's name, and
+        // its picture as it uploaded it.
+        let member = User {
+            blue: Some(true),
+            blue_type: Some("Business".into()),
+            protected: Some(true),
+            affiliation: Some(label("BusinessLabel", " Dexerto ", PICTURE)),
+            ..User::default()
+        };
+        assert_eq!(
+            shown(&member),
+            json!([
+                {"label": "Verified organization", "icon": "check", "tone": "warning"},
+                {
+                    "label": "Dexerto",
+                    "image": "https://pbs.twimg.com/profile_images/1714301666445402112/5U5myYFv.jpg"
+                },
+                {"label": "Protected account", "icon": "lock"}
+            ])
+        );
+
+        // A label for something else, one without a name and one without a
+        // picture that can be shown are no badge.
+        for odd in [
+            label("AutomatedLabel", "Automated", PICTURE),
+            label("", "Dexerto", PICTURE),
+            label("BusinessLabel", " ", PICTURE),
+            label("BusinessLabel", "Dexerto", ""),
+            label(
+                "BusinessLabel",
+                "Dexerto",
+                "http://pbs.twimg.com/profile_images/1/a_bigger.jpg",
+            ),
+            label("BusinessLabel", "Dexerto", "data:image/png;base64,AAAA"),
+        ] {
+            let user = User {
+                affiliation: Some(odd),
+                ..User::default()
+            };
+            assert_eq!(shown(&user), json!([]));
+        }
+
+        // A quoted post's author carries theirs too.
+        let tweets = read(json!({
+            "status": "ok",
+            "tweets": [{
+                "id_str": "1",
+                "user": {"id_str": "10", "username": "ada", "displayname": "Ada"},
+                "rawContent": "Worth a read",
+                "quotedTweet": {
+                    "id_str": "2",
+                    "user": {"id_str": "20", "username": "grace", "displayname": "Grace", "blue": true},
+                    "rawContent": "The original thought"
+                }
+            }],
+            "affiliations": {"20": {
+                "userLabelType": "BusinessLabel", "description": "Dexerto", "badge": {"url": PICTURE}
+            }}
+        }));
+        let post = post(&tweets[0]);
+        assert!(post.author.badges.is_empty());
+        let quoted = post.quote.unwrap().author.unwrap();
+        assert_eq!(
+            serde_json::to_value(&quoted.badges).unwrap(),
+            json!([
+                {"label": "Verified", "icon": "check", "tone": "info"},
+                {
+                    "label": "Dexerto",
+                    "image": "https://pbs.twimg.com/profile_images/1714301666445402112/5U5myYFv.jpg"
+                }
+            ])
+        );
     }
 
     #[test]

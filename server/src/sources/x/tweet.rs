@@ -159,6 +159,21 @@ impl Tweet {
             inner.attach_stocks(stocks);
         }
     }
+
+    /// Gives the author of this post, and of every post inside it (the one
+    /// it reposts, the one it quotes, and theirs), the label X shows beside
+    /// the account's name, from `affiliations` (by user id). After
+    /// [`Tweet::attach_nested_quotes`], so that the author of the post a
+    /// quoted post quotes has theirs.
+    pub fn attach_affiliations(&mut self, affiliations: &HashMap<String, Affiliation>) {
+        self.user.affiliation = affiliations.get(&self.user.id).cloned();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_affiliations(affiliations);
+        }
+    }
 }
 
 /// A post's author. twscrape stands in a placeholder for an author X sent
@@ -181,6 +196,38 @@ pub struct User {
     pub blue: Option<bool>,
     /// `Business` or `Government` for the gold and grey checks.
     pub blue_type: Option<String>,
+    /// The label X shows beside the account's name, such as the organization
+    /// it belongs to, which twscrape leaves out: the bridge reads it off X's
+    /// page ([`Tweet::attach_affiliations`]).
+    #[serde(skip)]
+    pub affiliation: Option<Affiliation>,
+}
+
+/// The label X shows beside an account's name, as the bridge reads it off
+/// X's page (its `affiliations`, by user id; the `label` of X's
+/// `affiliates_highlighted_label`). An account that belongs to a verified
+/// organization is labelled with the organization.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Affiliation {
+    /// What the label is for: `BusinessLabel` for an organization the
+    /// account belongs to.
+    #[serde(rename = "userLabelType", deserialize_with = "nullable")]
+    pub kind: String,
+    /// What it says: the organization's name, "Dexerto".
+    #[serde(deserialize_with = "nullable")]
+    pub description: String,
+    /// Its picture: the organization's profile picture, 73 px wide.
+    #[serde(deserialize_with = "nullable")]
+    pub badge: AffiliationPicture,
+}
+
+/// The picture of an [`Affiliation`].
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AffiliationPicture {
+    #[serde(deserialize_with = "nullable")]
+    pub url: String,
 }
 
 /// A user named by a post: a mention, or the one it replies to.
@@ -1003,5 +1050,60 @@ mod tests {
         // A read that finds none takes the one a post had.
         tweet.attach_translations(&HashMap::new());
         assert_eq!(tweet.translation, None);
+    }
+
+    #[test]
+    fn reads_an_accounts_label_and_gives_it_to_its_posts() {
+        // X's label, as the bridge passes it on.
+        let label: Affiliation = serde_json::from_value(json!({
+            "userLabelType": "BusinessLabel",
+            "description": "Dexerto",
+            "badge": {"url": "https://pbs.twimg.com/profile_images/1/d_bigger.jpg"}
+        }))
+        .unwrap();
+        assert_eq!(label.kind, "BusinessLabel");
+        assert_eq!(label.description, "Dexerto");
+        assert_eq!(
+            label.badge.url,
+            "https://pbs.twimg.com/profile_images/1/d_bigger.jpg"
+        );
+        // One that says nothing reads as nothing.
+        let bare: Affiliation = serde_json::from_value(
+            json!({"userLabelType": null, "description": null, "badge": null}),
+        )
+        .unwrap();
+        assert_eq!(bare, Affiliation::default());
+
+        let mut tweet: Tweet = serde_json::from_value(json!({
+            "id_str": "1", "user": {"id_str": "10"},
+            "retweetedTweet": {"id_str": "2", "user": {"id_str": "20"}, "quotedTweet": {
+                "id_str": "3", "user": {"id_str": "30"},
+                "quotedTweet": {"id_str": "5", "user": {"id_str": "10"}}
+            }},
+            "quotedTweet": {"id_str": "4", "user": {"id_str": "40"}}
+        }))
+        .unwrap();
+        let affiliations = HashMap::from([
+            ("10".to_owned(), label.clone()),
+            ("30".to_owned(), bare.clone()),
+        ]);
+        tweet.attach_affiliations(&affiliations);
+        assert_eq!(tweet.user.affiliation, Some(label.clone()));
+        assert_eq!(
+            tweet.quoted_tweet.as_deref().unwrap().user.affiliation,
+            None
+        );
+        let reposted = tweet.retweeted_tweet.as_deref().unwrap();
+        assert_eq!(reposted.user.affiliation, None);
+        let quoted = reposted.quoted_tweet.as_deref().unwrap();
+        assert_eq!(quoted.user.affiliation, Some(bare));
+        // The same account, wherever it wrote.
+        assert_eq!(
+            quoted.quoted_tweet.as_deref().unwrap().user.affiliation,
+            Some(label)
+        );
+        // A read that finds none takes the one an account had.
+        tweet.attach_affiliations(&HashMap::new());
+        assert_eq!(tweet.user.affiliation, None);
     }
 }

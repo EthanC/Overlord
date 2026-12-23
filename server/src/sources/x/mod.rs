@@ -557,6 +557,10 @@ struct Found {
     /// The assets the posts' cashtags name, by post id.
     #[serde(default)]
     stocks: HashMap<String, Value>,
+    /// The labels X shows beside the names of the posts' authors (the
+    /// organization an account belongs to), by user id.
+    #[serde(default)]
+    affiliations: HashMap<String, Value>,
     /// The rate limit of the queue read, as X last told it.
     #[serde(default)]
     budget: Option<Value>,
@@ -575,6 +579,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 broadcasts,
                 translations,
                 stocks,
+                affiliations,
                 budget,
             } = *found;
             // A profile that cannot be read leaves only its picture out.
@@ -613,6 +618,11 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
+            // And such a label only the author's badge.
+            let affiliations: HashMap<String, tweet::Affiliation> = affiliations
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
@@ -623,6 +633,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_playing(&playing);
                         tweet.attach_translations(&translations);
                         tweet.attach_stocks(&stocks);
+                        tweet.attach_affiliations(&affiliations);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -1050,6 +1061,47 @@ mod tests {
         assert_eq!(tweets.len(), 4);
         assert!(named(&tweets[3]).is_empty());
 
+        // And the label X shows beside an author's name, by the account's
+        // id: of a post's author, a reposted post's and a quoted post's.
+        let label = |name: &str| {
+            json!({
+                "userLabelType": "BusinessLabel", "description": name,
+                "badge": {"url": "https://pbs.twimg.com/profile_images/1/a_bigger.jpg"}
+            })
+        };
+        let reply = json!({
+            "status": "ok",
+            "tweets": [
+                {"id_str": "1", "user": {"id_str": "10"}},
+                {"id_str": "2", "user": {"id_str": "20"},
+                    "retweetedTweet": {"id_str": "3", "user": {"id_str": "30"}}},
+                {"id_str": "4", "user": {"id_str": "10"},
+                    "quotedTweet": {"id_str": "5", "user": {"id_str": "50"}}},
+                {"id_str": "6", "user": {"id_str": "60"}}
+            ],
+            "affiliations": {
+                "10": label("Acme"), "30": label("Globex"), "50": label("Initech"),
+                "60": "nonsense"
+            }
+        });
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply.to_string()).unwrap() else {
+            panic!("expected tweets");
+        };
+        let labelled = |tweet: &Tweet| Some(tweet.user.affiliation.as_ref()?.description.clone());
+        assert_eq!(labelled(&tweets[0]).as_deref(), Some("Acme"));
+        assert_eq!(labelled(&tweets[1]), None);
+        assert_eq!(
+            labelled(tweets[1].retweeted_tweet.as_deref().unwrap()).as_deref(),
+            Some("Globex")
+        );
+        assert_eq!(labelled(&tweets[2]).as_deref(), Some("Acme"));
+        assert_eq!(
+            labelled(tweets[2].quoted_tweet.as_deref().unwrap()).as_deref(),
+            Some("Initech")
+        );
+        assert_eq!(tweets.len(), 4);
+        assert_eq!(labelled(&tweets[3]), None);
+
         assert_eq!(
             parse_search_reply(r#"{"status": "rate_limited", "retry_after": 90}"#).unwrap(),
             SearchOutcome::RateLimited {
@@ -1190,7 +1242,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "labels": {}, "limit": None}
 CALLS = []
 
 class NoAccountError(Exception):
@@ -1238,7 +1290,8 @@ class Tweet:
         date = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
         reply = self.inReplyToUser.dict() if self.inReplyToUser else None
         quote = self.quotedTweet.dict() if self.quotedTweet else None
-        return {"id": self.id, "id_str": str(self.id), "date": date, "rawContent": f"post {self.id}", "inReplyToUser": reply, "inReplyToTweetIdStr": self.inReplyToTweetIdStr, "quotedTweetIdStr": self.quotedTweetIdStr, "quotedTweet": quote, "retweetedTweet": None, "card": self.card()}
+        user = self.user.dict() if self.user else None
+        return {"id": self.id, "id_str": str(self.id), "user": user, "date": date, "rawContent": f"post {self.id}", "inReplyToUser": reply, "inReplyToTweetIdStr": self.inReplyToTweetIdStr, "quotedTweetIdStr": self.quotedTweetIdStr, "quotedTweet": quote, "retweetedTweet": None, "card": self.card()}
 
     def card(self):
         """The post's card as twscrape reads it: of a poll, the choices'
@@ -1268,11 +1321,12 @@ class Page:
             "promotedMetadata": {},
             "tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": {"rest_id": str(id)}}},
         }}
-        # A post's card is beside its id, and so is X's translation of it (a
-        # quoted post's too); one with visibility results wraps them all.
+        # A post's card is beside its id, and so are X's translation of it
+        # and its author (a quoted post's too); one with visibility results
+        # wraps them all.
         shown = [str(id) for id in self.ids()]
         shown += [str(SCRIPT["quotes"][id]) for id in shown if id in SCRIPT["quotes"]]
-        beside = ("cards", "translations", "symbols", "long_symbols")
+        beside = ("cards", "translations", "symbols", "long_symbols", "authors")
         posts = [raw_post(id) for id in shown if any(id in SCRIPT[name] for name in beside)]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
@@ -1290,6 +1344,12 @@ def raw_post(id):
     if str(id) in SCRIPT["long_symbols"]:
         entities = {"symbols": SCRIPT["long_symbols"][str(id)]}
         post["note_tweet"] = {"note_tweet_results": {"result": {"entity_set": entities}}}
+    if str(id) in SCRIPT["authors"]:
+        # X sends every account's label with it: `{}` for one without.
+        author = str(SCRIPT["authors"][str(id)])
+        label = SCRIPT["labels"].get(author, {})
+        user = {"rest_id": author, "affiliates_highlighted_label": label}
+        post["core"] = {"user_results": {"result": user}}
     return post
 
 def parse_tweets(page):
@@ -2546,6 +2606,88 @@ async def calls(args):
         let ops = asked.as_array().unwrap().iter();
         assert_eq!(ops.filter(|call| call["op"].is_string()).count(), 1);
         script(json!({ "pages": [], "symbols": {}, "long_symbols": {}, "quotes": {} })).await;
+
+        // The label X shows beside an account's name (the organization it
+        // belongs to) is read off the page, by user id, for nothing: of a
+        // post's author, of a quoted post's, and of the author of the post
+        // that one quotes, off the reply asked for anyway.
+        let label = |name: &str| {
+            json!({"label": {
+                "badge": {"url": format!("https://pbs.twimg.com/profile_images/1/{name}_bigger.jpg")},
+                "description": name,
+                "url": {"url": format!("https://twitter.com/{name}"), "urlType": "DeepLink"},
+                "userLabelDisplayType": "Badge",
+                "userLabelType": "BusinessLabel"
+            }})
+        };
+        let passed_on = |name: &str| {
+            json!({
+                "userLabelType": "BusinessLabel",
+                "description": name,
+                "badge": {"url": format!("https://pbs.twimg.com/profile_images/1/{name}_bigger.jpg")}
+            })
+        };
+        script(json!({
+            "pages": [[31, 32, 33]],
+            "authors": {"31": 310, "32": 320, "33": 330, "34": 340, "35": 350},
+            "quotes": {"33": 34, "34": 35},
+            "labels": {
+                "310": label("Acme"),
+                // An account without one, and one whose label is no object.
+                "320": {},
+                "330": {"label": "odd"},
+                "340": label("Globex"),
+                "350": label("Initech")
+            }
+        }))
+        .await;
+        let request = serde_json::to_string(&SearchRequest {
+            query: "from:acme".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        })
+        .unwrap();
+        let reply = runtime
+            .call(&bridge, "search", request.clone(), WAIT)
+            .await
+            .unwrap();
+        let told: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(
+            told["affiliations"],
+            json!({
+                "310": passed_on("Acme"), "340": passed_on("Globex"), "350": passed_on("Initech")
+            })
+        );
+        assert_eq!(details().await, [json!(35)]);
+        let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply).unwrap() else {
+            panic!("expected tweets");
+        };
+        let by_id = |id: &str| tweets.iter().find(|tweet| tweet.id == id).unwrap();
+        let labelled = |tweet: &Tweet| Some(tweet.user.affiliation.as_ref()?.description.clone());
+        assert_eq!(labelled(by_id("31")).as_deref(), Some("Acme"));
+        assert_eq!(labelled(by_id("32")), None);
+        assert_eq!(labelled(by_id("33")), None);
+        let quoted = by_id("33").quoted_tweet.as_deref().unwrap();
+        assert_eq!(labelled(quoted).as_deref(), Some("Globex"));
+        let nested = quoted.quoted_tweet.as_deref().unwrap();
+        assert_eq!(labelled(nested).as_deref(), Some("Initech"));
+        // The badge is the organization's picture as it uploaded it.
+        assert_eq!(
+            serde_json::to_value(post::post(by_id("31")).author.badges).unwrap(),
+            json!([{"label": "Acme", "image": "https://pbs.twimg.com/profile_images/1/Acme.jpg"}])
+        );
+        // A post asked for is remembered with its author's label; nothing is
+        // asked for the sake of one.
+        script(json!({ "labels": {} })).await;
+        let reply = runtime
+            .call(&bridge, "search", request, WAIT)
+            .await
+            .unwrap();
+        let told: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(told["affiliations"], json!({"350": passed_on("Initech")}));
+        assert_eq!(details().await, [] as [Value; 0]);
+        script(json!({ "pages": [], "authors": {}, "quotes": {} })).await;
 
         // What an asset trades at: X's card for a cashtag, one request.
         script(json!({

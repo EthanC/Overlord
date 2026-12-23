@@ -32,7 +32,8 @@ pub struct FeedBadge {
     /// A small picture (`http(s)`, a `data:image/` URL or a path on this
     /// server), such as an organization's logo, shown instead of the label and
     /// the icon (which show if it fails to load). Shown at 16 px (14 px in a
-    /// quoted post); keep it square.
+    /// quoted post) inside a hairline, cropped to a square: keep it square.
+    /// Give the original, as for any picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub image: Option<String>,

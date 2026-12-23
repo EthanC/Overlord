@@ -857,8 +857,9 @@ Rules for source authors:
 - **Badges beside a person's name go in `badges: Vec<FeedBadge>`** (`sources/badge.rs`), on a
   `FeedUser` or a field of the same name in your own author type, in order: a `label` ("Verified",
   "Bot"; the tooltip and accessible name), an optional `icon` (`check`, `bot`, `shield`, `star`,
-  `crown`, `lock`, `building`), an optional `image` (a small square picture, such as an
-  organization's logo; `http(s)`, `data:image/` or a server path) and a `tone` (`muted`, the
+  `crown`, `lock`, `building`), an optional `image` (a square picture, such as an
+  organization's logo or avatar, shown small: give the original, as for any picture;
+  `http(s)`, `data:image/` or a server path) and a `tone` (`muted`, the
   default, `info`, `success`, `warning` or `destructive`). A badge shows its picture, else its
   icon, else its label as a small tag. Build them with `FeedBadge::verified()` (a blue check) or
   `FeedBadge::new(label).icon(FeedBadgeIcon::Shield).image(..).tone(FeedBadgeTone::Warning)`.
@@ -1160,7 +1161,20 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   them, by post id (`_stocks`, read off each page as X sent it, at no request; `_named`: in
   the text's order, each ticker once, at most 4, `MAX_STOCKS`), a reposted or quoted post's
   too. `read_search_reply` hands each list to its post (`Tweet::attach_stocks`, as
-  `Tweet.stocks`). `states({broadcasts, spaces})`
+  `Tweet.stocks`). X also sends, with every account, the label its own client shows beside
+  the account's name (`affiliates_highlighted_label`, beside the user's `rest_id`: `{}` for
+  an account without one, else a `label` with a `userLabelType`, a `description`, a `badge`
+  whose `url` is a picture, and a `url`), which twscrape's `User` drops. An account that
+  belongs to a verified organization is labelled with it: `BusinessLabel`, the
+  organization's name and its profile picture at 73 px (`_bigger`). `"affiliations"` adds
+  them, by user id (`_affiliations`, read off each page as X sent it, at no request: the
+  `userLabelType`, `description` and `badge` of each account that has a label), whichever
+  post the account wrote. The author of a post asked for (the `"quotes"` above) has theirs
+  read off that reply and remembered with the post. `read_search_reply` hands each to the
+  authors of its account's posts, a reposted or quoted post's too
+  (`Tweet::attach_affiliations`, as `User.affiliation`: an `Affiliation`). The profiles
+  asked for with `user_by_id` (the "Replying to" lines, a broadcaster) come without one.
+  `states({broadcasts, spaces})`
   asks the same two questions for ids alone (the Spaces in the order given, at most 10) and
   returns `{"status": "ok", "broadcasts": {id: info}, "spaces": {id: info}, "hosts": {id:
   user}}`, leaving out what X did not tell: how the broadcasts of stored posts stand now, and
@@ -1330,7 +1344,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
 - **`XPost`** (`x/post.rs`) is the payload of every X source, built from the kit's types: an
   `author` (`FeedUser`: name, handle, the avatar as the account uploaded it, profile link and
   badges, which are a blue check for X Premium, an amber one for an organization, a grey one for a government
-  account and a lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
+  account, after the check the picture of the organization the account belongs to, and a
+  lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
   `media`, `quote`, `link_preview`, `poll`, `stock` and `metrics` (`XMetrics`: replies, reposts,
   quotes, likes, bookmarks, views). A repost is shown as the original post with "Reposted
   by". A post X sent its translation with has it in `translation` (a `FeedTranslation`:
@@ -1372,8 +1387,12 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   any size it names, and leaves every other address alone; `picture` and `clip` in
   `x/post.rs` pass every picture and poster through it, and `x_trends` its stories' pictures.
   A profile picture is not sized by name (X answers 404 to `name=orig` on one): `avatar` drops
-  the `_normal` from X's 48 px address, which leaves the picture the account uploaded,
-  whatever its size (often 400 px, sometimes less). The payload's `width` and `height` were
+  the size from the end of the file's name (`_normal` from X's 48 px address of an account,
+  `_bigger` from its 73 px one of the organization an account belongs to; `AVATAR_SIZES` has
+  the others), which leaves the picture the account uploaded,
+  whatever its size (often 400 px, sometimes less). An organization's badge is that picture
+  too, of its own account (`organization` in `x/post.rs`): 33 KB where the 73 px one is 3 KB,
+  for the one measured on 2026-12-22, shown 16 px wide. The payload's `width` and `height` were
   the original's already. Originals run to 4096 px and 3 MB: a wall of four X feeds loaded
   56 MB of pictures where `medium` took 16 MB, and decoding them took 4.3 s (off the main
   thread) where it took 1.6 s, when measured on 2026-12-22. Migration
@@ -2294,7 +2313,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   the profile link (so its accessible name reads "Ada Byte Verified @adabyte"), in posts (16 px)
   and quoted posts (14 px). An icon takes its tone's colour: `check` and `shield` are filled with
   the check knocked out in the background colour, `star` and `crown` filled, the rest outlines.
-  A picture keeps its colours and falls back to the icon or the label if it fails to load; a
+  A picture keeps its colours, is cropped to a square (`object-cover`) inside a `border-border`
+  hairline, which keeps a logo the colour of the surface apart from it, and falls back to the
+  icon or the label if it fails to load. On X posts it is the organization the author
+  belongs to, named in its tooltip, after the check; it is no link (the badges sit inside
+  the author's profile link). A
   badge with neither is a tag (`text-[0.625rem]`, a tinted border and background, at most 6rem
   wide). Each has a tooltip with its label. In a container (`@container`, the post or the quoted
   card) narrower than 18rem only the first badge shows, and the name keeps a minimum width, so

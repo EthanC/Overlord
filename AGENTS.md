@@ -1923,6 +1923,15 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   `ARRIVAL_MS` there **and** `ARRIVAL_MS_MIN`/`ARRIVAL_MS_MAX` in `server/src/models.rs`;
   change both together (the same test in `models.rs` compares them). Both apply at once and
   are reverted if the save fails.
+- **Rolling counts.** With "Animate New Items" on, a count in a post's metrics row (`Metric`)
+  rolls when an update changes it (`kit/RollingCount.svelte`): the characters that changed
+  give way to the new ones, upward when the count grew and downward when it fell, over the
+  dashboard's `arrival_ms` (a transform alone, clipped to the line: no fade). `countRoll` (`kit/count.ts`) finds
+  them: "1.2K" to "1.3K" rolls the 2 alone, and a text of another length ("999" to "1K")
+  rolls whole. A change the compact form does not show rolls nothing, nor does a count that
+  has just mounted, nor any under reduced motion. At rest the count is plain text, so rows
+  cost no more for it; another change during a roll starts a new one from the count it was
+  going to.
 - **Term lists.** A `terms` field (`FieldInput` `terms`, `components/TermsInput.svelte`) is
   edited one term at a time: a text box with an Add button (or Enter) adds what is typed, split
   into terms by `splitTerms` (`components/terms.ts`: spaces and commas outside double quotes and

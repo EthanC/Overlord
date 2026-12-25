@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.16 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.17 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -825,6 +825,19 @@ shadcn's overlays, as they ship:
 - **Reduced motion** cuts all of it, as now: one rule in `app.css` for every animation and
   transition.
 
+### Rolling counts
+
+A count in a post's metrics row (likes, reposts, views) rolls when it is updated, while the
+dashboard's "Animate New Items" is on (**decided** in kind, 2026-12-25; drawing *proposed*).
+
+| Part | Rule |
+|---|---|
+| What moves | The characters that changed, and nothing else. The icon and the rest of the row stay |
+| Direction | Up when the count grew, down when it fell |
+| Length, curve | The dashboard's `arrival_ms`, `ease-out`. No fade: the figures pass at full strength, clipped to their line |
+| Colour | None. A rise and a fall look alike but for the direction |
+| Reduced motion | The new count is there at once |
+
 ### The tally
 
 When a post arrives in a feed whose bell is set to "Sound only" or "Desktop notification", that
@@ -1195,5 +1208,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.14 | 2026-12-25 | A post shows what its source discloses about it, such as "Made with AI" (**decided** in kind), in one quiet line below its text and gallery. The label is the source's, not Overlord's. The drawing is *proposed*. |
 | 0.15 | 2026-12-25 | A post names the people tagged in its media (**decided** in kind), in one quiet line right below its gallery, each linked to their profile. The drawing is *proposed*. |
 | 0.16 | 2026-12-25 | A link in a post's text or a list row's description is told by colour instead of an underline (**decided**: "Instead of underlining links within posts within the feed widget, let's instead color them", then "Update list widget as well"). The hue, `info`, and the underline while pointed at are *proposed*. |
+| 0.17 | 2026-12-25 | A count in a post's metrics row rolls when it is updated, while the dashboard's "Animate New Items" is on (**decided** in kind: "animate these numbers whenever they update"). The roll's drawing is *proposed*. |
 
 **Sign-off:** none yet.

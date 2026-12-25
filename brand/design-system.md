@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.17 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.16), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.18 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.17), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -379,7 +379,8 @@ overlay, and its decay is what is left of `--motion-tally`.
   `PollResults`, `ViewerVideo`, `ZoomableImage`). The guide's curve is already in the app as
   Svelte's `cubicOut` (the arrival, the list's reorder). It gets a variable of its own, under
   a name that is not Tailwind's, when something new travels.
-- **An arrival's length is not a variable:** it is the dashboard's `arrival_ms`.
+- **An arrival's length is not a variable:** it is the dashboard's `arrival_ms`. A rolling
+  count (`kit/RollingCount`) takes the same length, and the guide's curve.
 - **The tokens are not applied backwards.** The table is what exists, not a list of work.
 
 | Today | Count | |
@@ -525,7 +526,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 |---|---|---|
 | Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText`, `PostText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place.) Since 0.11, `PostText` is a post's text and a quoted post's, and shows the translation its source sent in the text's place, in the text's own type, while the dashboard's "Translate Posts" is on (the guide's "Translations", **decided** 2026-12-22); nothing is set under it. Since 0.17, a link in the text is `text-info` (the guide's "Semantic colours", **decided** in kind 2026-12-25), underlined only while pointed at, in a list row's description too. A post that came with a translation has `TranslateButton` at the end of its author line: a shadcn `Button` (`variant="ghost"`, `size="icon-xs"`, as a quoted post's "open" button) with lucide's `languages` in `text-muted-foreground`, the same whichever text shows, in a `SimpleTooltip` that reads "Translated from Japanese · Show original" or "Show translation". No new token, no colour, no label, no motion |
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
-| Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground` |
+| Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground`. Since 0.18, a metric's count (`RollingCount`) rolls when it is updated, while the dashboard animates new items |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
 | Tagged people | `TaggedPeople` | Since 0.16, the people tagged in a post's media: a line of `text-xs text-muted-foreground` with a 12 px icon, right below the gallery of a post or a quoted post, each name a link (the guide's "Tagged people", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no new colour |
@@ -857,5 +858,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.15 | 2026-12-25 | A post shows its source's disclosures, such as "Made with AI" (`kit/Disclosures`): one line in `text-xs text-muted-foreground` below its text and gallery. No new token, role or type style. |
 | 0.16 | 2026-12-25 | A post names the people tagged in its media (`kit/TaggedPeople`): one line in `text-xs text-muted-foreground` right below its gallery. No new token, role or type style. |
 | 0.17 | 2026-12-25 | A link in a post's text or a list row's description is `info` in place of an underline (`kit/RichSpans`), its contrast computed on the three themes. No new token, role or type style. |
+| 0.18 | 2026-12-25 | A count in a post's metrics row rolls when it is updated (`kit/RollingCount`), over the dashboard's `arrival_ms`, while "Animate New Items" is on. No new token, role or type style. |
 
 **Sign-off:** none yet.

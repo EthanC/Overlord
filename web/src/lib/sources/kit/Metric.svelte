@@ -1,8 +1,8 @@
-<!-- An interaction count with an icon (replies, reposts, likes, ...). -->
+<!-- An interaction count with an icon (replies, reposts, likes, ...); a change of it rolls. -->
 <script lang="ts">
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
-	import { formatCount } from '#lib/time.svelte.ts';
 	import type { IconComponent } from '#lib/widgets/types.ts';
+	import RollingCount from './RollingCount.svelte';
 
 	interface Props {
 		icon: IconComponent;
@@ -23,7 +23,7 @@
 		<!-- `type` is meant for a <button> trigger; this element has none. -->
 		<span {...props} class="inline-flex items-center gap-1 text-dim-foreground type-figure">
 			<Icon class="size-3.5 text-muted-foreground" aria-hidden="true" />
-			<span aria-label={said}>{formatCount(value)}</span>
+			<span aria-label={said}><RollingCount {value} /></span>
 		</span>
 	{/snippet}
 </SimpleTooltip>

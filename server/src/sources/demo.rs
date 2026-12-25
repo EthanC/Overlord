@@ -36,7 +36,10 @@
 //! ([`goes_on`]): by the same author, as a reply to that very post, which the
 //! web app shows as one post.
 
-use std::{collections::VecDeque, time::Duration};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -196,6 +199,40 @@ fn gap() -> Duration {
     Duration::from_millis(fastrand::u64(GAP_MS))
 }
 
+/// Pause between rounds of engagement on recent posts, while the next post is awaited.
+const ENGAGEMENT_EVERY: Duration = Duration::from_secs(1);
+/// How many of the newest posts half of the engagement goes to: those at the top of a feed.
+const NEWEST: usize = 4;
+
+/// Some engagement on one to three of the `recent` posts (newest first), the newest above all:
+/// the posts as they are now, each once.
+fn engage(recent: &mut VecDeque<(NewItem, DemoPost)>) -> anyhow::Result<Vec<NewItem>> {
+    let mut picked = BTreeSet::new();
+    if !recent.is_empty() {
+        for _ in 0..fastrand::usize(1..=3) {
+            let among = if fastrand::bool() {
+                recent.len().min(NEWEST)
+            } else {
+                recent.len()
+            };
+            picked.insert(fastrand::usize(..among));
+        }
+    }
+    let mut changed = Vec::with_capacity(picked.len());
+    for index in picked {
+        let (item, post) = &mut recent[index];
+        post.metrics.likes += fastrand::u32(1..25);
+        post.metrics.reposts += fastrand::u32(0..6);
+        post.metrics.replies += fastrand::u32(0..3);
+        if let Some(poll) = &mut post.poll {
+            vote(poll, Utc::now());
+        }
+        item.payload = serde_json::to_value(&*post)?;
+        changed.push(item.clone());
+    }
+    Ok(changed)
+}
+
 #[async_trait]
 impl Source for DemoSource {
     fn meta(&self) -> SourceMeta {
@@ -231,8 +268,10 @@ impl Source for DemoSource {
                 .rev()
                 .map(|published_at| {
                     state.counter += 1;
-                    let (item, _, last) = generate_after(state.counter, published_at, state.last);
+                    let (item, post, last) =
+                        generate_after(state.counter, published_at, state.last);
                     state.last = last;
+                    recent.push_front((item.clone(), post));
                     item
                 })
                 .collect();
@@ -240,26 +279,20 @@ impl Source for DemoSource {
             ctx.save_state(&state).await?;
         }
 
-        while ctx.sleep(gap()).await {
+        let mut until_post = gap();
+        while ctx.sleep(until_post.min(ENGAGEMENT_EVERY)).await {
+            let mut batch = engage(&mut recent)?;
+            if until_post > ENGAGEMENT_EVERY {
+                until_post -= ENGAGEMENT_EVERY;
+                ctx.emit(batch).await?;
+                continue;
+            }
+            until_post = gap();
+
             state.counter += 1;
             let (item, post, last) = generate_after(state.counter, Utc::now(), state.last);
             state.last = last;
-            let mut batch = vec![item.clone()];
-
-            // Now and then, some engagement on a recent post.
-            if !recent.is_empty() && fastrand::u8(..) < 110 {
-                let index = fastrand::usize(..recent.len());
-                let (old, post) = &mut recent[index];
-                post.metrics.likes += fastrand::u32(1..25);
-                post.metrics.reposts += fastrand::u32(0..6);
-                post.metrics.replies += fastrand::u32(0..3);
-                if let Some(poll) = &mut post.poll {
-                    vote(poll, Utc::now());
-                }
-                old.payload = serde_json::to_value(&*post)?;
-                batch.push(old.clone());
-            }
-
+            batch.push(item.clone());
             if recent.len() == RECENT {
                 recent.pop_back();
             }
@@ -2652,6 +2685,30 @@ mod tests {
             .filter(|n| quote_at("QNTM", day(*n)).unwrap().change_percent.unwrap() > 0.0)
             .count();
         assert!((10..=50).contains(&ups), "{ups} of 60 days up");
+    }
+
+    #[test]
+    fn engagement_raises_the_counts_of_recent_posts() {
+        assert!(engage(&mut VecDeque::new()).unwrap().is_empty());
+
+        let mut recent: VecDeque<(NewItem, DemoPost)> = (1..=6)
+            .map(|n| {
+                let (item, post, _) = generate_after(n, Utc::now(), None);
+                (item, post)
+            })
+            .collect();
+        for _ in 0..50 {
+            let before: Vec<u32> = recent.iter().map(|(_, p)| p.metrics.likes).collect();
+            let changed = engage(&mut recent).unwrap();
+            assert!((1..=3).contains(&changed.len()));
+            for ((item, post), likes) in recent.iter().zip(before) {
+                let sent = changed.iter().find(|c| c.external_id == item.external_id);
+                assert_eq!(sent.is_some(), post.metrics.likes > likes);
+                if let Some(sent) = sent {
+                    assert_eq!(sent.payload["metrics"]["likes"], post.metrics.likes);
+                }
+            }
+        }
     }
 
     #[test]

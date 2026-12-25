@@ -2727,7 +2727,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   six options with a label, an emoji or both; most with votes and a total, some without a total,
   a few without votes; closed, open or without an end time. Two of the polls picture their
   options with generated 600x600 SVGs: one every option, one every option but its last ("None
-  of these"). Open polls gain votes with the engagement updates. Every demo post, quoted post and author links to a made-up `example.com` page
+  of these"). Open polls gain votes with the engagement updates: every
+  second, one to three of the 20 newest posts, mostly the top few, gain likes, reposts and
+  replies (`engage` in `demo.rs`), so rolling counts are always there to see. Every demo post, quoted post and author links to a made-up `example.com` page
   (`https://example.com/@handle` and `.../posts/<id>`), and every demo author has an avatar
   picture: their initials on a gradient of their hue (a 256 px SVG data URL). Most demo authors
   carry badges (`badges` in `demo.rs`): a verified check (blue, or amber for an organization), a

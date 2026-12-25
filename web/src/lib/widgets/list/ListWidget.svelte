@@ -121,7 +121,10 @@
 										</Item.Title>
 									{/if}
 									{#if row.description}
-										<Item.Description class="break-words">
+										<!-- Its links look as `RichSpans` sets them, not as Item.Description does. -->
+										<Item.Description
+											class="break-words [&>a]:no-underline [&>a]:underline-offset-2 [&>a:hover]:text-info [&>a:hover]:underline"
+										>
 											<RichSpans spans={row.description} />
 										</Item.Description>
 									{/if}

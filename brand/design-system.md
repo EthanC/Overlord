@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.16 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.15), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.17 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.16), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -204,6 +204,13 @@ Figures close to the line or under it:
   (light); 7.74, 6.48 and 5.92 (dark); 9.17, 7.73 and 7.02 (Obsidian). `muted-foreground` (a
   block quote's text, a handle) would be 3.58, 3.55 and 4.19 on it. The fill is 1.83, 2.10 and 2.02
   against the widget under it: it is no boundary, and the `<mark>` element says what it is.
+- **A link in a post's text or a list row's description** (`kit/RichSpans`, since 0.17) is `info`: 5.26 on
+  a widget at rest, 4.99 on a hovered row, 4.83 on a hovered quoted post and 4.60 as inline
+  code on `muted` (light); 7.00, 5.79, 5.02 and 5.33 (dark); 7.96, 7.14, 6.47 and 6.33
+  (Obsidian). Against the `foreground` text around it, it is 3.51, 2.31 and 2.31, and against
+  a block quote's or a list row's `muted-foreground` 1.25 or less, so there hue does most of the work: the
+  weight (500) and the underline while pointed at are the second signs. A link a search marked
+  is `foreground` on the mark's fill, like any marked text.
 - **A stock card's chart** (`kit/StockChart`, since 0.13). The line is a graphic and needs 3.
   `success` (a day up) is 3.30 on a widget at rest and 3.13 on a hovered row (light); 8.31
   and 6.87 (dark); 9.45 and 8.47 (Obsidian). `destructive` (a day down) is 4.76 and 4.52;
@@ -223,7 +230,9 @@ Figures close to the line or under it:
   utility anywhere else. A search for `signal` in `web/src` should find `app.css`, the frame
   and `LiveLight`.
 - `warning`, `success` and `info` appear only in what a post shows (`kit/Note`,
-  `kit/UserBadges`, `info` under what a search found in it, `kit/Mark`, and `success` as a
+  `kit/UserBadges`, `info` as a link in its text or in a list row's
+  description, `kit/RichSpans`, and under what a search
+  found in it, `kit/Mark`, and `success` as a
   stock card's line on a day up, `kit/StockChart`), but
   for `success` in `LiveLight` (the maker's decision, 2026-12-15).
 - Opacity on a text role (`text-muted-foreground/70`) makes a colour nobody checked. Use the
@@ -514,7 +523,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 
 | Group | Components | What the identity changes |
 |---|---|---|
-| Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText`, `PostText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place.) Since 0.11, `PostText` is a post's text and a quoted post's, and shows the translation its source sent in the text's place, in the text's own type, while the dashboard's "Translate Posts" is on (the guide's "Translations", **decided** 2026-12-22); nothing is set under it. A post that came with a translation has `TranslateButton` at the end of its author line: a shadcn `Button` (`variant="ghost"`, `size="icon-xs"`, as a quoted post's "open" button) with lucide's `languages` in `text-muted-foreground`, the same whichever text shows, in a `SimpleTooltip` that reads "Translated from Japanese · Show original" or "Show translation". No new token, no colour, no label, no motion |
+| Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText`, `PostText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place.) Since 0.11, `PostText` is a post's text and a quoted post's, and shows the translation its source sent in the text's place, in the text's own type, while the dashboard's "Translate Posts" is on (the guide's "Translations", **decided** 2026-12-22); nothing is set under it. Since 0.17, a link in the text is `text-info` (the guide's "Semantic colours", **decided** in kind 2026-12-25), underlined only while pointed at, in a list row's description too. A post that came with a translation has `TranslateButton` at the end of its author line: a shadcn `Button` (`variant="ghost"`, `size="icon-xs"`, as a quoted post's "open" button) with lucide's `languages` in `text-muted-foreground`, the same whichever text shows, in a `SimpleTooltip` that reads "Translated from Japanese · Show original" or "Show translation". No new token, no colour, no label, no motion |
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
 | Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground` |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
@@ -847,5 +856,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.14 | 2026-12-22 | A thread (posts one author wrote one after another, each a reply to the last) shows as one post, in the order it is read: the first post as any post, each post after it in the text's column with no avatar, author line, "Replying to" line or rule above it, its age and translation button at the end of its metrics' row, 12 px from the post before it. No new token, role, type style or component. |
 | 0.15 | 2026-12-25 | A post shows its source's disclosures, such as "Made with AI" (`kit/Disclosures`): one line in `text-xs text-muted-foreground` below its text and gallery. No new token, role or type style. |
 | 0.16 | 2026-12-25 | A post names the people tagged in its media (`kit/TaggedPeople`): one line in `text-xs text-muted-foreground` right below its gallery. No new token, role or type style. |
+| 0.17 | 2026-12-25 | A link in a post's text or a list row's description is `info` in place of an underline (`kit/RichSpans`), its contrast computed on the three themes. No new token, role or type style. |
 
 **Sign-off:** none yet.

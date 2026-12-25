@@ -17,10 +17,10 @@
  *   counts), `tick` (gold: the corner ticks of a widget's frame, nothing else), `signal`
  *   (amber: a stalled feed's light and a frame lit by an arrival, nothing else), `success`
  *   (green: a working feed's light, and a post's own), `warning` and `info` (a post's own
- *   colours: a note, a badge) and the `syntax-*` colours of highlighted code
- *   (`sources/kit/highlight.ts`, on `bg-muted`). Components use the Tailwind utilities
- *   generated from `@theme` below (`bg-background`, `text-muted-foreground`, `border-border`,
- *   `bg-primary`, ...).
+ *   colours: a note, a badge, and `info` a link in its text or a list row's) and the
+ *   `syntax-*` colours of highlighted code (`sources/kit/highlight.ts`, on `bg-muted`).
+ *   Components use the Tailwind utilities generated from `@theme` below (`bg-background`,
+ *   `text-muted-foreground`, `border-border`, `bg-primary`, ...).
  *
  * A theme is one block of roles. Each dashboard picks one (`dashboards.theme`), named in
  * `<html data-theme>` (`dashboard/theme.ts`). `system` follows the system: the dark values

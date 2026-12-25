@@ -73,7 +73,7 @@
 			href={span.link}
 			target="_blank"
 			rel="noopener noreferrer"
-			class="rounded-xs font-medium underline decoration-current/40 underline-offset-2 transition-colors hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+			class="rounded-xs font-medium text-info underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 		>
 			{@render timed(span)}
 		</a>{:else}{@render timed(span)}{/if}{/each}

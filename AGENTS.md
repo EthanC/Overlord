@@ -500,8 +500,8 @@ Rules for web code, since every component also runs in Node:
   `bg-primary`, `text-destructive`, `rounded-md`, ...), plus `text-dim-foreground` (what
   Overlord reports at rest: timestamps, counts), `success`, `warning`, `info`
   (blue; the three are a post's own colours, for a note or a badge, and stay out of Overlord's
-  own controls; `success` is also a working feed's light, and `info` the fill of what a
-  search found in a post's text) and the `syntax-*` colours of highlighted code. Don't
+  own controls; `success` is also a working feed's light, and `info` the colour of a link in
+  a post's text or a list row's description, and the fill of what a search found there) and the `syntax-*` colours of highlighted code. Don't
   hard-code colours, and put no opacity on a text colour (`text-muted-foreground/70` is a
   colour nobody checked: use the next one down, `text-dim-foreground`). `tick` (gold) and
   `signal` (amber) are kept for the widget frame's corner ticks and for a stalled feed's light
@@ -2300,8 +2300,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   each span becomes one element for its strongest mark (`<code>`, `<strong>`, `<em>`, `<s>`,
   `<u>`, in that order) with its other marks as classes, so marks combine freely (underline and
   strikethrough share one `text-decoration-line`). Bold is `font-semibold`; inline code is
-  monospace on `bg-muted`; a link is an `<a>` (new tab, `noopener noreferrer`) around it,
-  underlined at 40% of the text colour and fully on hover. A span that states a time (`time`)
+  monospace on `bg-muted`; a link is an `<a>` (new tab, `noopener noreferrer`) around it, in
+  `text-info` and underlined only while pointed at, in a post's text and a list row's
+  description alike. A span that states a time (`time`)
   is a `<time datetime>` in a `SimpleTooltip` that tells the date and time (`formatDateTime`,
   as a post's timestamp does); it looks like the text around it and is no tab stop, and a
   link goes around it. Its template has no whitespace

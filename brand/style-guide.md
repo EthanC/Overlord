@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.15 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.16 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -415,7 +415,7 @@ shadcn's, unchanged. They are not brand colours.
 | `destructive` | `#FF6467` | 7.27 | A failing feed: its light, and the label and outline of the error it states. Destructive actions and a form field the server refuses. |
 | `warning` | `#FE9A00` | 9.84 | Inside posts only: a note's tone, a badge's tone. |
 | `success` | `#00C950`; light `#16A34A` | 9.47 | A working feed's live light (**decided**, 2026-12-15). Otherwise inside posts only. |
-| `info` | `#51A2FF` | 7.96 | Inside posts only. |
+| `info` | `#51A2FF`; light `#155DFC` | 7.96 | Inside posts and list rows only: a note's tone, a badge's tone, a link in the text or in a list row's description (**decided**, 2026-12-25), the fill under what a search found. |
 
 - **A failing feed is red** (**decided**). The light turns `destructive`, and so do the label
   and outline of the error. The frame does not: a lit frame means an arrival.
@@ -800,7 +800,7 @@ What moves today, and stays (from a search of `web/src` at `73d209d`):
 | A poll's bars | `kit/PollResults` | Fill by `clip-path` in 500 ms, Tailwind's `ease-out` |
 | The media viewer | `kit/MediaViewer`, `ViewerVideo`, `ZoomableImage` | Zooming eases over 200 ms; its controls fade out while a video plays, and its panel, by the same fade, while the mouse is off the item |
 | Inline players | `kit/GalleryVideo`, `VolumeMenu` | A play button and the time fading in over 120 ms, the volume flyout over 150 ms, a play button answering the pointer. A picture answers it with the cursor alone |
-| Links and quoted posts | `kit/RichSpans`, `QuotedPost` | A colour change on hover |
+| Quoted posts | `kit/QuotedPost` | A colour change on hover |
 | The grid | `app.css`, `grid/Grid`, `GridGuides`, `AddCellButton` | Resize handles fade in over 80 ms, linear. The guides fade over 200 ms and their bright spot follows the pointer. The "+" glides between cells in 120 to 150 ms. gridstack slides widgets aside while one is dragged or resized |
 | The phone's deck | `grid/MobileDeck` | Pages snap as they are swiped; the page marks change with a transition |
 | Forms | `components/ConfigForm`, `ConfigBudget`, `TermsInput`, `ChoiceCards` | A section's chevron turns, a budget's bar grows, chips slide into place and follow the pointer while dragged, a card's picture changes colour |
@@ -1194,5 +1194,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.13 | 2026-12-25 | The time over an error, and the one a rate limit resets at, are in the reader's locale (12 or 24 hours) with the time zone (**decided**), in place of a fixed 24-hour clock. |
 | 0.14 | 2026-12-25 | A post shows what its source discloses about it, such as "Made with AI" (**decided** in kind), in one quiet line below its text and gallery. The label is the source's, not Overlord's. The drawing is *proposed*. |
 | 0.15 | 2026-12-25 | A post names the people tagged in its media (**decided** in kind), in one quiet line right below its gallery, each linked to their profile. The drawing is *proposed*. |
+| 0.16 | 2026-12-25 | A link in a post's text or a list row's description is told by colour instead of an underline (**decided**: "Instead of underlining links within posts within the feed widget, let's instead color them", then "Update list widget as well"). The hue, `info`, and the underline while pointed at are *proposed*. |
 
 **Sign-off:** none yet.

@@ -63,18 +63,13 @@ const fullDate = new Intl.DateTimeFormat(undefined, {
 	minute: '2-digit',
 	second: '2-digit'
 });
-// The time of day to the second, on a 24-hour clock.
-const clockTime = new Intl.DateTimeFormat(undefined, {
-	hour: '2-digit',
-	minute: '2-digit',
-	second: '2-digit',
-	hourCycle: 'h23'
-});
+// The time of day as the reader's locale writes it (12 or 24 hours), with the time zone.
+const zonedTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'long' });
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
-/** Local time of day, for a report's label: "14:02:31". */
-export function formatClock(time: number): string {
-	return clockTime.format(time);
+/** Local time of day in the reader's own format, for a report: "2:02:31 PM EST". */
+export function formatZonedTime(time: number): string {
+	return zonedTime.format(time);
 }
 
 /** The time left until `time`, for a countdown: "45s", "9m 41s", "1h 5m"; `null` once reached. */

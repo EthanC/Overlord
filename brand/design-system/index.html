@@ -224,7 +224,7 @@
 		el.className = `theme ${cls}`;
 		el.innerHTML = `<h3 class="type-label"><b>${name}</b><span>${sub}</span></h3>
 			${frame('rss', 'Community', 'live', post('Ada Byte', 'adabyte', 265, '2m', 'Patch notes are up. The <code>ranked</code> queue fix made it in.', ['48', '212', '1.9K'], true) + post('Lin Okafor', 'linokafor', 150, '14m', 'Servers back in every region. Queue times look normal again.', ['7', '31', '406']), true)}
-			${frame('rss', 'Mentions', 'fail', `<div class="report error"><span class="type-label">Error · 14:02:31</span><p class="type-report">The X account cookies defined in configuration have expired.</p></div>` + post('Sam Reyes', 'samreyes', 30, '1h', 'Anyone else seeing the new loadout screen?', ['3', '2', '57']))}
+			${frame('rss', 'Mentions', 'fail', `<div class="report error"><span class="type-label">Error · 2:02:31 PM EST</span><p class="type-report">The X account cookies defined in configuration have expired.</p></div>` + post('Sam Reyes', 'samreyes', 30, '1h', 'Anyone else seeing the new loadout screen?', ['3', '2', '57']))}
 			${frame('list', 'Trending', 'idle', `<div class="report"><p class="type-report">No posts available.</p></div>`, false, true)}
 			<div class="controls"><div class="panel"><label>Refresh interval</label><div class="input">120</div><div class="input focus">Focused</div><small>Help text, in muted-foreground.</small>
 				<div class="btns"><span class="btn primary">Save</span><span class="btn outline">Cancel</span><span class="btn danger">Remove</span></div></div>
@@ -252,7 +252,7 @@
 		['text-title', 'type-title', '<span class="type-title">Community</span>', 'Inter 11 / 16, 600, capitals, +0.12 em'],
 		['text-report', 'type-report', '<span class="type-report">Encountered a rate-limit from X, expected to reset in 10 minutes.</span>', 'JetBrains Mono 12 / 18, 400'],
 		['text-figure', 'type-figure text-dim-foreground', '<span class="type-figure" style="color: var(--dim-foreground)">2m · 1.9K · 14:02:31 · 0123456789 · -> >=</span>', 'JetBrains Mono 11 / 16, 400, tabular'],
-		['text-label', 'type-label', '<span class="type-label" style="color: var(--dim-foreground)">Error · 14:02:31</span>', 'JetBrains Mono 10 / 12, 500, capitals, +0.04 em']
+		['text-label', 'type-label', '<span class="type-label" style="color: var(--dim-foreground)">Error · 2:02:31 PM EST</span>', 'JetBrains Mono 10 / 12, 500, capitals, +0.04 em']
 	].map(([t, c, s, d]) => `<span class="type-figure">${t}</span><span class="type-figure" style="color: var(--foreground)">${c}</span>${s}<span class="type-figure">${d}</span>`).join('');
 
 	const corner = (lit) => `<div class="zoom"><div><div class="w${lit ? ' lit' : ''}" style="height: 60px"><div class="h" style="border: 0"></div></div></div></div>`;

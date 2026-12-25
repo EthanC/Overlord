@@ -1914,7 +1914,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   why and counts down to the status's `due_at`: "Next refresh in 1m 32s.", "Encountered a
   rate-limit from X. Expected to reset in 9m 41s.", an error and "Next attempt in 12s." It
   reads `secondClock` (`time.svelte.ts`), which ticks only while a tooltip shows. `LiveBody`
-  states a stall or an error in the widget too, so neither is told by colour alone. The light
+  states a stall or an error in the widget too, so neither is told by colour alone; a stall's
+  end ("Expected to reset at 2:02:31 PM EST.") and the time over an error are in the reader's
+  locale (12 or 24 hours) with the time zone (`formatZonedTime`). The light
   is steady, never pulsing; a change of state fades over `--motion-slow` (500 ms), the first
   shows at once. `WidgetHost` gives the frame the status its widget's body reports
   (`widgets/status.svelte.ts`). When the widget announces an arrival (a feed whose

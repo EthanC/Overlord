@@ -14,7 +14,7 @@
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import type { LiveStore } from '#lib/feeds/live.svelte.ts';
-	import { formatClock } from '#lib/time.svelte.ts';
+	import { formatZonedTime } from '#lib/time.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 	import Report from './Report.svelte';
 
@@ -54,7 +54,7 @@
 		{#if stalled}
 			<Report class="shrink-0">
 				{stalled.message ?? 'The source is stalled.'}
-				{#if stalled.due_at}Expected to reset at {formatClock(Date.parse(stalled.due_at))}.{/if}
+				{#if stalled.due_at}Expected to reset at {formatZonedTime(Date.parse(stalled.due_at))}.{/if}
 			</Report>
 		{/if}
 

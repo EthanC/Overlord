@@ -1,7 +1,7 @@
 <!--
 	What Overlord states where a widget's content would be: an empty state, a failing feed, a
 	failed load. One line in mono (`type-report`), under a label when it is an error
-	("ERROR · 14:02:31"), with room for one control after it. No icon and no picture
+	("ERROR · 2:02:31 PM EST"), with room for one control after it. No icon and no picture
 	(`brand/style-guide.md`, "Imagery").
 
 	`plain` states a fact. `error` adds the label and an outline, both `destructive`; the line
@@ -11,7 +11,7 @@
 	import type { Snippet } from 'svelte';
 	import type { ClassValue } from 'svelte/elements';
 
-	import { formatClock } from '#lib/time.svelte.ts';
+	import { formatZonedTime } from '#lib/time.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 
 	interface Props {
@@ -49,7 +49,7 @@
 			Error{#if time !== null && !Number.isNaN(time)}{' · '}<time
 					datetime={new Date(time).toISOString()}
 				>
-					{formatClock(time)}
+					{formatZonedTime(time)}
 				</time>{/if}
 		</p>
 	{/if}

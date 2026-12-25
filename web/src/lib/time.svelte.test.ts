@@ -1,7 +1,7 @@
 import { flushSync, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { clock, formatAge, formatClock, formatCountdown, secondClock } from './time.svelte';
+import { clock, formatAge, formatCountdown, secondClock } from './time.svelte';
 
 /** What `$app/env` says: tests run as the browser unless one says otherwise. */
 const env = vi.hoisted(() => ({ browser: true }));
@@ -83,16 +83,33 @@ describe('formatCountdown', () => {
 	});
 });
 
-describe('formatClock', () => {
-	it('gives the local time of day to the second, on a 24-hour clock', () => {
-		const afternoon = new Date(2026, 0, 1, 14, 2, 31).getTime();
-		const parts = formatClock(afternoon).split(/\D/);
-		expect(parts).toEqual(['14', '02', '31']);
-		// Midnight is 00, not 24 or 12.
-		expect(formatClock(new Date(2026, 0, 1, 0, 5, 9).getTime()).split(/\D/)).toEqual([
-			'00',
-			'05',
-			'09'
-		]);
+/** The time as a reader with this locale and time zone sees it. */
+async function readBy(locale: string, timeZone: string): Promise<string> {
+	vi.unstubAllGlobals();
+	const { DateTimeFormat, NumberFormat, RelativeTimeFormat } = Intl;
+	vi.stubGlobal('Intl', {
+		NumberFormat,
+		RelativeTimeFormat,
+		DateTimeFormat: class extends DateTimeFormat {
+			constructor(_: undefined, options: Intl.DateTimeFormatOptions) {
+				super(locale, { ...options, timeZone });
+			}
+		}
+	});
+	vi.resetModules();
+	const { formatZonedTime } = await import('./time.svelte');
+	// The space before AM or PM is a narrow no-break one.
+	return formatZonedTime(Date.UTC(2026, 0, 1, 19, 2, 31)).replace(/\s/g, ' ');
+}
+
+describe('formatZonedTime', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.resetModules();
+	});
+
+	it("follows the reader's 12- or 24-hour clock and names the time zone", async () => {
+		expect(await readBy('en-US', 'America/New_York')).toBe('2:02:31 PM EST');
+		expect(await readBy('en-GB', 'Europe/London')).toBe('19:02:31 GMT');
 	});
 });

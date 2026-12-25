@@ -294,7 +294,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The label over a report: "ERROR · 14:02:31". */
+/* The label over a report: "ERROR · 2:02:31 PM EST". */
 @utility type-label {
 	font: 500 0.625rem / 0.75rem var(--font-mono);
 	font-variant-ligatures: none;

@@ -277,7 +277,7 @@
 	<div class="dd">
 		${DO(W({ title: 'Official accounts', body: post1 }), 'A live light', 'A steady green dot while the feed works.')}
 		${DO(W({ title: 'Official accounts', cls: 'tally', body: post1 }), 'The tally', 'A critical feed&rsquo;s frame, lit on arrival, then fading.')}
-		${DO(W({ title: 'Bug reports', light: 'err', body: rep('Error · 14:02:31', 'The X account cookies defined in configuration have expired.', 'err') }), 'Red for a failing feed', 'The light and the stated error. The frame stays grey.')}
+		${DO(W({ title: 'Bug reports', light: 'err', body: rep('Error · 2:02:31 PM EST', 'The X account cookies defined in configuration have expired.', 'err') }), 'Red for a failing feed', 'The light and the stated error. The frame stays grey.')}
 		${DO(`<div class="zoom"><i></i><b></b></div>`, 'Gold ticks', 'The frame&rsquo;s own corners, 10 px each way.')}
 		${DO(`<div class="light" style="background:#f9fafb;padding:10px">${W({ title: 'Official accounts', cls: 'tally', body: post1 })}</div>`, 'The darker amber on light', 'signal-on-light, 4.94 on white.', 'fill')}
 		${DO(`<div class="row" style="align-items:center;gap:26px"><div><i class="big"></i>LIVE</div><div><i class="big stall"></i>STALLED</div><div><i class="big off"></i>IDLE</div><div><i class="big err"></i>ERROR</div></div>`, 'A second sign', 'A disc, a ring, a stated cause. Never hue alone.')}
@@ -297,17 +297,17 @@
 		<span class="tok">text-title</span><span class="t-title">Official accounts</span><span class="how">Inter 11 / 16, 600, capitals, +0.12 em · widget titles, dashboard name</span>
 		<span class="tok">text-report</span><span class="t-report">Encountered a rate-limit from X, expected to reset in 10 minutes.</span><span class="how">JetBrains Mono 12 / 18, 400 · foreground · error and empty lines</span>
 		<span class="tok">text-figure</span><span class="t-figure">14:02:07 &nbsp; 212 &nbsp; 5.8K &nbsp; 806K</span><span class="how">JetBrains Mono 11 / 16, 400, tabular · dim-foreground · timestamps, counts</span>
-		<span class="tok">text-label</span><span class="t-label">Error · 14:02:31</span><span class="how">JetBrains Mono 10 / 12, 500, capitals, +0.04 em · the label over a report</span>
+		<span class="tok">text-label</span><span class="t-label">Error · 2:02:31 PM EST</span><span class="how">JetBrains Mono 10 / 12, 500, capitals, +0.04 em · the label over a report</span>
 		<span class="tok" style="border:0">wordmark</span><span style="border:0">${img('wordmark.svg', 'height="16"', 'filter:invert(.93)')}</span><span class="how" style="border:0">Orbitron 500, capitals, +0.26 em · outlines only · sets nothing else</span>
 	</div></div>
 	<p class="sub">Dos and don&rsquo;ts</p>
 	<div class="dd">
 		${DO(W({ title: 'Official accounts', body: P({ text: 'Maintenance begins at 14:00 UTC.', m: [212, '5.8K'] }) }), 'One face per speaker', 'Inter for the post. Mono for its time and counts.')}
 		${DO(`<div style="display:grid;gap:14px;justify-items:start"><span class="t-title">Official accounts</span><span class="t-title">Bug reports</span><span class="t-title">X Home · Following</span></div>`, 'Capitals as a look', 'By text-transform, at 10 and 11 px. The text stays as typed.')}
-		${DO(`<div style="width:100%">${rep('Error · 14:02:31', 'since_id -&gt; 0, pages &gt;= 5', 'err')}</div>`, 'Ligatures off', 'An error line shows the characters it holds.')}
+		${DO(`<div style="width:100%">${rep('Error · 2:02:31 PM EST', 'since_id -&gt; 0, pages &gt;= 5', 'err')}</div>`, 'Ligatures off', 'An error line shows the characters it holds.')}
 		${NO(W({ title: 'Official accounts', body: P({ text: 'Maintenance begins at 14:00 UTC.', p: 'font:400 12.5px/1.5 var(--mono)', fig: 'font:400 12px/1 var(--sans);font-variant-numeric:normal', m: [212, '5.8K'] }) }), 'Faces swapped', 'Mono for post text. Inter for a time or a count.')}
 		${NO(`<div style="display:grid;gap:14px;justify-items:start"><span style="font:600 13px/1 Orbitron;letter-spacing:.1em">OFFICIAL ACCOUNTS</span><span class="t-title" style="line-height:1.6;text-align:left">No posts have arrived in this feed.</span><button style="border:1px solid var(--n-500);border-radius:6px;background:none;color:var(--fg);padding:8px 14px" class="t-title">Add widget</button></div>`, 'Orbitron, capital sentences', 'Orbitron sets one word. Capitals never set a sentence or a button.')}
-		${NO(`<div style="width:100%">${rep('Error · 14:02:31', '<span style="font-variant-ligatures:normal">since_id -&gt; 0, pages &gt;= 5</span>', 'err')}</div>`, 'Ligatures on', 'Two characters joined into one rewrite the line.')}
+		${NO(`<div style="width:100%">${rep('Error · 2:02:31 PM EST', '<span style="font-variant-ligatures:normal">since_id -&gt; 0, pages &gt;= 5</span>', 'err')}</div>`, 'Ligatures on', 'Two characters joined into one rewrite the line.')}
 	</div>
 
 	<p class="eyebrow"><b>04 Devices and composition</b> · no imagery of its own · the frame is the identity · every widget wears it the same way</p>
@@ -330,7 +330,7 @@
 	<div class="dd">
 		${DO(`<div class="mini">${mini({ title: 'Home' })}${mini({ title: 'Official', cls: 'tally', ph: 'linear-gradient(160deg,#1b1f2a,#2f3f5c 60%,#6b7fa6)' })}${mini({ title: 'Bugs', light: 'err', ph: 'linear-gradient(135deg,#00b894,#0984e3)' })}${mini({ title: 'Trending', ph: 'linear-gradient(135deg,#6c5ce7,#00cec9)' })}</div>`, 'One field', 'Every widget in the same frame, at the same weight.')}
 		${DO(W({ title: 'Clips', body: rep('Empty', 'No posts available.') }), 'A stated fact', 'An empty state is one mono line.')}
-		${DO(W({ title: 'Bug reports', light: 'err', body: rep('Error · 14:02:31', 'The X account cookies defined in configuration have expired.', 'err') + post2 }), 'The error above the posts', 'The posts it holds stay.')}
+		${DO(W({ title: 'Bug reports', light: 'err', body: rep('Error · 2:02:31 PM EST', 'The X account cookies defined in configuration have expired.', 'err') + post2 }), 'The error above the posts', 'The posts it holds stay.')}
 		${NO(`<div class="mini">${mini({ title: 'Home' })}${mini({ title: 'Official', style: 'border:2px solid var(--gold);box-shadow:0 0 12px #d6ab3266', head: 'background:var(--polished)' })}${mini({ title: 'Bugs', ph: 'linear-gradient(135deg,#00b894,#0984e3)' })}${mini({ title: 'Trending', ph: 'linear-gradient(135deg,#6c5ce7,#00cec9)' })}</div>`, 'A widget of its own', '&ldquo;A widget that styles itself differently breaks the view.&rdquo;')}
 		${NO(W({ title: 'Official accounts', body: `<div style="position:relative;margin:8px;border:1px solid var(--hairline)">${INNER}${post1}<div class="t-label" style="padding:0 12px 8px">Post · 0001</div></div>` }), 'Devices inside a post', 'Every device stops at the frame.')}
 		${NO(W({ title: 'Clips', body: `<div style="height:100%;display:grid;place-content:center;justify-items:center;gap:8px;color:var(--fg-muted);text-align:center">${icon('inbox', 'width:36px;height:36px;stroke-width:1.5')}<span>Nothing here yet!<br>Posts will show up soon.</span></div>` }), 'A picture for an empty state', 'No illustration, icon or mascot. No promise.')}

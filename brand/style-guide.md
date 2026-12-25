@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.12 (draft) · **Date:** 2026-12-22 · **Owner:** ethanc, the maker
+**Version:** 0.13 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -520,7 +520,7 @@ sizes. The base is 14 px.
 | `text-title` | Inter | 11 / 16 | 600 | capitals, +0.12 em | `foreground` | Widget titles, dashboard name, section headings |
 | `text-report` | JetBrains Mono | 12 / 18 | 400 | | `foreground` | Error and empty lines |
 | `text-figure` | JetBrains Mono | 11 / 16 | 400 | tabular | `dim-foreground` | Timestamps, counts |
-| `text-label` | JetBrains Mono | 10 / 12 | 500 | capitals, +0.04 em | `dim-foreground`; `destructive` on an error | The label over an error or empty line ("ERROR · 14:02:31") |
+| `text-label` | JetBrains Mono | 10 / 12 | 500 | capitals, +0.04 em | `dim-foreground`; `destructive` on an error | The label over an error or empty line ("ERROR · 2:02:31 PM EST": the time in the reader's locale, 12 or 24 hours, with its time zone) |
 
 In the app the four styles that fix face, size, case and tracking together are classes named
 `type-title`, `type-report`, `type-figure` and `type-label`: a class named `text-title` would be
@@ -1166,5 +1166,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.10 | 2026-12-22 | A post in another language shows its source's translation in place of its text (**decided**: "Show any translations that are available to us, but do not make extra translation requests"), while the dashboard's "Translate Posts" is on. A post that came with one has a button that switches it between the two, whose tooltip says what it was translated from; no label goes inside the post. The button's drawing is *proposed*. |
 | 0.11 | 2026-12-22 | A picture in a post no longer dims under the pointer. A gallery's tile (and a poll's picture) faded to 90% on hover: a tint on a post's media, which "shown as they are" rules out, and one that had the browser redraw the picture differently while it faded. The zoom cursor and the focus ring are what is left. The X sources show every picture at its original size. |
 | 0.12 | 2026-12-22 | A post that names a traded asset shows its source's stock card (**decided** in kind: "Can we surface this information in Overlord", "use shadcn components"): the asset, what it trades at and a chart of its day, behind a widget's "Show stock cards". The chart is the source's, not Overlord's own, and its line is the one place the card takes a colour. The drawing is *proposed*. |
+| 0.13 | 2026-12-25 | The time over an error, and the one a rate limit resets at, are in the reader's locale (12 or 24 hours) with the time zone (**decided**), in place of a fixed 24-hour clock. |
 
 **Sign-off:** none yet.

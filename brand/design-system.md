@@ -494,7 +494,7 @@ again in `ListWidget`.
 | | |
 |---|---|
 | Lives in | `widgets/Report.svelte`. It is the frame's voice, not a post's |
-| Shows | A label in `type-label` (`ERROR · 14:02:31`; none for an empty state) over one line in `type-report`. No icon, no picture. The time is the feed's status (`updated_at`) for a failing feed, else when the report first showed |
+| Shows | A label in `type-label` (`ERROR · 2:02:31 PM EST`; none for an empty state) over one line in `type-report`. No icon, no picture. The time is the feed's status (`updated_at`) for a failing feed, else when the report first showed, in the reader's locale (12 or 24 hours) with its time zone |
 | Sits | At the top of the widget's body, 8 px in from the frame, the line a further 12 px; a failing feed's above the posts it holds |
 | Tones | `plain`: `foreground` line, no outline. `error`: label and a 1 px outline in `destructive`, line in `foreground` |
 | Slots | One action after the line (the existing Retry button) |

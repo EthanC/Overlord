@@ -75,6 +75,11 @@ pub struct Tweet {
     /// the bridge reads it off X's page ([`Tweet::attach_disclosures`]).
     #[serde(skip)]
     pub disclosure: Option<Disclosure>,
+    /// The accounts tagged in the post's pictures and videos, which twscrape
+    /// leaves out: the bridge reads them off X's page
+    /// ([`Tweet::attach_tagged`]).
+    #[serde(skip)]
+    pub tagged: Vec<Tagged>,
 }
 
 impl Tweet {
@@ -190,6 +195,20 @@ impl Tweet {
             .flatten()
         {
             inner.attach_disclosures(disclosures);
+        }
+    }
+
+    /// Gives this post, and every post inside it (the one it reposts, the
+    /// one it quotes, and theirs), the accounts tagged in its media, from
+    /// `tagged` (by post id). After [`Tweet::attach_nested_quotes`], so that
+    /// the post a quoted post quotes has its own.
+    pub fn attach_tagged(&mut self, tagged: &HashMap<String, Vec<Tagged>>) {
+        self.tagged = tagged.get(&self.id).cloned().unwrap_or_default();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_tagged(tagged);
         }
     }
 }
@@ -482,6 +501,17 @@ pub struct Disclosure {
     pub ai: AiDisclosure,
     #[serde(rename = "advertising_disclosure", deserialize_with = "nullable")]
     pub advertising: AdvertisingDisclosure,
+}
+
+/// An account tagged in a post's media, as the bridge reads it off X's page
+/// (its `tagged`, by post id). X tells no more of it with the post.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Tagged {
+    #[serde(deserialize_with = "nullable")]
+    pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub screen_name: String,
 }
 
 /// X's "Made with AI": the author said so, or X read it off the media.

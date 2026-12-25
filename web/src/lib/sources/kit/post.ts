@@ -25,6 +25,7 @@ import { feedUser, postContexts, type ShownPostContext, type ShownUser } from '.
 import { feedQuote, quoteTranslations, type ShownQuote } from './quote';
 import { feedText, type ShownBlock } from './rich-text';
 import { feedStock, type ShownStock } from './stock';
+import { taggedPeople } from './tagged';
 import { feedTranslation, type ShownTranslation } from './translation';
 
 /**
@@ -43,6 +44,8 @@ export interface PostFields {
 	/** The `body` in another language, as the source's upstream translated it. */
 	translation?: FeedTranslation;
 	media?: FeedMedia[];
+	/** The people tagged in the `media`. */
+	tagged?: FeedUser[];
 	/** What is stated about the post, such as "Made with AI". */
 	disclosures?: FeedDisclosure[];
 	poll?: FeedPoll;
@@ -79,6 +82,8 @@ export interface ShownPost {
 	/** The body's translation; none for a post without a body. */
 	translation?: ShownTranslation;
 	media: FeedMedia[];
+	/** The people tagged in the media. */
+	tagged: ShownUser[];
 	disclosures: ShownDisclosure[];
 	poll?: ShownPoll;
 	stock?: ShownStock;
@@ -114,6 +119,7 @@ export function shownPost(post: PostFields): ShownPost {
 		// A translation stands in for a text: without one it has no place.
 		translation: body.length > 0 ? feedTranslation(post.translation) : undefined,
 		media: galleryMedia(post.media),
+		tagged: taggedPeople(post.tagged),
 		disclosures: feedDisclosures(post.disclosures),
 		poll: feedPoll(post.poll),
 		stock: feedStock(post.stock),

@@ -44,6 +44,10 @@ translation?: FeedTranslation,
  */
 media?: Array<FeedMedia>, 
 /**
+ * The accounts the author tagged in the post's pictures and videos.
+ */
+tagged?: Array<FeedUser>, 
+/**
  * What X says is disclosed about the post: "Made with AI", "Paid
  * partnership".
  */

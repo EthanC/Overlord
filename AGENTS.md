@@ -861,6 +861,15 @@ Rules for source authors:
   the text past `MAX_NOTE_TEXT` (1000) and the title past `MAX_NOTE_TITLE` (100) characters.
   `GenericItem` shows such a field with no web code; your own renderer passes
   `feedNote(payload.note)` (`kit/note.ts`, `undefined` without text) to `<Note note={...} />`.
+- **People tagged in a post's media go in `tagged: Vec<FeedUser>`**, beside the `media` they
+  are tagged in (one list for the whole gallery, each person once), and a quoted post's in
+  `FeedQuote::tagged`. Give each a `name`, a `handle` and their profile's `url`; the line that
+  names them shows no picture and no badges. The web app names at most `MAX_TAGGED` (20,
+  `sources/media.rs`) and skips whoever has no name or handle or is named already. The field
+  is left out of the JSON when empty, so stored items need no migration. `GenericItem` shows
+  such a field with no web code and `Post` reads it; your own renderer passes
+  `taggedPeople(payload.tagged)` (`kit/tagged.ts`) to `<TaggedPeople people={...} />` right
+  below the gallery, only when there are any.
 - **What is disclosed about a post goes in `disclosures: Vec<FeedDisclosure>`**
   (`sources/disclosure.rs`): what its author or its network states about how it was made or
   why, such as "Made with AI". Each has a `label` (a few words) and a `kind` (`ai`, `paid` or
@@ -1039,12 +1048,12 @@ them as `options`. `x_search` has `highlight_matches`; it, `x_home` and the demo
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
-names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `disclosures`, `poll`, `stock`,
+names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `tagged`, `disclosures`, `poll`, `stock`,
 `link_preview`, `quote`, `note`; all but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
 (`kit/Post.svelte`), as `demo/DemoItem.svelte` and `x/XItem.svelte` are. `Post` reads every
 field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what is malformed or
 unsafe) and lays the post out: the context lines, the author line, the text, gallery,
-disclosures, poll, stock card, link preview and quoted post, the metrics, the note. `metrics` lists the counts
+the people tagged in it, disclosures, poll, stock card, link preview and quoted post, the metrics, the note. `metrics` lists the counts
 below it, in order (`PostMetric`: an `icon`, a `value`, a `label` in the plural with its
 `singular`, which a count of one is named by, "1 reply", and, for one that gives way where
 the post is narrow, `drop`). `stocks={options.stock_cards}` has the post leave its
@@ -1061,7 +1070,7 @@ the post out by; `{thread}` passed on to `Post` does. Say `threads` only for suc
 renderer: one that ignores `thread` would show whole posts with no rule between them.
 `GenericItem`, which shows no author, has none merged.
 
-A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `Disclosures`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `StockCard`, `ProfileLink`, `UserBadges`, `postLink`) and follows
+A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `TaggedPeople`, `Disclosures`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `StockCard`, `ProfileLink`, `UserBadges`, `postLink`) and follows
 `kit/Post.svelte` for tokens. For pictures and videos, pass
 `galleryMedia(payload.media)` (`kit/gallery.ts`, which drops entries that are malformed or
 have an unsafe URL) to `<Gallery media={...} />`, with the post's `httpUrl` as `postUrl` (the
@@ -1230,7 +1239,15 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `"disclosures"` adds what it holds, by post id (`_disclosures`, read off each page as X sent
   it, at no request), a reposted or quoted post's too; that of a post asked for (the
   `"quotes"` above) is read off its reply and remembered with it. `read_search_reply` hands
-  each to its post (`Tweet::attach_disclosures`, as `Tweet.disclosure`). The profiles
+  each to its post (`Tweet::attach_disclosures`, as `Tweet.disclosure`). X also sends, with each
+  picture and video of a post, the accounts tagged in it (`features.all.tags` of each of
+  `legacy.extended_entities.media`: a `type`, `user`, a `user_id`, a `name` and a
+  `screen_name`, and no profile), which twscrape's `Media` drops. `"tagged"` adds the `name`
+  and `screen_name` of each, by post id (`_tagged`, read off each page as X sent it, at no
+  request; `_people`: once each, however many of the post's pictures they are in), a reposted
+  or quoted post's too, and that of a post asked for as its disclosures are.
+  `read_search_reply` hands each list to its post (`Tweet::attach_tagged`, as
+  `Tweet.tagged`). The profiles
   asked for with `user_by_id` (the "Replying to" lines, a broadcaster) come without one.
   `states({broadcasts, spaces})`
   asks the same two questions for ids alone (the Spaces in the order given, at most 10) and
@@ -1417,7 +1434,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   badges, which are a blue check for X Premium, an amber one for an organization, a grey one for a government
   account, after the check the picture of the organization the account belongs to, and a
   lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
-  `media`, `disclosures` ("Made with AI", then "Paid partnership", X's own words; a repost
+  `media`, `tagged` (the accounts tagged in the media: name, handle and profile link; a repost
+  shows the original's, a quoted post its own), `disclosures` ("Made with AI", then "Paid partnership", X's own words; a repost
   shows the original's, a quoted post or article its own), `quote`, `link_preview`, `poll`,
   `stock` and `metrics` (`XMetrics`: replies, reposts,
   quotes, likes, bookmarks, views). A repost is shown as the original post with "Reposted
@@ -2298,6 +2316,14 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   `default` for `info`, `warning` (a variant added to `ui/alert`, in the `warning` colour) or
   `destructive`, each with its icon, the title in bold above the text. It has `role="note"`
   instead of the alert's `alert`, so screen readers do not announce every row as it renders.
+- **Tagged people.** `sources/kit/TaggedPeople.svelte` names the people tagged in a post's
+  media (its `tagged`) in one quiet line right below the gallery, above its disclosures: a
+  12 px icon (`user-round`, `users-round` for several), then a list named "Tagged in media" in
+  `text-xs text-muted-foreground`, the names a comma apart (all of them: a long line wraps),
+  each a link to their profile (new tab) where they have one, underlined on hover. Someone
+  without a name is named by `@handle`. A quoted post shows its own inside its card. The line
+  is of the whole gallery: it does not say who is in which picture, and the media viewer does
+  not show it.
 - **Disclosures.** `sources/kit/Disclosures.svelte` shows what is disclosed about a post
   ("Made with AI") as one quiet line below its text and gallery, before its poll, cards and
   quoted post, so that it reads as the post's own: a list named "Disclosures" in `text-xs
@@ -2672,7 +2698,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   - **Look.** `bg-popover` on a `border-border` hairline, `rounded-lg`, no shadow and no
     `backdrop-filter`. It is `z-40`: over the sidebar and the widgets, under menus, dialogs,
     the viewer and toasts (`z-50`); `brand/design-system.md` ("Layers") has the value.
-- **Demo media.** About one demo post (and quoted post) in six with a gallery says "Made with
+- **Demo media.** About one demo post (and quoted post) in five with a gallery has one to four
+  other demo authors tagged in it (`tagged` in `demo.rs`). About one demo post (and quoted post) in six with a gallery says "Made with
   AI", and one in twelve of all "Paid partnership" or "Parody" (`disclosures` in `demo.rs`).
   About one demo post in eight carries a note (context, a content warning or a dispute), about one in four replies to one to four other demo authors and about one in six
   was reposted by one to three of them, about one in six goes on the post before it as a

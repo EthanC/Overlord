@@ -8,7 +8,8 @@
 //! animations, clips and posters ship with the web app
 //! (`web/static/demo/`), so nothing is fetched from elsewhere. About one post
 //! in eight carries a note (context, a content warning or a correction), about
-//! one post (and quoted post) in six with a gallery says it was made with AI,
+//! one post (and quoted post) in five with a gallery has other authors tagged
+//! in it ([`tagged`]), about one in six with a gallery says it was made with AI,
 //! and one in twelve that it is paid for or a parody ([`disclosures`]), about
 //! one in four replies to one or more of the other demo authors, about one in
 //! six was reposted by some of them, and about one in six quotes a post by one
@@ -114,6 +115,11 @@ pub struct DemoPost {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
+    /// The other authors tagged in the gallery, named below it; absent on
+    /// most posts (and on every post without a gallery).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedUser>>")]
+    pub tagged: Vec<FeedUser>,
     /// What the post says about itself ("Made with AI"), shown below its text
     /// and gallery; absent on most posts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -895,6 +901,15 @@ fn note() -> Option<FeedNote> {
     })
 }
 
+/// The people tagged in the gallery of a post by `author`: for about one
+/// gallery in five, one to four of the other authors.
+fn tagged(author: usize, media: &[FeedMedia]) -> Vec<FeedUser> {
+    if media.is_empty() || fastrand::u8(..5) != 0 {
+        return Vec::new();
+    }
+    other_authors(author, fastrand::usize(1..=4))
+}
+
 /// What a post, `with_media` or without, says about itself: that its media was
 /// made with AI (about one with media in six), and that it is paid for or a
 /// parody (about one in twelve, some of them both the first and one of these).
@@ -1330,8 +1345,9 @@ fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize,
         6..=8 => written(quote).media(gallery()),
         _ => quote.media(gallery()),
     };
+    let tagged = tagged(author, &quote.media);
     let disclosures = disclosures(!quote.media.is_empty());
-    Some((author, quote.disclosures(disclosures)))
+    Some((author, quote.tagged(tagged).disclosures(disclosures)))
 }
 
 /// Titles of the demo broadcasts and audio rooms.
@@ -1604,6 +1620,7 @@ fn generate_after(
         reply,
         body,
         translation,
+        tagged: tagged(author, &media),
         disclosures: disclosures(!media.is_empty()),
         media,
         quote,
@@ -2488,6 +2505,29 @@ mod tests {
         assert!(value.get("body").is_none());
         let back: DemoPost = serde_json::from_value(value).unwrap();
         assert!(back.body.is_none());
+    }
+
+    #[test]
+    fn some_galleries_have_other_authors_tagged() {
+        let posts: Vec<DemoPost> = (0..4000).map(|n| generate(n, Utc::now()).1).collect();
+        let tagged = posts.iter().filter(|post| !post.tagged.is_empty());
+        let mut count = 0;
+        for post in tagged {
+            count += 1;
+            assert!(!post.media.is_empty() && post.tagged.len() <= 4);
+            let author = Some(&post.author.handle);
+            assert!(
+                post.tagged
+                    .iter()
+                    .all(|user| user.handle.as_ref() != author)
+            );
+        }
+        assert!((100..600).contains(&count), "{count} of 4000 posts");
+        let mut quotes = posts.iter().filter_map(|post| post.quote.as_ref());
+        assert!(quotes.any(|quote| !quote.tagged.is_empty()));
+        let post = posts.iter().find(|post| post.tagged.is_empty());
+        let value = serde_json::to_value(post.unwrap()).unwrap();
+        assert!(value.get("tagged").is_none());
     }
 
     #[test]

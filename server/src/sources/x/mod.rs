@@ -565,6 +565,9 @@ struct Found {
     /// post id.
     #[serde(default)]
     disclosures: HashMap<String, Value>,
+    /// The accounts tagged in the posts' pictures and videos, by post id.
+    #[serde(default)]
+    tagged: HashMap<String, Value>,
     /// The rate limit of the queue read, as X last told it.
     #[serde(default)]
     budget: Option<Value>,
@@ -585,6 +588,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 stocks,
                 affiliations,
                 disclosures,
+                tagged,
                 budget,
             } = *found;
             // A profile that cannot be read leaves only its picture out.
@@ -633,6 +637,11 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
+            // And such a list of tagged accounts only itself.
+            let tagged: HashMap<String, Vec<tweet::Tagged>> = tagged
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
@@ -645,6 +654,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_stocks(&stocks);
                         tweet.attach_affiliations(&affiliations);
                         tweet.attach_disclosures(&disclosures);
+                        tweet.attach_tagged(&tagged);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -1245,7 +1255,8 @@ mod tests {
     /// post's whole text) and what X's card for a cashtag is told (`assets`,
     /// ticker to the reply's `data`, or "no account"; X knows no other), and
     /// what X says is disclosed about posts (`disclosures`, post id to their
-    /// `content_disclosure`);
+    /// `content_disclosure`), and the accounts tagged in their pictures
+    /// (`tags`, post id to a list of `tags` for each picture);
     /// `calls` reports what the bridge
     /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
     /// response has X's rate-limit headers and uses one request of it; a page
@@ -1255,7 +1266,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "labels": {}, "disclosures": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "labels": {}, "disclosures": {}, "tags": {}, "limit": None}
 CALLS = []
 GQL_FEATURES = {"articles_preview_enabled": True}
 
@@ -1340,7 +1351,7 @@ class Page:
         # wraps them all.
         shown = [str(id) for id in self.ids()]
         shown += [str(SCRIPT["quotes"][id]) for id in shown if id in SCRIPT["quotes"]]
-        beside = ("cards", "translations", "symbols", "long_symbols", "authors", "disclosures")
+        beside = ("cards", "translations", "symbols", "long_symbols", "authors", "disclosures", "tags")
         posts = [raw_post(id) for id in shown if any(id in SCRIPT[name] for name in beside)]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
@@ -1362,6 +1373,11 @@ def raw_post(id):
     if str(id) in SCRIPT["long_symbols"]:
         entities = {"symbols": SCRIPT["long_symbols"][str(id)]}
         post["note_tweet"] = {"note_tweet_results": {"result": {"entity_set": entities}}}
+    if str(id) in SCRIPT["tags"]:
+        # A list of tags for each of the post's pictures.
+        media = [{"type": "photo", "features": {"all": {"tags": tags}, "large": {"faces": []}}}
+                 for tags in SCRIPT["tags"][str(id)]]
+        post.setdefault("legacy", {})["extended_entities"] = {"media": media + [{"type": "photo"}]}
     if str(id) in SCRIPT["authors"]:
         # X sends every account's label with it: `{}` for one without.
         author = str(SCRIPT["authors"][str(id)])
@@ -2762,6 +2778,58 @@ async def calls(args):
             script(json!({ "pages": [[41, 42, 43, 44]] })).await;
         }
         script(json!({ "pages": [], "quotes": {}, "disclosures": {} })).await;
+
+        // So are the accounts tagged in posts' pictures, each once however
+        // many of a post's pictures they are in.
+        let tag = |name: &str, handle: &str| json!({"type": "user", "user_id": "9", "name": name, "screen_name": handle});
+        let grey = tag("GREY FIVE NINE", "G59RECORDS");
+        script(json!({
+            "pages": [[51, 52, 53, 54]],
+            "quotes": {"53": 55, "55": 56},
+            "tags": {
+                "51": [[grey], [tag("Ada", "ada"), grey]],
+                "52": [[]],
+                "54": [[{"type": "place", "screen_name": "x"}, {"type": "user"}, 7]],
+                "55": [[tag("Ada", "ada")]],
+                "56": [[grey]]
+            }
+        }))
+        .await;
+        let request = serde_json::to_string(&SearchRequest {
+            query: "tags".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        })
+        .unwrap();
+        for lookups in [vec![json!(56)], vec![]] {
+            let reply = runtime
+                .call(&bridge, "search", request.clone(), WAIT)
+                .await
+                .unwrap();
+            assert_eq!(details().await, lookups);
+            let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply).unwrap() else {
+                panic!("expected tweets");
+            };
+            let shown = |id: &str| {
+                let tweet = tweets.iter().find(|tweet| tweet.id == id).unwrap();
+                serde_json::to_value(post::post(tweet)).unwrap()
+            };
+            let grey = json!({
+                "name": "GREY FIVE NINE", "handle": "G59RECORDS", "url": "https://x.com/G59RECORDS"
+            });
+            let ada = json!({"name": "Ada", "handle": "ada", "url": "https://x.com/ada"});
+            assert_eq!(shown("51")["tagged"], json!([grey, ada]));
+            for none in ["52", "53", "54"] {
+                assert!(shown(none).get("tagged").is_none());
+            }
+            let quote = &shown("53")["quote"];
+            assert_eq!(quote["tagged"], json!([ada]));
+            assert_eq!(quote["quote"]["tagged"], json!([grey]));
+            // Forgotten by the script, remembered by the bridge.
+            script(json!({ "pages": [[51, 52, 53, 54]] })).await;
+        }
+        script(json!({ "pages": [], "quotes": {}, "tags": {} })).await;
 
         // What an asset trades at: X's card for a cashtag, one request.
         script(json!({

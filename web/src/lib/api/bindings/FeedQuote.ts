@@ -45,6 +45,10 @@ translation?: FeedTranslation,
  */
 media?: Array<FeedMedia>, 
 /**
+ * The people tagged in its pictures and videos, named below its gallery.
+ */
+tagged?: Array<FeedUser>, 
+/**
  * What is stated about the quoted post, such as "Made with AI", shown
  * below its text and gallery ([`FeedDisclosure`]).
  */

@@ -12,6 +12,7 @@ import type { FeedRepost } from "./FeedRepost";
 import type { FeedStock } from "./FeedStock";
 import type { FeedText } from "./FeedText";
 import type { FeedTranslation } from "./FeedTranslation";
+import type { FeedUser } from "./FeedUser";
 
 /**
  * Item payload. The web renderer is `web/src/lib/sources/demo/DemoItem.svelte`.
@@ -50,6 +51,11 @@ translation?: FeedTranslation,
  * are none (and in posts stored before galleries existed).
  */
 media?: Array<FeedMedia>, 
+/**
+ * The other authors tagged in the gallery, named below it; absent on
+ * most posts (and on every post without a gallery).
+ */
+tagged?: Array<FeedUser>, 
 /**
  * What the post says about itself ("Made with AI"), shown below its text
  * and gallery; absent on most posts.

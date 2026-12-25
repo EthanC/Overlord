@@ -1,7 +1,7 @@
 <!--
 	A post: the lines above it (who reposted it, whom it replies to), its author's avatar, name,
-	badges and handle, its age, then its text, gallery, disclosures, poll, stock card, link
-	preview and quoted post, its metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
+	badges and handle, its age, then its text, gallery and the people tagged in it,
+	disclosures, poll, stock card, link preview and quoted post, its metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
 	layout of a source whose items are posts: its renderer passes the payload and the metrics.
 	With `highlight`, what its feed's search found is marked in its author's name and handle, in
 	its text, and in its quoted post's. A text that came with a translation shows that in its
@@ -34,6 +34,7 @@
 	import ProfileLink from './ProfileLink.svelte';
 	import QuotedPost from './QuotedPost.svelte';
 	import StockCard from './StockCard.svelte';
+	import TaggedPeople from './TaggedPeople.svelte';
 	import { continuesThread, threadGoesOn, type ThreadPlace } from './thread';
 	import Timestamp from './Timestamp.svelte';
 	import TranslateButton from './TranslateButton.svelte';
@@ -152,6 +153,9 @@
 			{/if}
 			{#if shown.media.length > 0}
 				<Gallery media={shown.media} postUrl={shown.url} class="mt-1.5" />
+			{/if}
+			{#if shown.tagged.length > 0}
+				<TaggedPeople people={shown.tagged} class="mt-0.5" />
 			{/if}
 			<!-- Before the quoted post, which has its own: these are of this post alone. -->
 			{#if shown.disclosures.length > 0}

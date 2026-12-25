@@ -21,6 +21,8 @@
 	import QuotedPost from './kit/QuotedPost.svelte';
 	import { payloadQuote, quoteTranslations } from './kit/quote';
 	import { payloadText } from './kit/rich-text';
+	import { taggedPeople } from './kit/tagged';
+	import TaggedPeople from './kit/TaggedPeople.svelte';
 	import Timestamp from './kit/Timestamp.svelte';
 	import TranslateButton from './kit/TranslateButton.svelte';
 	import { useTranslation } from './kit/translated.svelte.ts';
@@ -60,6 +62,8 @@
 	 * `FeedImage`s, shows as a gallery.
 	 */
 	const media = $derived(payloadMedia(record));
+	/** A `tagged` field (`FeedUser`s) names the people tagged in the gallery, below it. */
+	const tagged = $derived(taggedPeople(record.tagged));
 	/**
 	 * A `disclosures` field (`FeedDisclosure`s, `server/src/sources/disclosure.rs`) shows below
 	 * the item's text and gallery.
@@ -138,6 +142,9 @@
 				null,
 				2
 			).slice(0, 400)}</pre>
+	{/if}
+	{#if tagged.length > 0}
+		<TaggedPeople people={tagged} class="mt-0.5" />
 	{/if}
 	{#if disclosures.length > 0}
 		<Disclosures {disclosures} class="mt-0.5" />

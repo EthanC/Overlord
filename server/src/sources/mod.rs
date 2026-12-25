@@ -48,7 +48,7 @@ pub use list::{
     FeedList, ListAction, ListAvatar, ListImage, ListItem, ListMedia, MAX_LIST_ACTIONS,
     MAX_LIST_ITEMS,
 };
-pub use media::{FeedImage, FeedMedia, FeedVideo, MAX_MEDIA};
+pub use media::{FeedImage, FeedMedia, FeedVideo, MAX_MEDIA, MAX_TAGGED};
 pub use note::{FeedNote, FeedNoteTone, MAX_NOTE_TEXT, MAX_NOTE_TITLE};
 pub use poll::{FeedPoll, FeedPollOption, MAX_POLL_LABEL, MAX_POLL_OPTIONS};
 pub use post_context::{FeedReply, FeedRepost, FeedUser};

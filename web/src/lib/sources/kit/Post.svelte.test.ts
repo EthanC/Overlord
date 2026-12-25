@@ -228,6 +228,30 @@ describe('Post', () => {
 		expect(lists.map((list) => list.closest('article') !== null)).toEqual([false, true]);
 	});
 
+	it('names who is tagged in the media of the post and of its quoted post, each in its own', () => {
+		show(undefined, {
+			post: {
+				...POST,
+				tagged: [
+					{ name: 'GREY FIVE NINE', handle: 'G59RECORDS', url: 'https://x.com/G59RECORDS' },
+					{ name: 'Grace' }
+				],
+				quote: { ...POST.quote!, tagged: [{ name: 'Ada' }] }
+			}
+		});
+		const lists = [...document.querySelectorAll('ul[aria-label="Tagged in media"]')];
+		const texts = lists.map((list) => list.textContent?.replace(/\s+/g, ' ').trim());
+		expect(texts).toEqual(['GREY FIVE NINE, Grace', 'Ada']);
+		expect(lists.map((list) => list.closest('article') !== null)).toEqual([false, true]);
+		const links = [...lists[0]!.querySelectorAll('a')];
+		expect(links.map((link) => link.href)).toEqual(['https://x.com/G59RECORDS']);
+	});
+
+	it('names nobody for a post without tags', () => {
+		show(undefined);
+		expect(document.querySelector('[aria-label="Tagged in media"]')).toBeNull();
+	});
+
 	it('shows no disclosures for a post without any', () => {
 		show(undefined);
 		expect(document.querySelector('[aria-label="Disclosures"]')).toBeNull();

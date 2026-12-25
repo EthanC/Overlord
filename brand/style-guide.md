@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.14 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.15 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -576,7 +576,7 @@ one does with the frame around other people's pictures.
 | Stock, AI-generated imagery | Banned |
 | Empty and error states | A mono line that states the fact. No picture, no icon |
 | Backgrounds | Black. No texture, gradient or picture behind the grid |
-| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations), one that names a traded asset its source's [stock card](#stock-cards), and one its source labels its [disclosures](#disclosures) |
+| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations), one that names a traded asset its source's [stock card](#stock-cards), one its source labels its [disclosures](#disclosures), and one with people tagged in its media [their names](#tagged-people) |
 
 ### Explicit media
 
@@ -638,6 +638,18 @@ feed widget, when provided by the data source."
 | What shows | What the source states about the post, in the source's words: "Made with AI", "Paid partnership". Overlord judges no post itself, and says nothing of one without a label |
 | Where | Below the text and the gallery it is about; a quoted post's inside its card |
 | Its drawing *(proposed)* | One line in `meta`, `muted-foreground`, each label after a 12 px icon of its kind (lucide's `sparkles`, `handshake`, else `info`). No box, no fill, no semantic colour: it is a statement, not a warning |
+| Motion | None |
+
+### Tagged people
+
+A post whose author tagged people in its media names them. **Decided** in kind, 2026-12-25, in
+the maker's words: "Add support for users tagged in media within the feed widget."
+
+| | Rule |
+|---|---|
+| What shows | The name of everyone tagged, once each, linked to their profile. No picture of them, and no word before the names |
+| Where | Right below the gallery they are tagged in, above the post's [disclosures](#disclosures); a quoted post's inside its card |
+| Its drawing *(proposed)* | One line in `meta`, `muted-foreground`, after a 12 px icon (lucide's `user-round`, `users-round` for several), the names a comma apart. A name underlines when pointed at. No box, no fill |
 | Motion | None |
 
 ### Stock cards
@@ -1050,7 +1062,7 @@ Drawn in [`style-guide/style-guide.png`](style-guide/style-guide.png), in the sa
 |---|---|
 | Give every widget the same frame, at the same weight | Let one widget style itself differently |
 | Fill the wall | Keep empty space for elegance, or stage emptiness in a screenshot |
-| Stop every device at the frame | Put ticks, rules or labels inside a post (but for the word over [explicit media](#explicit-media) and a source's [disclosures](#disclosures)) |
+| Stop every device at the frame | Put ticks, rules or labels inside a post (but for the word over [explicit media](#explicit-media), a source's [disclosures](#disclosures) and the names of [tagged people](#tagged-people)) |
 | State an empty or failing state in one mono line | Use an illustration, an icon or a mascot there |
 | Keep the shell: grid, widgets, sidebar | Restructure it to make room for the identity |
 | Show a failing feed's error above the posts it holds | Hide the posts, or turn the frame red |
@@ -1181,5 +1193,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.12 | 2026-12-22 | A post that names a traded asset shows its source's stock card (**decided** in kind: "Can we surface this information in Overlord", "use shadcn components"): the asset, what it trades at and a chart of its day, behind a widget's "Show stock cards". The chart is the source's, not Overlord's own, and its line is the one place the card takes a colour. The drawing is *proposed*. |
 | 0.13 | 2026-12-25 | The time over an error, and the one a rate limit resets at, are in the reader's locale (12 or 24 hours) with the time zone (**decided**), in place of a fixed 24-hour clock. |
 | 0.14 | 2026-12-25 | A post shows what its source discloses about it, such as "Made with AI" (**decided** in kind), in one quiet line below its text and gallery. The label is the source's, not Overlord's. The drawing is *proposed*. |
+| 0.15 | 2026-12-25 | A post names the people tagged in its media (**decided** in kind), in one quiet line right below its gallery, each linked to their profile. The drawing is *proposed*. |
 
 **Sign-off:** none yet.

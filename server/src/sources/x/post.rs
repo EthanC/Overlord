@@ -55,6 +55,10 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
+    /// The accounts the author tagged in the post's pictures and videos.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedUser>>")]
+    pub tagged: Vec<FeedUser>,
     /// What X says is disclosed about the post: "Made with AI", "Paid
     /// partnership".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -155,6 +159,7 @@ pub fn post(tweet: &Tweet) -> XPost {
         body,
         translation,
         media: post_media(shown),
+        tagged: tagged(shown),
         disclosures: disclosures(shown),
         quote,
         link_preview,
@@ -240,6 +245,19 @@ fn translation(
         Some(code) => translation.source_language(code),
         None => translation,
     })
+}
+
+/// The accounts tagged in `tweet`'s media. X tells their names and handles
+/// alone, so they have no picture and no badges.
+fn tagged(tweet: &Tweet) -> Vec<FeedUser> {
+    tweet
+        .tagged
+        .iter()
+        .filter(|tag| !tag.screen_name.is_empty())
+        .map(|tag| {
+            person(&tag.name, &tag.screen_name).url(format!("https://x.com/{}", tag.screen_name))
+        })
+        .collect()
 }
 
 /// What X says is disclosed about `tweet`, in the words X's own client shows.
@@ -618,6 +636,7 @@ fn quoted_post(quoted: &Tweet, shown: Option<&str>) -> FeedQuote {
     hidden.extend(shown);
     let mut quote = FeedQuote::new(user(&quoted.user))
         .media(post_media(quoted))
+        .tagged(tagged(quoted))
         .disclosures(disclosures(quoted));
     if let Some(at) = quoted.date {
         quote = quote.published_at(at);
@@ -1450,6 +1469,36 @@ mod tests {
         tweet.quoted_tweet.as_mut().unwrap().disclosure = told(ai);
         assert!(shown(&tweet).get("disclosures").is_none());
         assert_eq!(shown(&tweet)["quote"]["disclosures"], made_with_ai);
+    }
+
+    #[test]
+    fn a_post_names_the_accounts_tagged_in_its_media() {
+        let tags = |value: serde_json::Value| serde_json::from_value(value).unwrap();
+        let shown = |tweet: &Tweet| serde_json::to_value(post(tweet)).unwrap();
+        let grey = json!([{
+            "name": "GREY FIVE NINE", "handle": "G59RECORDS", "url": "https://x.com/G59RECORDS"
+        }]);
+
+        let mut tweet = by_id("1900000000000000001");
+        assert!(shown(&tweet).get("tagged").is_none());
+        tweet.tagged = tags(json!([{"name": "GREY FIVE NINE", "screen_name": "G59RECORDS"}]));
+        assert_eq!(shown(&tweet)["tagged"], grey);
+        // A repost shows the original's.
+        let repost = Tweet {
+            retweeted_tweet: Some(Box::new(tweet)),
+            ..by_id("1900000000000000001")
+        };
+        assert_eq!(shown(&repost)["tagged"], grey);
+
+        // Without a name the handle stands in; without a handle there is nobody.
+        let mut tweet = by_id("1900000000000000005");
+        tweet.quoted_tweet.as_mut().unwrap().tagged =
+            tags(json!([{"name": null, "screen_name": "ada"}, {"name": "Nobody"}]));
+        assert!(shown(&tweet).get("tagged").is_none());
+        assert_eq!(
+            shown(&tweet)["quote"]["tagged"],
+            json!([{"name": "ada", "handle": "ada", "url": "https://x.com/ada"}])
+        );
     }
 
     #[test]

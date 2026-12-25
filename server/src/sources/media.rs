@@ -3,7 +3,9 @@
 //! should appear; the web app shows them as a gallery
 //! (`web/src/lib/sources/kit/Gallery.svelte`) with an inline player for videos,
 //! and `GenericItem` does so for any payload with such a `media` field (or an
-//! older `images: Vec<FeedImage>` one).
+//! older `images: Vec<FeedImage>` one). The people tagged in them go beside it,
+//! as `tagged: Vec<FeedUser>` (a quoted post's in [`super::FeedQuote::tagged`]):
+//! one line below the gallery names them (`TaggedPeople.svelte`).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -11,6 +13,10 @@ use ts_rs::TS;
 /// Most media a gallery shows. Keep in step with `MAX_GALLERY_MEDIA` in
 /// `web/src/lib/sources/kit/gallery.ts`; the web app ignores any beyond it.
 pub const MAX_MEDIA: usize = 20;
+
+/// Most people tagged in an item's media the web app names. Keep in step with
+/// `MAX_TAGGED` in `web/src/lib/sources/kit/tagged.ts`.
+pub const MAX_TAGGED: usize = 20;
 
 /// One picture or video of an item's gallery, tagged by `type` in JSON
 /// (`{"type": "image", "url": ...}`).

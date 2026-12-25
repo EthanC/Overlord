@@ -14,6 +14,7 @@ import { galleryMedia } from './gallery';
 import { clamp } from './note';
 import { feedUser, isHttp, type ShownUser } from './post-context';
 import { feedText, type ShownBlock } from './rich-text';
+import { taggedPeople } from './tagged';
 import { feedTranslation, type ShownTranslation } from './translation';
 
 /** Longest quoted text shown; longer text is cut short. Mirrors `MAX_QUOTE_TEXT` in `server/src/sources/quote.rs`. */
@@ -38,6 +39,8 @@ export interface ShownQuotedPost {
 	translation?: ShownTranslation;
 	/** Already checked (`galleryMedia`); may be empty when there is text. */
 	media: FeedMedia[];
+	/** The people tagged in its media (`taggedPeople`); never empty. */
+	tagged?: ShownUser[];
 	/** What is stated about it, such as "Made with AI" (`feedDisclosures`); never empty. */
 	disclosures?: ShownDisclosure[];
 	/** The post it quotes in turn, shown inside it. That one has none: quotes go no deeper. */
@@ -133,6 +136,8 @@ function readQuote(value: unknown, nesting: boolean): ShownQuote | undefined {
 	if (typeof value.published_at === 'string' && !Number.isNaN(Date.parse(value.published_at))) {
 		quote.publishedAt = value.published_at;
 	}
+	const tagged = taggedPeople(value.tagged as JsonValue);
+	if (tagged.length > 0) quote.tagged = tagged;
 	const disclosures = feedDisclosures(value.disclosures as JsonValue);
 	if (disclosures.length > 0) quote.disclosures = disclosures;
 	const inner = nesting ? readQuote(value.quote, false) : undefined;

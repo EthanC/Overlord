@@ -30,6 +30,7 @@
 	import PostText from './PostText.svelte';
 	import ProfileLink from './ProfileLink.svelte';
 	import { quoteNouns, sameUser, type ShownQuote, type ShownQuotedPost } from './quote';
+	import TaggedPeople from './TaggedPeople.svelte';
 	import UnavailableQuote from './UnavailableQuote.svelte';
 	import Timestamp from './Timestamp.svelte';
 	import UserBadges from './UserBadges.svelte';
@@ -179,6 +180,9 @@
 				{#if quote.media.length > 0}
 					<Gallery media={quote.media} postUrl={quote.url} class="mt-1 mb-0.5" />
 				{/if}
+			{/if}
+			{#if quote.tagged}
+				<TaggedPeople people={quote.tagged} />
 			{/if}
 			{#if quote.disclosures}
 				<Disclosures disclosures={quote.disclosures} />

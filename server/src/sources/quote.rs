@@ -73,6 +73,10 @@ pub struct FeedQuote {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
+    /// The people tagged in its pictures and videos, named below its gallery.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedUser>>")]
+    pub tagged: Vec<FeedUser>,
     /// What is stated about the quoted post, such as "Made with AI", shown
     /// below its text and gallery ([`FeedDisclosure`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -133,6 +137,7 @@ impl FeedQuote {
             text: None,
             translation: None,
             media: Vec::new(),
+            tagged: Vec::new(),
             disclosures: Vec::new(),
             quote: None,
             url: None,
@@ -150,6 +155,7 @@ impl FeedQuote {
             text: None,
             translation: None,
             media: Vec::new(),
+            tagged: Vec::new(),
             disclosures: Vec::new(),
             quote: None,
             url: None,
@@ -186,6 +192,12 @@ impl FeedQuote {
 
     pub fn media(mut self, media: impl IntoIterator<Item = FeedMedia>) -> Self {
         self.media = media.into_iter().collect();
+        self
+    }
+
+    /// The people tagged in its pictures and videos.
+    pub fn tagged(mut self, tagged: impl IntoIterator<Item = FeedUser>) -> Self {
+        self.tagged = tagged.into_iter().collect();
         self
     }
 
@@ -230,6 +242,7 @@ mod tests {
             .published_at(at)
             .title("Notes")
             .media([FeedImage::new("https://example.com/a.png").into()])
+            .tagged([FeedUser::new("Grace")])
             .disclosures([FeedDisclosure::new("Satire")])
             .url("https://example.com/posts/1");
         assert_eq!(
@@ -239,6 +252,7 @@ mod tests {
                 "published_at": "2026-12-01T10:00:00Z",
                 "title": "Notes",
                 "media": [{"type": "image", "url": "https://example.com/a.png"}],
+                "tagged": [{"name": "Grace"}],
                 "disclosures": [{"label": "Satire"}],
                 "url": "https://example.com/posts/1"
             })

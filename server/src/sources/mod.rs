@@ -14,6 +14,7 @@ pub mod badge;
 pub mod context;
 pub mod demo;
 pub mod demo_list;
+pub mod disclosure;
 pub mod link_preview;
 pub mod list;
 pub mod media;
@@ -41,6 +42,7 @@ pub use crate::db::items::NewItem;
 use crate::{config::Config, models::Feed};
 pub use badge::{FeedBadge, FeedBadgeIcon, FeedBadgeTone, MAX_BADGE_LABEL, MAX_BADGES};
 pub use context::FeedContext;
+pub use disclosure::{FeedDisclosure, FeedDisclosureKind, MAX_DISCLOSURE_LABEL, MAX_DISCLOSURES};
 pub use link_preview::{FeedLinkPreview, MAX_LINK_DESCRIPTION, MAX_LINK_TITLE};
 pub use list::{
     FeedList, ListAction, ListAvatar, ListImage, ListItem, ListMedia, MAX_LIST_ACTIONS,

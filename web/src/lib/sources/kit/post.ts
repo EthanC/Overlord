@@ -1,6 +1,7 @@
 // What a post shows (`Post.svelte`), read from its payload's fields. Pure, so it is unit-tested.
 
 import type {
+	FeedDisclosure,
 	FeedLinkPreview,
 	FeedMedia,
 	FeedNote,
@@ -14,6 +15,7 @@ import type {
 	FeedUser
 } from '#lib/api/types.ts';
 import type { IconComponent } from '#lib/widgets/types.ts';
+import { feedDisclosures, type ShownDisclosure } from './disclosure';
 import { galleryMedia } from './gallery';
 import { httpUrl } from './link';
 import { feedLinkPreview, type ShownLinkPreview } from './link-preview';
@@ -41,6 +43,8 @@ export interface PostFields {
 	/** The `body` in another language, as the source's upstream translated it. */
 	translation?: FeedTranslation;
 	media?: FeedMedia[];
+	/** What is stated about the post, such as "Made with AI". */
+	disclosures?: FeedDisclosure[];
 	poll?: FeedPoll;
 	/** The asset the post names, shown as a stock card. */
 	stock?: FeedStock;
@@ -75,6 +79,7 @@ export interface ShownPost {
 	/** The body's translation; none for a post without a body. */
 	translation?: ShownTranslation;
 	media: FeedMedia[];
+	disclosures: ShownDisclosure[];
 	poll?: ShownPoll;
 	stock?: ShownStock;
 	linkPreview?: ShownLinkPreview;
@@ -109,6 +114,7 @@ export function shownPost(post: PostFields): ShownPost {
 		// A translation stands in for a text: without one it has no place.
 		translation: body.length > 0 ? feedTranslation(post.translation) : undefined,
 		media: galleryMedia(post.media),
+		disclosures: feedDisclosures(post.disclosures),
 		poll: feedPoll(post.poll),
 		stock: feedStock(post.stock),
 		linkPreview: feedLinkPreview(post.link_preview),

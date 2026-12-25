@@ -2,6 +2,8 @@
 <script lang="ts">
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import type { JsonValue } from '#lib/api/types.ts';
+	import Disclosures from './kit/Disclosures.svelte';
+	import { feedDisclosures } from './kit/disclosure';
 	import Gallery from './kit/Gallery.svelte';
 	import { payloadMedia } from './kit/gallery';
 	import { httpUrl, postLink } from './kit/link';
@@ -58,6 +60,11 @@
 	 * `FeedImage`s, shows as a gallery.
 	 */
 	const media = $derived(payloadMedia(record));
+	/**
+	 * A `disclosures` field (`FeedDisclosure`s, `server/src/sources/disclosure.rs`) shows below
+	 * the item's text and gallery.
+	 */
+	const disclosures = $derived(feedDisclosures(record.disclosures));
 	/** A `note` field (a `FeedNote`, `server/src/sources/note.rs`) shows below the item. */
 	const note = $derived(payloadNote(record));
 	/**
@@ -131,6 +138,9 @@
 				null,
 				2
 			).slice(0, 400)}</pre>
+	{/if}
+	{#if disclosures.length > 0}
+		<Disclosures {disclosures} class="mt-0.5" />
 	{/if}
 	{#if poll}
 		<PollResults {poll} postUrl={safeUrl} class="mt-1" />

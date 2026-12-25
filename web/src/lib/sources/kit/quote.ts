@@ -9,6 +9,7 @@ import type {
 	FeedQuoteUnavailable,
 	JsonValue
 } from '#lib/api/types.ts';
+import { feedDisclosures, type ShownDisclosure } from './disclosure';
 import { galleryMedia } from './gallery';
 import { clamp } from './note';
 import { feedUser, isHttp, type ShownUser } from './post-context';
@@ -37,6 +38,8 @@ export interface ShownQuotedPost {
 	translation?: ShownTranslation;
 	/** Already checked (`galleryMedia`); may be empty when there is text. */
 	media: FeedMedia[];
+	/** What is stated about it, such as "Made with AI" (`feedDisclosures`); never empty. */
+	disclosures?: ShownDisclosure[];
 	/** The post it quotes in turn, shown inside it. That one has none: quotes go no deeper. */
 	quote?: ShownQuote;
 	/** `http(s)` only. */
@@ -130,6 +133,8 @@ function readQuote(value: unknown, nesting: boolean): ShownQuote | undefined {
 	if (typeof value.published_at === 'string' && !Number.isNaN(Date.parse(value.published_at))) {
 		quote.publishedAt = value.published_at;
 	}
+	const disclosures = feedDisclosures(value.disclosures as JsonValue);
+	if (disclosures.length > 0) quote.disclosures = disclosures;
 	const inner = nesting ? readQuote(value.quote, false) : undefined;
 	if (inner) quote.quote = inner;
 	if (url) quote.url = url;

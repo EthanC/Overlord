@@ -8,6 +8,8 @@
 //! animations, clips and posters ship with the web app
 //! (`web/static/demo/`), so nothing is fetched from elsewhere. About one post
 //! in eight carries a note (context, a content warning or a correction), about
+//! one post (and quoted post) in six with a gallery says it was made with AI,
+//! and one in twelve that it is paid for or a parody ([`disclosures`]), about
 //! one in four replies to one or more of the other demo authors, about one in
 //! six was reposted by some of them, and about one in six quotes a post by one
 //! of them (about one such quote in eight is unavailable, and about one in
@@ -41,11 +43,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{
-    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedImage, FeedLinkPreview,
-    FeedListItem, FeedMedia, FeedNote, FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote,
-    FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText,
-    FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, NewItem, Quoted, Source, SourceMeta,
-    SourceOutput, StockQuote, StockResolver,
+    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedDisclosure,
+    FeedDisclosureKind, FeedImage, FeedLinkPreview, FeedListItem, FeedMedia, FeedNote,
+    FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable,
+    FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText, FeedTranslation, FeedUser, FeedVideo,
+    MAX_MEDIA, NewItem, Quoted, Source, SourceMeta, SourceOutput, StockQuote, StockResolver,
 };
 
 pub struct DemoSource;
@@ -112,6 +114,11 @@ pub struct DemoPost {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
+    /// What the post says about itself ("Made with AI"), shown below its text
+    /// and gallery; absent on most posts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedDisclosure>>")]
+    pub disclosures: Vec<FeedDisclosure>,
     /// A post by another author that this one quotes, shown inside it below
     /// its text and gallery; absent on most posts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -888,6 +895,24 @@ fn note() -> Option<FeedNote> {
     })
 }
 
+/// What a post, `with_media` or without, says about itself: that its media was
+/// made with AI (about one with media in six), and that it is paid for or a
+/// parody (about one in twelve, some of them both the first and one of these).
+fn disclosures(with_media: bool) -> Vec<FeedDisclosure> {
+    let mut disclosures = Vec::new();
+    if with_media && fastrand::u8(..6) == 0 {
+        disclosures.push(FeedDisclosure::new("Made with AI").kind(FeedDisclosureKind::Ai));
+    }
+    if fastrand::u8(..12) == 0 {
+        disclosures.push(if fastrand::bool() {
+            FeedDisclosure::new("Paid partnership").kind(FeedDisclosureKind::Paid)
+        } else {
+            FeedDisclosure::new("Parody")
+        });
+    }
+    disclosures
+}
+
 /// The demo articles: site name (none for some, which show their host), page
 /// URL, title and description (none for some).
 pub(super) const ARTICLES: &[(Option<&str>, &str, &str, Option<&str>)] = &[
@@ -1305,7 +1330,8 @@ fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize,
         6..=8 => written(quote).media(gallery()),
         _ => quote.media(gallery()),
     };
-    Some((author, quote))
+    let disclosures = disclosures(!quote.media.is_empty());
+    Some((author, quote.disclosures(disclosures)))
 }
 
 /// Titles of the demo broadcasts and audio rooms.
@@ -1578,6 +1604,7 @@ fn generate_after(
         reply,
         body,
         translation,
+        disclosures: disclosures(!media.is_empty()),
         media,
         quote,
         link_preview,
@@ -2461,6 +2488,34 @@ mod tests {
         assert!(value.get("body").is_none());
         let back: DemoPost = serde_json::from_value(value).unwrap();
         assert!(back.body.is_none());
+    }
+
+    #[test]
+    fn some_posts_disclose_something() {
+        let posts: Vec<DemoPost> = (0..4000).map(|n| generate(n, Utc::now()).1).collect();
+        for kind in [
+            FeedDisclosureKind::Ai,
+            FeedDisclosureKind::Paid,
+            FeedDisclosureKind::Other,
+        ] {
+            let says = |found: &[FeedDisclosure]| found.iter().any(|one| one.kind == kind);
+            let with = posts.iter().filter(|post| says(&post.disclosures)).count();
+            assert!((50..500).contains(&with), "{with} of 4000 posts: {kind:?}");
+            let mut quotes = posts.iter().filter_map(|post| post.quote.as_ref());
+            assert!(quotes.any(|quote| says(&quote.disclosures)));
+        }
+        for post in &posts {
+            assert!(
+                !post.media.is_empty()
+                    || post
+                        .disclosures
+                        .iter()
+                        .all(|one| one.kind != FeedDisclosureKind::Ai)
+            );
+        }
+        let post = posts.iter().find(|post| post.disclosures.is_empty());
+        let value = serde_json::to_value(post.unwrap()).unwrap();
+        assert!(value.get("disclosures").is_none());
     }
 
     #[test]

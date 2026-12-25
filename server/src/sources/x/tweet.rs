@@ -71,6 +71,10 @@ pub struct Tweet {
     /// ([`Tweet::attach_stocks`]).
     #[serde(skip)]
     pub stocks: Vec<Stock>,
+    /// What X says is disclosed about the post, which twscrape leaves out:
+    /// the bridge reads it off X's page ([`Tweet::attach_disclosures`]).
+    #[serde(skip)]
+    pub disclosure: Option<Disclosure>,
 }
 
 impl Tweet {
@@ -172,6 +176,20 @@ impl Tweet {
             .flatten()
         {
             inner.attach_affiliations(affiliations);
+        }
+    }
+
+    /// Gives this post, and every post inside it (the one it reposts, the
+    /// one it quotes, and theirs), what X says is disclosed about it, from
+    /// `disclosures` (by post id). After [`Tweet::attach_nested_quotes`], so
+    /// that the post a quoted post quotes has its own.
+    pub fn attach_disclosures(&mut self, disclosures: &HashMap<String, Disclosure>) {
+        self.disclosure = disclosures.get(&self.id).cloned();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_disclosures(disclosures);
         }
     }
 }
@@ -451,6 +469,33 @@ pub struct Stock {
     pub symbol: String,
     /// What it stands for: "SpaceX".
     pub name: Option<String>,
+}
+
+/// What X says is disclosed about a post, as the bridge reads it off X's page
+/// (its `disclosures`, by post id; X's `content_disclosure`).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Disclosure {
+    #[serde(rename = "ai_generated_disclosure", deserialize_with = "nullable")]
+    pub ai: AiDisclosure,
+    #[serde(rename = "advertising_disclosure", deserialize_with = "nullable")]
+    pub advertising: AdvertisingDisclosure,
+}
+
+/// X's "Made with AI": the author said so, or X read it off the media.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AiDisclosure {
+    #[serde(deserialize_with = "nullable")]
+    pub has_ai_generated_media: bool,
+}
+
+/// X's "Paid partnership".
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct AdvertisingDisclosure {
+    #[serde(deserialize_with = "nullable")]
+    pub is_paid_promotion: bool,
 }
 
 /// A broadcast (video) or a Space (an audio room) that a post's card is for,

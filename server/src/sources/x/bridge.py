@@ -7,7 +7,7 @@ as twscrape's own models, and Rust turns them into posts; trends go back as X's
 own objects (twscrape's `Trend` model drops a story's picture and context), and
 Rust turns them into list items. What twscrape's models leave out of a post
 (a poll's pictures, a broadcast, X's translation of its text, the assets its
-cashtags name) goes back beside the posts as X gives it, by post id, and what
+cashtags name, what it discloses) goes back beside the posts as X gives it, by post id, and what
 they leave out of an account (the organization it belongs to) by user id.
 """
 
@@ -71,6 +71,16 @@ AFFILIATION = "affiliates_highlighted_label"
 # What is passed on of a label: what it is for (`BusinessLabel` for an
 # organization), the organization's name, and its picture (`{"url": ...}`).
 AFFILIATION_KEYS = ("userLabelType", "description", "badge")
+# Where X puts what is disclosed about a post, beside the post's `rest_id`:
+# `{"ai_generated_disclosure": {"has_ai_generated_media": true, ...},
+# "advertising_disclosure": {"is_paid_promotion": true}}`, each only where it
+# holds. It is empty unless the request turns these features on, which
+# twscrape's do not; its `Tweet` drops it.
+DISCLOSURE = "content_disclosure"
+DISCLOSURE_FEATURES = {
+    "content_disclosure_indicator_enabled": True,
+    "content_disclosure_ai_generated_indicator_enabled": True,
+}
 # The cards of what plays: X's video broadcasts (the older Periscope card
 # among them) and Spaces, its audio rooms. A card's name ends with its kind.
 PLAYING_CARDS = {"broadcast": "broadcast", "periscope_broadcast": "broadcast", "audiospace": "space"}
@@ -152,7 +162,8 @@ _lock = None
 # would not show), oldest first.
 _profiles = {}
 # Post id -> (monotonic time stored, the post as `_bare` gives it with X's
-# translation of it and its author's label (see `_nested_quotes`), or None
+# translation of it, its author's label and what is disclosed about it (see
+# `_nested_quotes`), or None
 # for one X would not show or twscrape could not read), oldest first.
 _quotes = {}
 # Space id -> (monotonic time stored, `(info, host)` as `_space` gives them,
@@ -169,6 +180,7 @@ async def init(args: str) -> str:
     global _api, _lock
     try:
         from twscrape import API
+        from twscrape.api import GQL_FEATURES
     except ImportError as err:
         raise RuntimeError(
             f"twscrape is not installed for the embedded Python ({err}); "
@@ -176,6 +188,9 @@ async def init(args: str) -> str:
         ) from err
 
     options = json.loads(args)
+    # twscrape sends these with every operation it asks; for the posts it asks
+    # for one by one (`tweet_details_raw`) there is no other way to add any.
+    GQL_FEATURES.update(DISCLOSURE_FEATURES)
     _watch_budgets()
     # A busy account is waited for briefly; a rate-limited one raises NoAccountError.
     api = API(options["db"], raise_when_no_account=True, wait_timeout=10, wait_interval=1)
@@ -237,7 +252,9 @@ async def search(args: str) -> str:
     `_translations`); `stocks`, by post id, the assets the posts' cashtags
     name, where X knows them (see `_stocks`); `affiliations`, by user id, the
     labels X shows beside the names of the posts' authors, where an account
-    has one (see `_affiliations`);
+    has one (see `_affiliations`); `disclosures`, by post id, what X says is
+    disclosed about the posts, such as media made with AI (see
+    `_disclosures`);
     `budget`, X's rate limit on searches as its last response told it (see
     `_budgets`; null before X has told one), by which Overlord paces the
     feeds that refresh as often as X allows.
@@ -292,7 +309,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
 
     since_id = options.get("since_id")
     tweets, polls, playing, translations, stocks = {}, {}, {}, {}, {}
-    affiliations = {}
+    affiliations, disclosures = {}, {}
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -314,6 +331,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                     translations.update(_translations(raw))
                     stocks.update(_stocks(raw))
                     affiliations.update(_affiliations(raw))
+                    disclosures.update(_disclosures(raw))
                     for tweet in parse_tweets(page):
                         if tweet.id in ads:
                             continue
@@ -335,7 +353,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         await _playing(playing)
         owners = [entry["owner"] for entry in playing.values() if entry.get("owner")]
         users = await _reply_profiles(tweets.values(), owners)
-        quotes = await _nested_quotes(tweets, translations, affiliations)
+        quotes = await _nested_quotes(tweets, translations, affiliations, disclosures)
 
     for entry in playing.values():
         owner = entry.pop("owner", None)
@@ -352,6 +370,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "translations": translations,
         "stocks": stocks,
         "affiliations": affiliations,
+        "disclosures": disclosures,
         "budget": _budgets.get(queue),
     }
     return json.dumps(reply, default=_json_default)
@@ -579,6 +598,24 @@ def _affiliations(raw) -> dict:
             label = held.get("label") if isinstance(held, dict) else None
             if isinstance(label, dict) and label and "rest_id" in node:
                 found[str(node["rest_id"])] = {key: label.get(key) for key in AFFILIATION_KEYS}
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+def _disclosures(raw) -> dict:
+    """What X says is disclosed about the posts on a page (`raw`, as X sent
+    it), by post id (a reposted or quoted post has its own): the post's
+    `DISCLOSURE`, as X gives it, where it holds anything. It is there because
+    `init` turns `DISCLOSURE_FEATURES` on; nothing more is asked for."""
+    found, stack = {}, [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            held = node.get(DISCLOSURE)
+            if isinstance(held, dict) and held and "rest_id" in node:
+                found[str(node["rest_id"])] = held
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
@@ -847,7 +884,9 @@ async def _reply_profiles(tweets, also=()) -> dict:
     return found
 
 
-async def _nested_quotes(tweets: dict, translations: dict, affiliations: dict) -> dict:
+async def _nested_quotes(
+    tweets: dict, translations: dict, affiliations: dict, disclosures: dict
+) -> dict:
     """The posts that the posts `tweets` quote (or the posts they repost
     quote) quote in turn, where X sent only their id, by that id: from the
     pages read (`tweets`, by post id) and earlier searches, else asked of X
@@ -857,7 +896,8 @@ async def _nested_quotes(tweets: dict, translations: dict, affiliations: dict) -
     asked for again while it is remembered. X's translation of a post asked
     for so, when its reply has one, joins `translations` (by post id), and is
     remembered with the post. So is the label of its author, which joins
-    `affiliations` (by user id) unless a page read told the account's."""
+    `affiliations` (by user id) unless a page read told the account's, and
+    what is disclosed about the post, which joins `disclosures` (by post id)."""
     from twscrape import NoAccountError
     from twscrape.models import parse_tweet
 
@@ -889,20 +929,23 @@ async def _nested_quotes(tweets: dict, translations: dict, affiliations: dict) -
                 translation = _translations(raw).get(id) if tweet else None
                 author = tweet.user.id_str if tweet and tweet.user else None
                 label = _affiliations(raw).get(author) if author else None
+                disclosure = _disclosures(raw).get(id) if tweet else None
             except NoAccountError:
                 can_ask = False
                 continue
             except Exception:
                 tweet = None
             labelled = (author, label) if tweet and label else None
-            kept = (_bare(tweet), translation, labelled) if tweet else None
+            kept = (_bare(tweet), translation, labelled, disclosure) if tweet else None
             entry = _keep(_quotes, MAX_QUOTES, id, kept)
         if entry[1] is not None:
-            found[id], translation, labelled = entry[1]
+            found[id], translation, labelled, disclosure = entry[1]
             if translation:
                 translations[id] = translation
             if labelled:
                 affiliations.setdefault(*labelled)
+            if disclosure:
+                disclosures[id] = disclosure
     return found
 
 

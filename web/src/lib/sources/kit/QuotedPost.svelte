@@ -21,6 +21,7 @@
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { cn } from '#lib/utils.ts';
+	import Disclosures from './Disclosures.svelte';
 	import Gallery from './Gallery.svelte';
 	import { postLink } from './link';
 	import MarkedText from './MarkedText.svelte';
@@ -178,6 +179,9 @@
 				{#if quote.media.length > 0}
 					<Gallery media={quote.media} postUrl={quote.url} class="mt-1 mb-0.5" />
 				{/if}
+			{/if}
+			{#if quote.disclosures}
+				<Disclosures disclosures={quote.disclosures} />
 			{/if}
 			{#if quote.quote && !nested}
 				{@render quoted(quote.quote, author, true, 'mt-1')}

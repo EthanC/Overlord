@@ -561,6 +561,10 @@ struct Found {
     /// organization an account belongs to), by user id.
     #[serde(default)]
     affiliations: HashMap<String, Value>,
+    /// What X says is disclosed about the posts (made with AI, paid for), by
+    /// post id.
+    #[serde(default)]
+    disclosures: HashMap<String, Value>,
     /// The rate limit of the queue read, as X last told it.
     #[serde(default)]
     budget: Option<Value>,
@@ -580,6 +584,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 translations,
                 stocks,
                 affiliations,
+                disclosures,
                 budget,
             } = *found;
             // A profile that cannot be read leaves only its picture out.
@@ -623,6 +628,11 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 .into_iter()
                 .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
                 .collect();
+            // And such a disclosure only itself.
+            let disclosures: HashMap<String, tweet::Disclosure> = disclosures
+                .into_iter()
+                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+                .collect();
             let tweets = tweets
                 .into_iter()
                 .filter_map(|value| match serde_json::from_value::<Tweet>(value) {
@@ -634,6 +644,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_translations(&translations);
                         tweet.attach_stocks(&stocks);
                         tweet.attach_affiliations(&affiliations);
+                        tweet.attach_disclosures(&disclosures);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -1232,7 +1243,9 @@ mod tests {
     /// other), the cashtags X marks in posts (`symbols`, post id to the
     /// `symbols` of the post's entities; `long_symbols`, to those of a long
     /// post's whole text) and what X's card for a cashtag is told (`assets`,
-    /// ticker to the reply's `data`, or "no account"; X knows no other);
+    /// ticker to the reply's `data`, or "no account"; X knows no other), and
+    /// what X says is disclosed about posts (`disclosures`, post id to their
+    /// `content_disclosure`);
     /// `calls` reports what the bridge
     /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
     /// response has X's rate-limit headers and uses one request of it; a page
@@ -1242,8 +1255,9 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "labels": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "labels": {}, "disclosures": {}, "limit": None}
 CALLS = []
+GQL_FEATURES = {"articles_preview_enabled": True}
 
 class NoAccountError(Exception):
     pass
@@ -1326,7 +1340,7 @@ class Page:
         # wraps them all.
         shown = [str(id) for id in self.ids()]
         shown += [str(SCRIPT["quotes"][id]) for id in shown if id in SCRIPT["quotes"]]
-        beside = ("cards", "translations", "symbols", "long_symbols", "authors")
+        beside = ("cards", "translations", "symbols", "long_symbols", "authors", "disclosures")
         posts = [raw_post(id) for id in shown if any(id in SCRIPT[name] for name in beside)]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
@@ -1339,6 +1353,10 @@ def raw_post(id):
         post["card"] = {"rest_id": f"card://{id}", "legacy": SCRIPT["cards"][str(id)]}
     if str(id) in SCRIPT["translations"]:
         post["grok_translated_post_with_availability"] = SCRIPT["translations"][str(id)]
+    if str(id) in SCRIPT["disclosures"]:
+        # X leaves it empty unless the request turns its features on.
+        wanted = all(GQL_FEATURES.get(f"content_disclosure_{name}indicator_enabled") for name in ("", "ai_generated_"))
+        post["content_disclosure"] = SCRIPT["disclosures"][str(id)] if wanted else {}
     if str(id) in SCRIPT["symbols"]:
         post["legacy"] = {"entities": {"symbols": SCRIPT["symbols"][str(id)]}}
     if str(id) in SCRIPT["long_symbols"]:
@@ -1538,7 +1556,7 @@ async def calls(args):
                 .load(
                     "twscrape.api",
                     "twscrape_api_stub.py",
-                    "OP_SearchTimeline = 'op/SearchTimeline'",
+                    "from twscrape import GQL_FEATURES\nOP_SearchTimeline = 'op/SearchTimeline'",
                 )
                 .unwrap();
             runtime
@@ -2688,6 +2706,62 @@ async def calls(args):
         assert_eq!(told["affiliations"], json!({"350": passed_on("Initech")}));
         assert_eq!(details().await, [] as [Value; 0]);
         script(json!({ "pages": [], "authors": {}, "quotes": {} })).await;
+
+        // What is disclosed about posts is read off the page, by post id,
+        // for nothing: a post's, a quoted post's, and that of the post that
+        // one quotes, off the reply asked for anyway, which is remembered.
+        let ai = json!({"ai_generated_disclosure": {
+            "ai_generated_detection_source": "C2paClient", "can_edit": false,
+            "has_ai_generated_media": true
+        }});
+        let paid = json!({"advertising_disclosure": {"is_paid_promotion": true}});
+        script(json!({
+            "pages": [[41, 42, 43, 44]],
+            "quotes": {"43": 45, "45": 46},
+            "disclosures": {"41": ai, "42": {}, "44": {"ai_generated_disclosure": 7}, "45": paid, "46": ai}
+        }))
+        .await;
+        let request = serde_json::to_string(&SearchRequest {
+            query: "ai".into(),
+            product: Product::Latest,
+            max_pages: 1,
+            since_id: None,
+        })
+        .unwrap();
+        for lookups in [vec![json!(46)], vec![]] {
+            let reply = runtime
+                .call(&bridge, "search", request.clone(), WAIT)
+                .await
+                .unwrap();
+            assert_eq!(details().await, lookups);
+            let told: Value = serde_json::from_str(&reply).unwrap();
+            assert_eq!(
+                told["disclosures"],
+                json!({"41": ai, "44": {"ai_generated_disclosure": 7}, "45": paid, "46": ai})
+            );
+            let SearchOutcome::Tweets(tweets) = parse_search_reply(&reply).unwrap() else {
+                panic!("expected tweets");
+            };
+            let shown = |id: &str| {
+                let tweet = tweets.iter().find(|tweet| tweet.id == id).unwrap();
+                serde_json::to_value(post::post(tweet)).unwrap()
+            };
+            let made_with_ai = json!([{"label": "Made with AI", "kind": "ai"}]);
+            assert_eq!(shown("41")["disclosures"], made_with_ai);
+            // One that cannot be read costs only itself.
+            for none in ["42", "43", "44"] {
+                assert!(shown(none).get("disclosures").is_none());
+            }
+            let quote = &shown("43")["quote"];
+            assert_eq!(
+                quote["disclosures"],
+                json!([{"label": "Paid partnership", "kind": "paid"}])
+            );
+            assert_eq!(quote["quote"]["disclosures"], made_with_ai);
+            // Forgotten by the script, remembered by the bridge.
+            script(json!({ "pages": [[41, 42, 43, 44]] })).await;
+        }
+        script(json!({ "pages": [], "quotes": {}, "disclosures": {} })).await;
 
         // What an asset trades at: X's card for a cashtag, one request.
         script(json!({

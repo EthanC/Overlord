@@ -26,7 +26,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{FeedMedia, FeedText, FeedTranslation, FeedUser};
+use super::{FeedDisclosure, FeedMedia, FeedText, FeedTranslation, FeedUser};
 
 /// Longest quoted text the web app shows, in characters; it cuts longer text
 /// short. Keep in step with `MAX_QUOTE_TEXT` in `web/src/lib/sources/kit/quote.ts`.
@@ -73,6 +73,11 @@ pub struct FeedQuote {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
+    /// What is stated about the quoted post, such as "Made with AI", shown
+    /// below its text and gallery ([`FeedDisclosure`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedDisclosure>>")]
+    pub disclosures: Vec<FeedDisclosure>,
     /// The post the quoted post quotes in turn, shown inside its card. It
     /// holds no quote of its own ([`FeedQuote::quote`] sees to it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,6 +133,7 @@ impl FeedQuote {
             text: None,
             translation: None,
             media: Vec::new(),
+            disclosures: Vec::new(),
             quote: None,
             url: None,
             unavailable: None,
@@ -144,6 +150,7 @@ impl FeedQuote {
             text: None,
             translation: None,
             media: Vec::new(),
+            disclosures: Vec::new(),
             quote: None,
             url: None,
             unavailable: Some(reason),
@@ -182,6 +189,12 @@ impl FeedQuote {
         self
     }
 
+    /// What is stated about it, such as "Made with AI".
+    pub fn disclosures(mut self, disclosures: impl IntoIterator<Item = FeedDisclosure>) -> Self {
+        self.disclosures = disclosures.into_iter().collect();
+        self
+    }
+
     /// The post this one quotes in turn. Whatever `quote` quotes itself is
     /// dropped: the web app shows no post inside it.
     pub fn quote(mut self, mut quote: FeedQuote) -> Self {
@@ -217,6 +230,7 @@ mod tests {
             .published_at(at)
             .title("Notes")
             .media([FeedImage::new("https://example.com/a.png").into()])
+            .disclosures([FeedDisclosure::new("Satire")])
             .url("https://example.com/posts/1");
         assert_eq!(
             serde_json::to_value(&quote).unwrap(),
@@ -225,6 +239,7 @@ mod tests {
                 "published_at": "2026-12-01T10:00:00Z",
                 "title": "Notes",
                 "media": [{"type": "image", "url": "https://example.com/a.png"}],
+                "disclosures": [{"label": "Satire"}],
                 "url": "https://example.com/posts/1"
             })
         );

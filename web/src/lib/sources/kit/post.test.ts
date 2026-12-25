@@ -25,6 +25,7 @@ describe('shownPost', () => {
 			body: 'Hallo',
 			translation: { text: 'Hello', source_language: 'de' },
 			media: [{ type: 'image', url: 'https://example.com/a.png' }],
+			disclosures: [{ label: 'Made with AI', kind: 'ai' }],
 			poll: { options: [{ label: 'Tabs', votes: 3 }, { label: 'Spaces' }] },
 			stock: { symbol: 'LMNA', name: 'Lumina Robotics', quotes: 'demo' },
 			link_preview: { url: 'https://example.com/article', title: 'An article' },
@@ -47,6 +48,7 @@ describe('shownPost', () => {
 		expect(shown.translation).toEqual(feedTranslation(post.translation));
 		expect(shown.translation?.language).toBe('German');
 		expect(shown.media).toHaveLength(1);
+		expect(shown.disclosures).toEqual([{ label: 'Made with AI', kind: 'ai' }]);
 		expect(shown.poll).toEqual(feedPoll(post.poll));
 		expect(shown.stock).toEqual({ symbol: 'LMNA', name: 'Lumina Robotics', quotes: 'demo' });
 		expect(shown.linkPreview).toEqual(feedLinkPreview(post.link_preview));
@@ -65,6 +67,7 @@ describe('shownPost', () => {
 			body: [],
 			translation: undefined,
 			media: [],
+			disclosures: [],
 			poll: undefined,
 			linkPreview: undefined,
 			quote: undefined,

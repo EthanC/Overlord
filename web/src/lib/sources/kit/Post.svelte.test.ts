@@ -212,6 +212,27 @@ describe('Post', () => {
 		expect(named()).toEqual(['Show translation']);
 	});
 
+	it('shows what is disclosed about the post and its quoted post, each in its own', () => {
+		show(undefined, {
+			post: {
+				...POST,
+				disclosures: [{ label: 'Made with AI', kind: 'ai' }],
+				quote: { ...POST.quote!, disclosures: [{ label: 'Paid partnership', kind: 'paid' }] }
+			}
+		});
+		const lists = [...document.querySelectorAll('ul[aria-label="Disclosures"]')];
+		expect(lists.map((list) => list.textContent?.trim())).toEqual([
+			'Made with AI',
+			'Paid partnership'
+		]);
+		expect(lists.map((list) => list.closest('article') !== null)).toEqual([false, true]);
+	});
+
+	it('shows no disclosures for a post without any', () => {
+		show(undefined);
+		expect(document.querySelector('[aria-label="Disclosures"]')).toBeNull();
+	});
+
 	it('has the button for the translation of a quoted post alone', () => {
 		const { translation: _, ...untranslated } = TRANSLATED;
 		show(undefined, { post: untranslated });

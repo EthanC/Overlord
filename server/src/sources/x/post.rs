@@ -17,9 +17,10 @@ use super::{
     },
 };
 use crate::sources::{
-    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedImage, FeedLinkPreview, FeedMedia, FeedPoll,
-    FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, FeedReply, FeedRepost,
-    FeedStock, FeedText, FeedTranslation, FeedUser, FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
+    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedDisclosure, FeedDisclosureKind, FeedImage,
+    FeedLinkPreview, FeedMedia, FeedPoll, FeedPollOption, FeedQuote, FeedQuoteKind,
+    FeedQuoteUnavailable, FeedReply, FeedRepost, FeedStock, FeedText, FeedTranslation, FeedUser,
+    FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
 };
 
 /// A post on X. For a repost it is the original post, with `repost` naming
@@ -54,6 +55,11 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
     pub media: Vec<FeedMedia>,
+    /// What X says is disclosed about the post: "Made with AI", "Paid
+    /// partnership".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<FeedDisclosure>>")]
+    pub disclosures: Vec<FeedDisclosure>,
     /// The post this one quotes (with the post that one quotes, once the
     /// bridge has found it), the X Article it publishes (which has a title),
     /// or the broadcast or the Space its card is for (which has a `kind`).
@@ -149,6 +155,7 @@ pub fn post(tweet: &Tweet) -> XPost {
         body,
         translation,
         media: post_media(shown),
+        disclosures: disclosures(shown),
         quote,
         link_preview,
         poll: match &shown.card {
@@ -233,6 +240,22 @@ fn translation(
         Some(code) => translation.source_language(code),
         None => translation,
     })
+}
+
+/// What X says is disclosed about `tweet`, in the words X's own client shows.
+fn disclosures(tweet: &Tweet) -> Vec<FeedDisclosure> {
+    let Some(told) = &tweet.disclosure else {
+        return Vec::new();
+    };
+    let ai = told.ai.has_ai_generated_media;
+    let paid = told.advertising.is_paid_promotion;
+    [
+        ai.then(|| FeedDisclosure::new("Made with AI").kind(FeedDisclosureKind::Ai)),
+        paid.then(|| FeedDisclosure::new("Paid partnership").kind(FeedDisclosureKind::Paid)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// A post's author, or a reposter. twscrape's placeholder for an author X
@@ -563,14 +586,17 @@ fn quote(tweet: &Tweet) -> Option<FeedQuote> {
     // A quoted post that publishes an article shows the article, which quotes
     // nothing.
     if let Some(article) = article(quoted) {
-        return Some(article);
+        return Some(article.disclosures(disclosures(quoted)));
     }
     // The post the quoted one quotes in turn, which the bridge finds (X
     // names it by its id alone) unless it could not. As deep as quotes show.
     // A quoted post's broadcast or Space shows in the same place.
     let (inner, inner_link) = match quoted.quoted_tweet.as_deref() {
         Some(nested) => (
-            Some(article(nested).unwrap_or_else(|| quoted_post(nested, None))),
+            Some(match article(nested) {
+                Some(article) => article.disclosures(disclosures(nested)),
+                None => quoted_post(nested, None),
+            }),
             None,
         ),
         None => (playing(quoted), playing_link(quoted)),
@@ -590,7 +616,9 @@ fn quoted_post(quoted: &Tweet, shown: Option<&str>) -> FeedQuote {
     // its text.
     hidden.extend(quote_link(quoted));
     hidden.extend(shown);
-    let mut quote = FeedQuote::new(user(&quoted.user)).media(post_media(quoted));
+    let mut quote = FeedQuote::new(user(&quoted.user))
+        .media(post_media(quoted))
+        .disclosures(disclosures(quoted));
     if let Some(at) = quoted.date {
         quote = quote.published_at(at);
     }
@@ -1376,6 +1404,52 @@ mod tests {
             ..by_id("1900000000000000001")
         };
         assert_eq!(post(&repost).stock.unwrap().symbol, "NVDA");
+    }
+
+    #[test]
+    fn a_post_says_what_x_discloses_about_it() {
+        let told = |value: serde_json::Value| Some(serde_json::from_value(value).unwrap());
+        let ai = json!({"ai_generated_disclosure": {
+            "ai_generated_detection_source": "C2paClient", "can_edit": false,
+            "has_ai_generated_media": true
+        }});
+        let shown = |tweet: &Tweet| serde_json::to_value(post(tweet)).unwrap();
+        let made_with_ai = json!([{"label": "Made with AI", "kind": "ai"}]);
+
+        let mut tweet = by_id("1900000000000000001");
+        assert!(shown(&tweet).get("disclosures").is_none());
+        tweet.disclosure = told(ai.clone());
+        assert_eq!(shown(&tweet)["disclosures"], made_with_ai);
+        tweet.disclosure = told(json!({
+            "advertising_disclosure": {"is_paid_promotion": true},
+            "ai_generated_disclosure": {"has_ai_generated_media": true}
+        }));
+        assert_eq!(
+            shown(&tweet)["disclosures"],
+            json!([
+                {"label": "Made with AI", "kind": "ai"},
+                {"label": "Paid partnership", "kind": "paid"}
+            ])
+        );
+        // What X says does not hold, or says nothing of, is not shown.
+        tweet.disclosure = told(json!({
+            "advertising_disclosure": {"is_paid_promotion": false},
+            "ai_generated_disclosure": null
+        }));
+        assert!(shown(&tweet).get("disclosures").is_none());
+
+        // A repost shows the original's; a quoted post has its own.
+        let mut original = by_id("1900000000000000001");
+        original.disclosure = told(ai.clone());
+        let repost = Tweet {
+            retweeted_tweet: Some(Box::new(original)),
+            ..by_id("1900000000000000001")
+        };
+        assert_eq!(shown(&repost)["disclosures"], made_with_ai);
+        let mut tweet = by_id("1900000000000000005");
+        tweet.quoted_tweet.as_mut().unwrap().disclosure = told(ai);
+        assert!(shown(&tweet).get("disclosures").is_none());
+        assert_eq!(shown(&tweet)["quote"]["disclosures"], made_with_ai);
     }
 
     #[test]

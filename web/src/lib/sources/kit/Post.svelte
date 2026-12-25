@@ -1,7 +1,7 @@
 <!--
 	A post: the lines above it (who reposted it, whom it replies to), its author's avatar, name,
-	badges and handle, its age, then its text, gallery, poll, stock card, link preview and quoted
-	post, its metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
+	badges and handle, its age, then its text, gallery, disclosures, poll, stock card, link
+	preview and quoted post, its metrics and its note, each only when the payload has it (`shownPost`, `post.ts`). The whole
 	layout of a source whose items are posts: its renderer passes the payload and the metrics.
 	With `highlight`, what its feed's search found is marked in its author's name and handle, in
 	its text, and in its quoted post's. A text that came with a translation shows that in its
@@ -17,6 +17,7 @@
 	apart as two posts do.
 -->
 <script lang="ts">
+	import Disclosures from './Disclosures.svelte';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import type { FeedItem } from '#lib/api/types.ts';
 	import Gallery from './Gallery.svelte';
@@ -151,6 +152,10 @@
 			{/if}
 			{#if shown.media.length > 0}
 				<Gallery media={shown.media} postUrl={shown.url} class="mt-1.5" />
+			{/if}
+			<!-- Before the quoted post, which has its own: these are of this post alone. -->
+			{#if shown.disclosures.length > 0}
+				<Disclosures disclosures={shown.disclosures} class="mt-0.5" />
 			{/if}
 			{#if shown.poll}
 				<PollResults poll={shown.poll} postUrl={shown.url} class="mt-1.5" />

@@ -24,6 +24,8 @@ export type { FeedLinkPreview } from './bindings/FeedLinkPreview';
 export type { FeedList } from './bindings/FeedList';
 export type { FeedListItem } from './bindings/FeedListItem';
 export type { FeedMedia } from './bindings/FeedMedia';
+export type { FeedDisclosure } from './bindings/FeedDisclosure';
+export type { FeedDisclosureKind } from './bindings/FeedDisclosureKind';
 export type { FeedNote } from './bindings/FeedNote';
 export type { FeedNoteTone } from './bindings/FeedNoteTone';
 export type { FeedPoll } from './bindings/FeedPoll';

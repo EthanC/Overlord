@@ -1502,8 +1502,13 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `Tweet.stocks` with a symbol (`stock::card`), with X's name for it, a link to the cashtag's
   search on X (`x.com/search?q=%24SPCX&src=cashtag_click`) and `quotes: "x"`. A repost shows
   the original's; a quoted post's cashtags give no card, and neither does a cashtag X names
-  no asset for. An asset X names and tells no price of (an index: `$VIX`) shows its card
-  without one. Reading posts costs no request more for it: the assets come with the posts
+  no asset for. X also takes words spelled with a `$` for cashtags (the band "$uicideboy$"),
+  told apart from an asset only by having no name, as an index has none either (`$SPX`,
+  `$VIX`; measured on 2026-12-25). So one without a name is taken for an asset
+  (`stock::is_ticker`) unless it is longer than 6 characters (before a `.` or `_`) or the
+  text has it only with a `$` at its end too; one with a name always is. Migration
+  `0008_x_false_stocks` took the cards of the long ones off the posts stored before. An
+  asset X tells no price of (an index) shows its card without one. Reading posts costs no request more for it: the assets come with the posts
   (the bridge's `"stocks"`). The payload holds no price, and no logo either: a logo's address
   cannot be told from the ticker (`abs.twimg.com/finance/v1/stock/BTC.png` is a fund's logo,
   not Bitcoin's, which is `finance/v1/crypto/bitcoin/native.png`), so it comes with the

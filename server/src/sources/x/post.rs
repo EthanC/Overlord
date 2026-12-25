@@ -162,7 +162,7 @@ pub fn post(tweet: &Tweet) -> XPost {
             Some(Card::Poll(card)) => poll(card),
             _ => None,
         },
-        stock: stock::card(&shown.stocks),
+        stock: stock::card(&shown.stocks, &shown.raw_content),
         metrics: XMetrics {
             replies: shown.reply_count,
             reposts: shown.retweet_count,

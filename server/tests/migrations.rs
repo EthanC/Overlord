@@ -553,3 +553,95 @@ async fn stored_searches_hold_each_term_once(pool: PgPool) {
         assert_eq!(state, json!({ "since_id": "1" }));
     }
 }
+
+/// `0008_x_false_stocks`: a stored X post loses the card of a word X took for a cashtag, and
+/// keeps that of an asset.
+#[sqlx::test(migrations = false)]
+async fn false_stock_cards_are_taken_off(pool: PgPool) {
+    for migration in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_one_grid.sql"),
+        include_str!("../migrations/0003_blur_explicit.sql"),
+        include_str!("../migrations/0004_translate_posts.sql"),
+        include_str!("../migrations/0005_obsidian_default.sql"),
+        include_str!("../migrations/0006_x_original_pictures.sql"),
+        include_str!("../migrations/0007_unique_terms.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    }
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // (source, stock, whether it stays)
+    let cases = [
+        (
+            "x_search",
+            json!({"symbol": "UICIDEBOY", "quotes": "x"}),
+            false,
+        ),
+        (
+            "x_home",
+            json!({"symbol": "UICIDEBOY", "quotes": "x"}),
+            false,
+        ),
+        ("demo", json!({"symbol": "UICIDEBOY"}), true),
+        (
+            "x_search",
+            json!({"symbol": "BITCOIN", "name": "Bitcoin"}),
+            true,
+        ),
+        ("x_search", json!({"symbol": "SPX", "quotes": "x"}), true),
+        (
+            "x_search",
+            json!({"symbol": "BANANA_F", "quotes": "x"}),
+            true,
+        ),
+    ];
+    let mut feeds = std::collections::HashMap::new();
+    for (index, (source, stock, _)) in cases.iter().enumerate() {
+        let feed = *feeds.entry(*source).or_insert_with(Uuid::now_v7);
+        sqlx::query(
+            "INSERT INTO feeds (id, user_id, source, shared) VALUES ($1, $2, $3, false)
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(feed)
+        .bind(user)
+        .bind(source)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO feed_items (feed_id, external_id, published_at, payload)
+             VALUES ($1, $2, now(), $3)",
+        )
+        .bind(feed)
+        .bind(index.to_string())
+        .bind(json!({"body": "hello", "stock": stock}))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    sqlx::raw_sql(include_str!("../migrations/0008_x_false_stocks.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    for (index, (_, stock, stays)) in cases.iter().enumerate() {
+        let payload: Value =
+            sqlx::query_scalar("SELECT payload FROM feed_items WHERE external_id = $1")
+                .bind(index.to_string())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let expected = match stays {
+            true => json!({"body": "hello", "stock": stock}),
+            false => json!({"body": "hello"}),
+        };
+        assert_eq!(payload, expected);
+    }
+}

@@ -459,7 +459,8 @@ pub struct TranslationUrl {
 
 /// An asset (a share, a fund, a currency) that a cashtag of a post names, as
 /// the bridge reads it off X's page (its `stocks`, by post id): X marks the
-/// cashtags it knows an asset by. What it trades at is not sent with a post
+/// cashtags it knows an asset by, and some words that are none
+/// ([`super::stock`] tells them apart). What it trades at is not sent with a post
 /// ([`super::XApi::stock`] asks).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -467,7 +468,8 @@ pub struct Stock {
     /// X's id of the asset, which is its ticker symbol: `SPCX`.
     #[serde(deserialize_with = "nullable")]
     pub symbol: String,
-    /// What it stands for: "SpaceX".
+    /// What it stands for: "SpaceX". X names no index (`SPX`) and no word it
+    /// merely took for a cashtag.
     pub name: Option<String>,
 }
 

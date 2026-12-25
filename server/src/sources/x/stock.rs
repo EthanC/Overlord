@@ -18,11 +18,16 @@ use crate::sources::{FeedImage, FeedStock, Quoted, StockQuote, StockResolver, st
 /// The name [`XStocks`] is registered under.
 pub const RESOLVER: &str = "x";
 
+/// The longest ticker taken for one on X's word alone ([`is_ticker`]), without
+/// what follows a `.` or a `_` (the `F` of `ES_F`).
+const MAX_BARE_TICKER: usize = 6;
+
 /// The stock card of a post whose cashtags name `stocks`: the first that
-/// can be asked about. X's own card is of one asset too. It opens X's search
+/// is a ticker in the post's `text` ([`is_ticker`]) and can be asked about. X's own card is of one asset too. It opens X's search
 /// for the cashtag, as a click on the cashtag does on X.
-pub(super) fn card(stocks: &[tweet::Stock]) -> Option<FeedStock> {
-    stocks.iter().find_map(|stock| {
+pub(super) fn card(stocks: &[tweet::Stock], text: &str) -> Option<FeedStock> {
+    let mut tickers = stocks.iter().filter(|stock| is_ticker(stock, text));
+    tickers.find_map(|stock| {
         let symbol = stock_symbol(&stock.symbol)?;
         let card = FeedStock::new(&symbol)
             .url(format!(
@@ -36,6 +41,42 @@ pub(super) fn card(stocks: &[tweet::Stock]) -> Option<FeedStock> {
             card.name(name)
         })
     })
+}
+
+/// Whether `stock` is an asset, and not a word spelled with a `$` that X took
+/// for a cashtag, such as the band "$uicideboy$". X names nearly every asset
+/// it knows, so one with a name is. One without may still be real (an index:
+/// `$SPX`, `$VIX`), unless it is too long for a ticker or `text` only ever has
+/// it with a `$` at its end too.
+fn is_ticker(stock: &tweet::Stock, text: &str) -> bool {
+    if stock
+        .name
+        .as_deref()
+        .is_some_and(|name| !name.trim().is_empty())
+    {
+        return true;
+    }
+    let base = stock.symbol.split(['.', '_']).next().unwrap_or_default();
+    if base.chars().count() > MAX_BARE_TICKER {
+        return false;
+    }
+    let text = text.to_ascii_uppercase();
+    let cashtag = format!("${}", stock.symbol.to_ascii_uppercase());
+    let mut ends = text
+        .match_indices(&cashtag)
+        .map(|(at, _)| &text[at + cashtag.len()..])
+        // A longer word that starts the same is another one.
+        .filter(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        .peekable();
+    // Not found, the text says nothing against it.
+    ends.peek().is_none() || ends.any(|rest| !closes(rest))
+}
+
+/// Whether `rest`, what follows a cashtag, starts with a `$` that belongs to
+/// it: one that starts no cashtag or amount of its own (`$SPX$VIX`).
+fn closes(rest: &str) -> bool {
+    rest.strip_prefix('$')
+        .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
 }
 
 /// What X tells of an asset when asked, as the bridge passes it on (its
@@ -176,13 +217,13 @@ mod tests {
 
     #[test]
     fn a_card_is_of_the_first_asset_that_can_be_asked_about() {
-        assert_eq!(card(&[]), None);
-        let card = card(&[
+        assert_eq!(card(&[], ""), None);
+        let stocks = [
             stock("../SPCX", Some("Odd")),
             stock("spcx", Some(" SpaceX ")),
             stock("TSLA", Some("Tesla Inc")),
-        ])
-        .unwrap();
+        ];
+        let card = card(&stocks, "$spcx and $TSLA").unwrap();
         assert_eq!(
             serde_json::to_value(&card).unwrap(),
             json!({
@@ -193,8 +234,38 @@ mod tests {
             })
         );
         // Without a name, the symbol alone.
-        let bare = super::card(&[stock("BRK.B", None)]).unwrap();
+        let bare = super::card(&[stock("BRK.B", None)], "$BRK.B").unwrap();
         assert_eq!((bare.symbol.as_str(), bare.name), ("BRK.B", None));
+    }
+
+    #[test]
+    fn a_word_spelled_with_a_dollar_sign_is_no_asset() {
+        let shown = |symbol: &str, name: Option<&str>, text: &str| {
+            card(&[stock(symbol, name)], text).is_some()
+        };
+        // X marks the band as a cashtag, and names no asset for it.
+        assert!(!shown(
+            "uicideboy",
+            None,
+            "1 year ago today, $uicideboy$ released"
+        ));
+        assert!(!shown("uicideBoy", None, "$uicideBoy's best"));
+        assert!(!shown("hort", None, "$HORT$, $hort$"));
+        // Real ones that X does not name either.
+        assert!(shown("SPX", None, "$SPX rips"));
+        assert!(shown("vix", None, "$VIX$SPX, $5"));
+        assert!(shown("es_f", None, "long $es_f"));
+        assert!(shown("SPX", None, "$SPX$ then $SPX"));
+        assert!(!shown("SPX", None, "$SPX$ $SPXW"));
+        // A text that does not have it says nothing against it.
+        assert!(shown("SPX", None, ""));
+        // One X names is an asset, however it is written.
+        assert!(shown("NVDA", Some("Nvidia Corp"), "$NVDA$"));
+        assert!(shown("BITCOIN", Some("Bitcoin"), "$BITCOIN"));
+        // The next cashtag gets the card.
+        let both = [stock("uicideboy", None), stock("TSLA", Some("Tesla Inc"))];
+        let card = card(&both, "$uicideboy$ in my $TSLA").unwrap();
+        assert_eq!(card.symbol, "TSLA");
     }
 
     #[test]

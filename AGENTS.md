@@ -329,7 +329,10 @@ While iterating:
 **Always rebuild the server image after changing anything in `server/`**, before you look at
 the change in the app or call the work done. The `server` service runs the built image, not
 your files: `cargo test` and `cargo run` passing say nothing about it, and until it is rebuilt
-the app silently keeps the old behaviour. Check that the container is newer than your change
+the app silently keeps the old behaviour. Do it when the stack is not running too: the same
+command starts it. Then confirm the change in the running app at http://localhost:5173, not by
+the tests alone: look at what it changed, with a temporary widget where none shows it (removed
+afterwards), and say what was seen. Check that the container is newer than your change
 (`docker ps` shows when `overlord-dev-server-1` was created). A source's change to its
 payload reaches stored items only when the source emits them again; most sources re-emit only
 recent items.
@@ -2743,7 +2746,8 @@ in eight is structured: a heading now and then, a paragraph, then a bulleted or 
 ## Definition of done
 
 - All checks in [Commands](#commands) pass.
-- If the Docker dev stack is running, its server image is rebuilt from the final code (see
+- After a change in `server/`, the server image is rebuilt from the final code, whether or not
+  the Docker dev stack was running, and the change is confirmed in the running app (see
   [Docker dev session](#docker-dev-session-with-hot-reload)).
 - Generated bindings are committed and in sync, so `cargo test` leaves no diff.
 - New behaviour has tests: Rust integration tests for API and DB, vitest for pure TS logic.

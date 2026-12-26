@@ -22,6 +22,11 @@ export type XPost = { author: FeedUser,
  */
 url?: string, 
 /**
+ * The post's edit history on x.com, on a post that was edited: a pencil
+ * at the end of the author line opens it.
+ */
+edit_history?: string, 
+/**
  * Who reposted the post into the results, shown above it.
  */
 repost?: FeedRepost, 

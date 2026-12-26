@@ -7,17 +7,20 @@
 	its text, and in its quoted post's. A text that came with a translation shows that in its
 	place (`PostText.svelte`), the quoted posts' too, while the dashboard translates posts; a
 	post with one has a button at the end of its author line that switches it between the two
-	and whose tooltip says what it was translated from (`TranslateButton.svelte`).
+	and whose tooltip says what it was translated from (`TranslateButton.svelte`). A post that
+	was edited has a pencil there, before that button, which opens its edit history
+	(`EditHistoryLink.svelte`).
 
 	In a thread (`thread`, `thread.ts`: posts one author wrote one after another, each a reply to
 	the last, which the feed shows in the order they are read with no rule between them), a post
 	that follows another is the thread's first post going on: no "Replying to" line, no avatar
-	and no author line, its content in the text's column, and its age (the link to it) and its
-	translation button at the end of its metrics' row. The posts of a thread stand half as far
+	and no author line, its content in the text's column, and its age (the link to it), its
+	pencil and its translation button at the end of its metrics' row. The posts of a thread stand half as far
 	apart as two posts do.
 -->
 <script lang="ts">
 	import Disclosures from './Disclosures.svelte';
+	import EditHistoryLink from './EditHistoryLink.svelte';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import type { FeedItem } from '#lib/api/types.ts';
 	import Gallery from './Gallery.svelte';
@@ -77,6 +80,21 @@
 	/** Whether another post of its thread follows it. */
 	const followed = $derived(threadGoesOn(thread));
 </script>
+
+<!-- What ends the author line. Past the line's own height on both sides, so it makes the line no
+     taller; a pencil that ends it stands under the icon of a "Replying to" line. -->
+{#snippet controls(place?: string)}
+	{#if shown.editHistory || translations.length > 0}
+		<div class={['-my-1 -me-1 flex shrink-0', place]}>
+			{#if shown.editHistory}
+				<EditHistoryLink href={shown.editHistory} />
+			{/if}
+			{#if translations.length > 0}
+				<TranslateButton {translations} class="-me-0.5" />
+			{/if}
+		</div>
+	{/if}
+{/snippet}
 
 <div
 	class={[
@@ -141,10 +159,7 @@
 					</ProfileLink>
 					<span class="text-xs text-dim-foreground" aria-hidden="true">·</span>
 					<Timestamp iso={item.published_at} href={shown.url} />
-					{#if translations.length > 0}
-						<!-- Past the line's own height on both sides, so it makes the line no taller. -->
-						<TranslateButton {translations} class="-my-1 ms-auto -me-1.5 shrink-0 self-center" />
-					{/if}
+					{@render controls('ms-auto self-center')}
 				</div>
 			{/if}
 			{#if shown.body.length > 0}
@@ -209,9 +224,7 @@
 					<!-- What the author line holds of a post, for one that has none. -->
 					<div class="ms-auto flex items-center gap-1.5">
 						<Timestamp iso={item.published_at} href={shown.url} />
-						{#if translations.length > 0}
-							<TranslateButton {translations} class="-my-1 -me-1.5 shrink-0" />
-						{/if}
+						{@render controls()}
 					</div>
 				</div>
 			{:else if metrics.length > 0}

@@ -20,6 +20,7 @@ describe('shownPost', () => {
 				badges: [{ label: 'Verified', icon: 'check', tone: 'info' }]
 			},
 			url: 'https://example.com/posts/1',
+			edit_history: 'https://example.com/posts/1/history',
 			repost: { by: [{ name: 'Grace Loop' }] },
 			reply: { to: [{ name: 'Linus Core' }] },
 			body: 'Hallo',
@@ -44,6 +45,7 @@ describe('shownPost', () => {
 		});
 		expect(shown.author.badges).toHaveLength(1);
 		expect(shown.url).toBe('https://example.com/posts/1');
+		expect(shown.editHistory).toBe('https://example.com/posts/1/history');
 		expect(shown.contexts.map((context) => context.kind)).toEqual(['repost', 'reply']);
 		expect(shown.body).toEqual(feedText('Hallo'));
 		expect(shown.translation).toEqual(feedTranslation(post.translation));
@@ -65,6 +67,7 @@ describe('shownPost', () => {
 		expect(shownPost({ author: AUTHOR })).toEqual({
 			author: { name: 'Ada Byte', handle: 'adabyte', hue: 40 },
 			url: undefined,
+			editHistory: undefined,
 			contexts: [],
 			body: [],
 			translation: undefined,
@@ -108,6 +111,7 @@ describe('shownPost', () => {
 		const shown = shownPost({
 			author: { ...AUTHOR, avatar: 'javascript:alert(1)', url: 'ftp://example.com/ada' },
 			url: 'javascript:alert(1)',
+			edit_history: 'javascript:alert(1)',
 			media: [{ type: 'image', url: 'javascript:alert(1)' }],
 			link_preview: { url: 'javascript:alert(1)', title: 'An article' },
 			poll: { options: [] },
@@ -117,6 +121,7 @@ describe('shownPost', () => {
 		});
 		expect(shown.author).toEqual({ name: 'Ada Byte', handle: 'adabyte', hue: 40 });
 		expect(shown.url).toBeUndefined();
+		expect(shown.editHistory).toBeUndefined();
 		expect(shown.media).toEqual([]);
 		expect(shown.linkPreview).toBeUndefined();
 		expect(shown.poll).toBeUndefined();

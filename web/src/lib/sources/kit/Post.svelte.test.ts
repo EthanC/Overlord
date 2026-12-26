@@ -92,6 +92,8 @@ const swaps = () =>
 		/^Show (original|translation)$/.test(button.getAttribute('aria-label') ?? '')
 	);
 const named = () => swaps().map((button) => button.getAttribute('aria-label'));
+/** The pencils of a post that was edited. */
+const pencils = () => [...document.querySelectorAll('a[aria-label="Edited, open edit history"]')];
 const said = () => document.body.textContent ?? '';
 /** The classes of the post's own element, which hold how far it stands from its neighbours. */
 const padding = () => (document.querySelector('[data-post-link]') as HTMLElement).className;
@@ -366,6 +368,32 @@ describe('Post', () => {
 			swaps()[0]!.click();
 			flushSync();
 			expect(said()).toContain('こんにちは、世界');
+		});
+	});
+
+	describe('that was edited', () => {
+		const EDITED: PostFields = {
+			...TRANSLATED,
+			url: 'https://example.com/posts/2',
+			edit_history: 'https://example.com/posts/2/history'
+		};
+
+		it('has a pencil that links to its edit history, before its translation button', () => {
+			show(undefined, { post: EDITED });
+			expect(pencils().map((link) => link.getAttribute('href'))).toEqual([
+				'https://example.com/posts/2/history'
+			]);
+			expect(pencils()[0]!.nextElementSibling).toBe(swaps()[0]);
+		});
+
+		it('has it where the post follows another of its thread, too', () => {
+			show(undefined, { post: EDITED, thread: 'end' });
+			expect(pencils()).toHaveLength(1);
+		});
+
+		it('is the only kind of post with one', () => {
+			show(undefined, { post: TRANSLATED });
+			expect(pencils()).toEqual([]);
 		});
 	});
 

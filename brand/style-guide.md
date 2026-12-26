@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.19 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.20 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -641,6 +641,19 @@ feed widget, when provided by the data source."
 | Its drawing *(proposed)* | One line in `meta`, `muted-foreground`, each label after a 12 px icon of its kind (lucide's `sparkles`, `handshake`, else `info`). No box, no fill, no semantic colour: it is a statement, not a warning |
 | Motion | None |
 
+### Edited posts
+
+A post that was edited has a pencil. **Decided** in kind, 2026-12-25, in the maker's words: "Add
+a pencil icon, with similar placement and look to the icons used for replies, to posts in a feed
+widget from the X data source which have been edited."
+
+| | Rule |
+|---|---|
+| Where | At the end of the post's author line, under the icon of its "Replying to" line where it has one, and before the [translate button](#translations) |
+| Its drawing | The reply icon's: a ghost icon button, lucide's `pencil` in `muted-foreground`. No colour, no fill, no word beside it |
+| What it does | Opens the post's edit history at its source, as the reply's icon opens the parent post. Its tooltip: "Edited", and nothing of the link (the maker, the same day: "Remove the " - Open edit history" from the tooltip text, but keep the link") |
+| Motion | None |
+
 ### Tagged people
 
 A post whose author tagged people in its media names them. **Decided** in kind, 2026-12-25, in
@@ -1268,5 +1281,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.17 | 2026-12-25 | A count in a post's metrics row rolls when it is updated, while the dashboard's "Animate New Items" is on (**decided** in kind: "animate these numbers whenever they update"). The roll's drawing is *proposed*. |
 | 0.18 | 2026-12-25 | Resting on a person's name or an `@mention` in a post previews their profile in a card (**decided** in kind: "Add a profile preview upon hovering user @mentions and user names in posts within a feed widget", "Include banner", "No switch"). It is a `popover` over the post, so no device and no label goes inside one. The drawing is *proposed*. |
 | 0.19 | 2026-12-25 | Resting on the "Replying to" line above a post previews the post it replies to in a card (**decided** in kind: the maker's words are under "Parent post previews"). It is a `popover` like the profile's, by the same rules. The drawing is *proposed*. |
+| 0.20 | 2026-12-25 | A post from X that was edited has a pencil at the end of its author line, drawn as the icon of a "Replying to" line is (**decided**: the maker's words are under "Edited posts"). It opens the post's edit history, and its tooltip says "Edited". |
 
 **Sign-off:** none yet.

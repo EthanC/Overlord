@@ -1094,7 +1094,7 @@ the resolver that tells the posts its items reply to, likewise (the same three s
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
-names (`url`, `repost`, `reply`, `body`, `translation`, `media`, `tagged`, `disclosures`, `poll`, `stock`,
+names (`url`, `edit_history`, `repost`, `reply`, `body`, `translation`, `media`, `tagged`, `disclosures`, `poll`, `stock`,
 `link_preview`, `quote`, `note`; all but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
 (`kit/Post.svelte`), as `demo/DemoItem.svelte` and `x/XItem.svelte` are. `Post` reads every
 field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what is malformed or
@@ -1495,14 +1495,18 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `author` (`FeedUser`: name, handle, the avatar as the account uploaded it, profile link and
   badges, which are a blue check for X Premium, an amber one for an organization, a grey one for a government
   account, after the check the picture of the organization the account belongs to, and a
-  lock for a protected one), `url`, `repost`, `reply`, `body`, `translation`,
+  lock for a protected one), `url`, `edit_history` (the page of the post's versions,
+  `<url>/history`, on a post that was edited), `repost`, `reply`, `body`, `translation`,
   `media`, `tagged` (the accounts tagged in the media: name, handle and profile link; a repost
   shows the original's, a quoted post its own), `disclosures` ("Made with AI", then "Paid partnership", X's own words; a repost
   shows the original's, a quoted post or article its own), `quote`, `link_preview`, `poll`,
   `stock` and `metrics` (`XMetrics`: replies, reposts,
   quotes, likes, bookmarks, views). A repost is shown as the original post with "Reposted
-  by". A post X sent its translation with has it in `translation` (a `FeedTranslation`:
-  English, with the language X took the post to be in), and so has each quoted post
+  by". X makes every edit a post of its own, with its own id and date, and names the first
+  version on it (`edit_control`'s `initial_tweet_id`, twscrape's `editControl`): a post that
+  names an earlier one was edited (a repost, when its original was). A version read before the
+  edit stays in the feed as the item it was. A post X sent its translation with has it in
+  `translation` (a `FeedTranslation`: English, with the language X took the post to be in), and so has each quoted post
   (`FeedQuote.translation`), a repost the original's: `translation` in `x/post.rs` reads X's
   text as `text` reads the post's (`x/text.rs`, with the links X names in the translation,
   else the post's own). X translates the text it displays, so the handles a reply starts with
@@ -2376,6 +2380,13 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     Notifications use the text as written.
   - Only a post's text and its quoted posts' are translated: names, polls, link previews,
     articles and notes are not.
+- **Edited posts.** A post whose payload has an `edit_history` (`http(s)`: the page of its
+  versions; X's posts that were edited have one) has a pencil at the end of its author line, before
+  the translation button (`kit/EditHistoryLink.svelte`): a ghost icon button like the one that
+  ends a "Replying to" line, right under that one where the post has both, which opens the
+  history in a new tab. Its tooltip, "Edited", is what says the post was edited (its name for a
+  screen reader is "Edited, open edit history"). A post that follows another of its thread has it at the end of its metrics' row. Quoted
+  posts and parent post previews show none.
 - **Formatted text.** `sources/kit/RichText.svelte` renders a `FeedText`'s blocks (`space-y-2`):
   paragraphs (line breaks kept), headings as `<h3>` to `<h6>` (widget titles are `<h2>`;
   levels 1 and 2 are 1.25em and 1.125em, the rest the text's size, all semibold, relative so

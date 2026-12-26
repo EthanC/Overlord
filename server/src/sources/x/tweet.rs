@@ -57,6 +57,9 @@ pub struct Tweet {
     /// not of each picture or video.
     #[serde(rename = "possibly_sensitive")]
     pub possibly_sensitive: Option<bool>,
+    /// What X says of the post's edits.
+    #[serde(deserialize_with = "lenient")]
+    pub edit_control: Option<EditControl>,
     /// The broadcast or the Space the post's card is for, of which twscrape
     /// keeps little: the bridge reads it off X's page and asks X for the rest
     /// ([`Tweet::attach_playing`]).
@@ -211,6 +214,16 @@ impl Tweet {
             inner.attach_tagged(tagged);
         }
     }
+}
+
+/// What X says of a post's edits (its `edit_control`, whose keys twscrape
+/// passes on as they are). X makes every edit a post of its own, with its own
+/// id and date.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct EditControl {
+    /// The post as first published, which X names only on an edit of it.
+    pub initial_tweet_id: Option<String>,
 }
 
 /// A post's author. twscrape stands in a placeholder for an author X sent
@@ -893,6 +906,11 @@ mod tests {
             "inReplyToTweetIdStr": "9",
             "inReplyToUser": {"username": "grace", "displayname": "Grace"},
             "displayTextRange": [0, 5],
+            "editControl": {
+                "edit_tweet_ids": ["1889999999999999999", "1890000000000000001"],
+                "editable_until_msecs": "1796121000000", "edits_remaining": "4",
+                "is_edit_eligible": true, "initial_tweet_id": "1889999999999999999"
+            },
             "card": {"_type": "poll", "options": [{"label": "Yes", "votesCount": 3}], "finished": true}
         }))
         .unwrap();
@@ -916,6 +934,10 @@ mod tests {
         assert_eq!(tweet.quoted_tweet_id_str.as_deref(), Some("5"));
         assert_eq!(tweet.in_reply_to_user.unwrap().username, "grace");
         assert_eq!(tweet.display_text_range, Some(vec![0, 5]));
+        assert_eq!(
+            tweet.edit_control.unwrap().initial_tweet_id.as_deref(),
+            Some("1889999999999999999")
+        );
         let Some(Card::Poll(poll)) = tweet.card else {
             panic!("expected a poll");
         };

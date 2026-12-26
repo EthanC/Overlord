@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.22 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.19), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.23 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.20), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -541,6 +541,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
 | Tagged people | `TaggedPeople` | Since 0.16, the people tagged in a post's media: a line of `text-xs text-muted-foreground` with a 12 px icon, right below the gallery of a post or a quoted post, each name a link (the guide's "Tagged people", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no new colour |
 | Disclosures | `Disclosures` | Since 0.15, what a post's source discloses about it ("Made with AI"): a line of `text-xs text-muted-foreground` with 12 px icons, below the text and gallery of a post or a quoted post (the guide's "Disclosures", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no semantic colour |
+| Edited posts | `EditHistoryLink` | Since 0.23, a post that was edited has a pencil at the end of its author line, before `TranslateButton` (the guide's "Edited posts", **decided** in kind 2026-12-25): the button that ends a "Replying to" line (`variant="ghost"`, `size="icon-xs"`, `text-muted-foreground`) with lucide's `pencil`, a link to the post's edit history, in a `SimpleTooltip` that reads "Edited" |
 | Assets | `StockCard`, `StockChart` | Since 0.13, a post that names a traded asset shows its source's card (the guide's "Stock cards", **decided** in kind 2026-12-22; drawing *proposed*): a shadcn `Item` (`variant="outline"`, `size="sm"`, `rounded-lg`, as a link preview's), with the logo in `Item.Media` (the symbol's first character on `muted` without one), the name as `Item.Title`, the ticker `text-xs text-muted-foreground`, and in `Item.Actions` the price (`type-figure text-foreground`) over the day's change (`type-figure text-muted-foreground`, signed). `Item.Footer` holds `StockChart`: shadcn's `Chart.Container` around LayerChart's `AreaChart` with every axis, grid, rule, legend, highlight and tooltip off, 36 px high (`h-9`), one 1.5 px line over its colour at 12%, `success`, `destructive` or `muted-foreground` by the day ([Colour](#colour) has the contrast). `aria-hidden`, no pointer events, no motion. `Skeleton`s without their pulse hold the places while the price is asked. No new token, role or type style |
 
 All of it in the app since step 2. Outside the kit, the same rule reaches `FeedWidget`'s
@@ -889,5 +890,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.20 | 2026-12-25 | Resting on the "Replying to" line above a post previews the post replied to (`kit/PostPreview`), in the card the profile preview is drawn in (now `kit/HoverPreviewCard`), its contrast computed on the three themes. No new primitive, token, role or type style. |
 | 0.21 | 2026-12-25 | An animated image has a video's controls in the media viewer (`kit/AnimationControls`): play/pause or Replay, a frame back and on, a seek slider with a position a frame, the frame shown of how many, the speed menu and the format's badge. The buttons, slider, menu and `type-figure` a video's row has: no new primitive, token, role or type style. |
 | 0.22 | 2026-12-25 | The media viewer has a loop button for videos and animated images (`kit/LoopButton`), told by its icon (`repeat`, `repeat-off`). On a narrow panel a video's time and slider stand over its buttons, which had no room for one more. No new primitive, token, role or type style. |
+| 0.23 | 2026-12-25 | A post that was edited has a pencil at the end of its author line (`kit/EditHistoryLink`), the button a "Replying to" line ends with. No new primitive, token, role or type style. |
 
 **Sign-off:** none yet.

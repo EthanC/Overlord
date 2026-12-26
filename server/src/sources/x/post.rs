@@ -33,6 +33,11 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub url: Option<String>,
+    /// The post's edit history on x.com, on a post that was edited: a pencil
+    /// at the end of the author line opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub edit_history: Option<String>,
     /// Who reposted the post into the results, shown above it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -154,6 +159,7 @@ pub fn post(tweet: &Tweet) -> XPost {
     XPost {
         author: user(&shown.user),
         url: http(&shown.url),
+        edit_history: edit_history(shown),
         repost,
         reply: reply(shown),
         body,
@@ -177,6 +183,16 @@ pub fn post(tweet: &Tweet) -> XPost {
             views: shown.view_count,
         },
     }
+}
+
+/// The page of `tweet`'s versions on x.com, when it is an edit of an earlier
+/// one.
+fn edit_history(tweet: &Tweet) -> Option<String> {
+    let initial = tweet.edit_control.as_ref()?.initial_tweet_id.as_deref()?;
+    if initial.is_empty() || initial == tweet.id {
+        return None;
+    }
+    Some(format!("{}/history", http(&tweet.url)?))
 }
 
 fn text(tweet: &Tweet, hidden: &[&str]) -> Option<FeedText> {
@@ -1052,7 +1068,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use serde_json::json;
 
-    use super::super::tweet::Translation;
+    use super::super::tweet::{EditControl, Translation};
     use super::*;
     use crate::sources::FeedSpan;
 
@@ -1423,6 +1439,33 @@ mod tests {
             ..by_id("1900000000000000001")
         };
         assert_eq!(post(&repost).stock.unwrap().symbol, "NVDA");
+    }
+
+    #[test]
+    fn an_edited_post_links_to_its_edit_history() {
+        let edit_of = |id: &str| {
+            Some(EditControl {
+                initial_tweet_id: Some(id.into()),
+            })
+        };
+        let history = "https://x.com/adabyte/status/1900000000000000001/history";
+
+        let mut tweet = by_id("1900000000000000001");
+        assert_eq!(post(&tweet).edit_history, None);
+        // What X says of a post never edited names no earlier one.
+        tweet.edit_control = Some(EditControl::default());
+        assert_eq!(post(&tweet).edit_history, None);
+        tweet.edit_control = edit_of("1900000000000000001");
+        assert_eq!(post(&tweet).edit_history, None);
+        tweet.edit_control = edit_of("1899999999999999999");
+        assert_eq!(post(&tweet).edit_history.as_deref(), Some(history));
+
+        // A repost shows whether the original was edited.
+        let repost = Tweet {
+            retweeted_tweet: Some(Box::new(tweet)),
+            ..by_id("1900000000000000002")
+        };
+        assert_eq!(post(&repost).edit_history.as_deref(), Some(history));
     }
 
     #[test]

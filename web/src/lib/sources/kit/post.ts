@@ -38,6 +38,8 @@ export interface PostFields {
 	author: FeedUser;
 	/** The post's page: the post (outside its links and controls) and its timestamp open it. */
 	url?: string;
+	/** The page of the post's versions, on a post that was edited: a pencil links to it. */
+	edit_history?: string;
 	repost?: FeedRepost;
 	reply?: FeedReply;
 	body?: FeedText;
@@ -76,6 +78,8 @@ export interface ShownPost {
 	author: ShownUser;
 	/** `http(s)` only. */
 	url?: string;
+	/** The post's versions, on a post that was edited; `http(s)` only. */
+	editHistory?: string;
 	/** "Reposted by …", then "Replying to …". */
 	contexts: ShownPostContext[];
 	body: ShownBlock[];
@@ -114,6 +118,7 @@ export function shownPost(post: PostFields): ShownPost {
 	return {
 		author: feedUser(post.author) ?? UNKNOWN_AUTHOR,
 		url: httpUrl(post.url),
+		editHistory: httpUrl(post.edit_history),
 		contexts: postContexts(post),
 		body,
 		// A translation stands in for a text: without one it has no place.

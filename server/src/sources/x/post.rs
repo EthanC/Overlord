@@ -9,6 +9,7 @@ use ts_rs::TS;
 use super::{
     article::article_text,
     image::original,
+    profile::x_handle,
     stock, stream,
     text::{TextContext, feed_text, with_emails},
     tweet::{
@@ -405,16 +406,30 @@ fn badges(user: &User) -> Vec<FeedBadge> {
 }
 
 /// The organization an account belongs to, as a badge after its check: the
-/// organization's name, and its profile picture as it uploaded it. X labels
-/// such an account `BusinessLabel`; a label for anything else is no badge,
-/// and neither is one without a name or a picture.
+/// organization's name, its profile picture as it uploaded it and, where X
+/// links to it, its account. X labels such an account `BusinessLabel`; a label
+/// for anything else is no badge, and neither is one without a name or a
+/// picture.
 fn organization(label: &Affiliation) -> Option<FeedBadge> {
     let name = label.description.trim();
     if label.kind != "BusinessLabel" || name.is_empty() {
         return None;
     }
     let picture = avatar(&label.badge.url).filter(|url| url.starts_with("https://"))?;
-    Some(FeedBadge::new(name).image(picture))
+    let badge = FeedBadge::new(name).image(picture);
+    Some(match account_at(&label.url.url) {
+        Some(handle) => badge.account(handle, format!("https://x.com/{handle}")),
+        None => badge,
+    })
+}
+
+/// The handle of the account whose page `url` is, on X under either of its
+/// names: `https://twitter.com/<handle>`.
+fn account_at(url: &str) -> Option<&str> {
+    ["https://twitter.com/", "https://x.com/"]
+        .iter()
+        .find_map(|site| url.strip_prefix(site))
+        .and_then(x_handle)
 }
 
 /// The post `tweet` replies to. X also names a user as replied to
@@ -1848,6 +1863,29 @@ mod tests {
                 {"label": "Protected account", "icon": "lock"}
             ])
         );
+
+        // With the organization's account, where X's link is one.
+        let linked = |url: &str| {
+            let mut label = label("BusinessLabel", "Dexerto", PICTURE);
+            label.url.url = url.into();
+            let badge = organization(&label).unwrap();
+            (badge.handle, badge.url)
+        };
+        for url in ["https://twitter.com/Dexerto", "https://x.com/Dexerto"] {
+            assert_eq!(
+                linked(url),
+                (Some("Dexerto".into()), Some("https://x.com/Dexerto".into()))
+            );
+        }
+        for url in [
+            "",
+            "https://twitter.com/",
+            "https://twitter.com/i/lists/1",
+            "https://example.com/Dexerto",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(linked(url), (None, None), "{url}");
+        }
 
         // A label for something else, one without a name and one without a
         // picture that can be shown are no badge.

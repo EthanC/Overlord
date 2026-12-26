@@ -915,6 +915,9 @@ Rules for source authors:
   default, `info`, `success`, `warning` or `destructive`). A badge shows its picture, else its
   icon, else its label as a small tag. Build them with `FeedBadge::verified()` (a blue check) or
   `FeedBadge::new(label).icon(FeedBadgeIcon::Shield).image(..).tone(FeedBadgeTone::Warning)`.
+  A badge that stands for an account, such as the organization a person belongs to, says which:
+  `.account(handle, url)`; resting on it then previews that account's profile, asked of the
+  source's `ProfileResolver`, in place of the tooltip.
   The web app shows at most `MAX_BADGES` (4), cuts labels past `MAX_BADGE_LABEL` (40) characters
   and skips badges without a label or repeating one. A quoted post's author shows them with no
   web code; your own renderer passes `feedBadges(payload.author.badges)` (`kit/badge.ts`) to
@@ -1280,11 +1283,12 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `Tweet.stocks`). X also sends, with every account, the label its own client shows beside
   the account's name (`affiliates_highlighted_label`, beside the user's `rest_id`: `{}` for
   an account without one, else a `label` with a `userLabelType`, a `description`, a `badge`
-  whose `url` is a picture, and a `url`), which twscrape's `User` drops. An account that
+  whose `url` is a picture, and a `url` whose `url` is the organization's account,
+  `https://twitter.com/<handle>`), which twscrape's `User` drops. An account that
   belongs to a verified organization is labelled with it: `BusinessLabel`, the
   organization's name and its profile picture at 73 px (`_bigger`). `"affiliations"` adds
   them, by user id (`_affiliations`, read off each page as X sent it, at no request: the
-  `userLabelType`, `description` and `badge` of each account that has a label), whichever
+  `userLabelType`, `description`, `badge` and `url` of each account that has a label), whichever
   post the account wrote. The author of a post asked for (the `"quotes"` above) has theirs
   read off that reply and remembered with the post. `read_search_reply` hands each to the
   authors of its account's posts, a reposted or quoted post's too
@@ -1514,7 +1518,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
 - **`XPost`** (`x/post.rs`) is the payload of every X source, built from the kit's types: an
   `author` (`FeedUser`: name, handle, the avatar as the account uploaded it, profile link and
   badges, which are a blue check for X Premium, an amber one for an organization, a grey one for a government
-  account, after the check the picture of the organization the account belongs to, and a
+  account, after the check the picture of the organization the account belongs to (with its
+  handle and link, for its profile preview), and a
   lock for a protected one), `url`, `edit_history` (the page of the post's versions,
   `<url>/history`, on a post that was edited), `repost`, `reply`, `body`, `translation`,
   `media`, `tagged` (the accounts tagged in the media: name, handle and profile link; a repost
@@ -2619,8 +2624,10 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     span that is a handle alone and links to its page, so posts stored before have it too), an author's name and
     handle (`ProfileLink` with a `person`), the person named in a "Replying to" or "Reposted
     by" line and those tagged in media; in a quoted post and a translation alike. Not an avatar
-    (a click opens the picture), a badge (`[data-badges]`, which has its tooltip), a List widget
-    or the card itself.
+    (a click opens the picture), a List widget or the card itself. A badge (`[data-badges]`) is
+    not its person's name: one that stands for an account (`FeedBadge.handle`: the organization
+    an X account belongs to) previews that account (`badgeUser`), and the others have their
+    tooltips.
   - **When.** `kit/hover-preview.svelte.ts` has the rules, for this card and the parent post's
     (`HoverPreviewState`, one a page: `hoverPreview`, so one card of either kind shows at a
     time), and `kit/HoverPreviewCard.svelte` is the card both are drawn in. A name has only an
@@ -2693,10 +2700,12 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   A picture keeps its colours, is cropped to a square (`object-cover`) inside a `border-border`
   hairline, which keeps a logo the colour of the surface apart from it, and falls back to the
   icon or the label if it fails to load. On X posts it is the organization the author
-  belongs to, named in its tooltip, after the check; it is no link (the badges sit inside
-  the author's profile link). A
+  belongs to, after the check; resting on it previews the organization's profile (see "Profile
+  previews"). It is no link (the badges sit inside the author's profile link, which a click on it
+  opens) and no tab stop: the card's name links to the organization. A
   badge with neither is a tag (`text-[0.625rem]`, a tinted border and background, at most 6rem
-  wide). Each has a tooltip with its label. In a container (`@container`, the post or the quoted
+  wide). Each has a tooltip with its label, but for one with a profile preview, which names it. A
+  post stored before its badge had a handle keeps the tooltip. In a container (`@container`, the post or the quoted
   card) narrower than 18rem only the first badge shows, and the name keeps a minimum width, so
   badges never squeeze it out. Context lines don't show badges.
 - **Avatars.** `sources/kit/ViewableAvatar.svelte` shows a post's (or quoted post's) author
@@ -2989,7 +2998,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   picture: their initials on a gradient of their hue (a 256 px SVG data URL). Most demo authors
   carry badges (`badges` in `demo.rs`): a verified check (blue, or amber for an organization), a
   staff shield, a "Bot" or "Mod" tag, a subscriber star, a protected-account lock and an
-  organization's logo (an SVG data URL); some carry none. One author's name ends with an emoji.
+  organization's logo (an SVG data URL; `LAB`, which has a profile and posts nothing); some carry none. One author's name ends with an emoji.
   Each has a made-up profile, told by the `demo` profile resolver (`DemoProfiles`, `TOLD` in
   `demo.rs`: one without a banner, one without a bio and a location), and about one text in six
   mentions one or two other demo authors by a link to their profile.

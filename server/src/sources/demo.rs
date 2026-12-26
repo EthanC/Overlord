@@ -1297,14 +1297,33 @@ fn badges(handle: &str) -> Vec<FeedBadge> {
         ],
         "radiamesh" => vec![
             FeedBadge::verified(),
-            FeedBadge::new("Member of Example Labs").image(lab_logo()),
+            FeedBadge::new(LAB.0)
+                .image(lab_logo())
+                .account(LAB.1, profile_url(LAB.1)),
             FeedBadge::new("Mod").tone(FeedBadgeTone::Success),
         ],
         _ => Vec::new(),
     }
 }
 
-/// The logo of a made-up organization, for a picture badge: a rounded square
+/// The name and handle of a made-up organization one of the [`AUTHORS`]
+/// belongs to. It has a profile and posts nothing.
+const LAB: (&str, &str) = ("Example Labs", "examplelabs");
+
+/// [`LAB`], as its profile names it.
+fn lab_user() -> FeedUser {
+    let (name, handle) = LAB;
+    FeedUser::new(name)
+        .handle(handle)
+        .avatar_hue(avatar_hue(handle))
+        .avatar(lab_logo())
+        .url(profile_url(handle))
+        .badges([FeedBadge::new("Verified organization")
+            .icon(FeedBadgeIcon::Check)
+            .tone(FeedBadgeTone::Warning)])
+}
+
+/// The logo of [`LAB`], for a picture badge: a rounded square
 /// with a flask's outline, as an SVG data URL.
 fn lab_logo() -> String {
     svg_data_url(
@@ -1629,8 +1648,8 @@ enum Bio {
     Link(&'static str, &'static str),
 }
 
-/// The profiles of the [`AUTHORS`]: one without a banner, one that says
-/// nothing of itself.
+/// The profiles of the [`AUTHORS`] (one without a banner, one that says
+/// nothing of itself) and of [`LAB`].
 const TOLD: &[Told] = &[
     Told {
         handle: "adabyte",
@@ -1718,6 +1737,19 @@ const TOLD: &[Told] = &[
         followers: 58_700,
         banner: true,
     },
+    Told {
+        handle: LAB.1,
+        bio: &[
+            Bio::Text("Made-up results, reproducibly. Trees by "),
+            Bio::Mention("radiamesh"),
+            Bio::Text("."),
+        ],
+        location: Some("Bench 4"),
+        joined: (2013, 6),
+        following: 8,
+        followers: 204_000,
+        banner: true,
+    },
 ];
 
 /// The name [`DemoProfiles`] is registered under.
@@ -1753,14 +1785,17 @@ fn banner(handle: &str) -> FeedImage {
     FeedImage::new(svg_data_url(&svg)).size(width, height)
 }
 
-/// The profile of the demo author with `handle`, in any case; `None` when
-/// none has it.
+/// The profile of the demo author (or [`LAB`]) with `handle`, in any case;
+/// `None` when none has it.
 fn profile_of(handle: &str) -> Option<FeedProfile> {
-    let index = AUTHORS
+    let told = TOLD
         .iter()
-        .position(|author| author.1.eq_ignore_ascii_case(handle))?;
-    let handle = AUTHORS[index].1;
-    let told = TOLD.iter().find(|told| told.handle == handle)?;
+        .find(|told| told.handle.eq_ignore_ascii_case(handle))?;
+    let handle = told.handle;
+    let user = AUTHORS
+        .iter()
+        .position(|author| author.1 == handle)
+        .map_or_else(lab_user, author_user);
     let bio: Vec<FeedSpan> = told
         .bio
         .iter()
@@ -1770,7 +1805,6 @@ fn profile_of(handle: &str) -> Option<FeedProfile> {
             Bio::Link(text, url) => FeedSpan::new(*text).link(*url),
         })
         .collect();
-    let user = author_user(index);
     let page = |name: &str| user.url.as_ref().map(|url| format!("{url}/{name}"));
     Some(FeedProfile {
         banner: told.banner.then(|| banner(handle)),
@@ -1787,7 +1821,7 @@ fn profile_of(handle: &str) -> Option<FeedProfile> {
     })
 }
 
-/// Tells who the demo's authors are ([`profile_of`]).
+/// Tells who the demo's authors and their organization are ([`profile_of`]).
 pub struct DemoProfiles;
 
 #[async_trait]
@@ -2676,7 +2710,8 @@ mod tests {
 
     #[test]
     fn every_author_has_a_profile() {
-        assert_eq!(TOLD.len(), AUTHORS.len());
+        // And the organization.
+        assert_eq!(TOLD.len(), AUTHORS.len() + 1);
         let profiles: Vec<FeedProfile> = AUTHORS
             .iter()
             .map(|(_, handle)| profile_of(handle).expect("a demo author has a profile"))
@@ -2695,6 +2730,17 @@ mod tests {
         // A handle is the same in any case, and a profile the same each time.
         assert_eq!(profile_of("AdaByte"), Some(profiles[0].clone()));
         assert_eq!(profile_of("nobody"), None);
+        // Whatever account a badge stands for has one, by the badge's name.
+        let accounts: Vec<FeedBadge> = AUTHORS
+            .iter()
+            .flat_map(|(_, handle)| badges(handle))
+            .filter(|badge| badge.handle.is_some())
+            .collect();
+        assert!(!accounts.is_empty());
+        for badge in accounts {
+            let user = profile_of(&badge.handle.unwrap()).unwrap().user;
+            assert_eq!((user.name, user.url), (badge.label, badge.url));
+        }
     }
 
     #[test]

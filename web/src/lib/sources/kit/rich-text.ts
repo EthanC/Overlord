@@ -3,7 +3,7 @@
 // `server/src/sources/rich_text.rs`. Every form is read as blocks. Pure, so it is unit-tested.
 
 import type { FeedText, JsonValue } from '#lib/api/types.ts';
-import { isHttp } from './post-context';
+import { isHttp } from './link';
 
 /** The marks a span can carry, in any mix. */
 export const MARKS = ['bold', 'italic', 'underline', 'strike', 'code'] as const;

@@ -12,7 +12,8 @@ import type {
 import { feedDisclosures, type ShownDisclosure } from './disclosure';
 import { galleryMedia } from './gallery';
 import { clamp } from './note';
-import { feedUser, isHttp, type ShownUser } from './post-context';
+import { isHttp } from './link';
+import { feedUser, type ShownUser } from './post-context';
 import { feedText, type ShownBlock } from './rich-text';
 import { taggedPeople } from './tagged';
 import { feedTranslation, type ShownTranslation } from './translation';

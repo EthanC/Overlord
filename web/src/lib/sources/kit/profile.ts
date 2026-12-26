@@ -2,6 +2,7 @@
 // asked of the server when a card opens. Pure, so it is unit-tested.
 
 import type { FeedProfile, JsonValue } from '#lib/api/types.ts';
+import type { ShownBadge } from './badge';
 import { isSafeImageUrl } from './gallery';
 import { httpUrl } from './link';
 import { feedUser, hueFor, type ShownUser } from './post-context';
@@ -60,6 +61,12 @@ export function profilePath(
 export function mentionedUser(span: Pick<ShownSpan, 'mention' | 'link'>): ShownUser | undefined {
 	const { mention: handle, link: url } = span;
 	return handle ? { name: handle, handle, hue: hueFor(handle), url } : undefined;
+}
+
+/** What is known of the account `badge` stands for (an organization). None for another badge. */
+export function badgeUser(badge: ShownBadge): ShownUser | undefined {
+	const { handle, label, image, url } = badge;
+	return handle ? { name: label, handle, hue: hueFor(handle), avatar: image, url } : undefined;
 }
 
 const count = (value: unknown): number | undefined =>

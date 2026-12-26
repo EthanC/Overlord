@@ -40,6 +40,25 @@ describe('feedBadge', () => {
 		});
 	});
 
+	it('reads the account it stands for, and no link without one', () => {
+		const url = 'https://example.com/@acme';
+		expect(feedBadge({ label: 'Acme', handle: ' @acme ', url })).toEqual({
+			label: 'Acme',
+			tone: 'muted',
+			handle: 'acme',
+			url
+		});
+		expect(feedBadge({ label: 'Acme', handle: 'acme', url: 'javascript:alert(1)' })).toEqual({
+			label: 'Acme',
+			tone: 'muted',
+			handle: 'acme'
+		});
+		expect(feedBadge({ label: 'Acme', handle: ' ', url })).toEqual({
+			label: 'Acme',
+			tone: 'muted'
+		});
+	});
+
 	it('cuts a long label short', () => {
 		const label = feedBadge({ label: 'x'.repeat(MAX_BADGE_LABEL + 10) })?.label;
 		expect(Array.from(label!)).toHaveLength(MAX_BADGE_LABEL);

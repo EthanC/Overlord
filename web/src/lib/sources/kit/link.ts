@@ -3,7 +3,15 @@
 
 import type { Attachment } from 'svelte/attachments';
 
-import { isHttp } from './post-context';
+/** Whether `url` is `http(s)`. */
+export function isHttp(url: string): boolean {
+	try {
+		const { protocol } = new URL(url);
+		return protocol === 'https:' || protocol === 'http:';
+	} catch {
+		return false;
+	}
+}
 
 /** `value` trimmed when it is an `http(s)` URL, else `undefined`. */
 export function httpUrl(value: unknown): string | undefined {

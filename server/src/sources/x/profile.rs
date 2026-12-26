@@ -161,7 +161,8 @@ mod tests {
             "affiliation": {
                 "userLabelType": "BusinessLabel",
                 "description": "Engines",
-                "badge": {"url": "https://pbs.twimg.com/profile_images/2/engines_bigger.jpg"}
+                "badge": {"url": "https://pbs.twimg.com/profile_images/2/engines_bigger.jpg"},
+                "url": {"url": "https://twitter.com/engines", "urlType": "DeepLink"}
             }
         })
     }
@@ -179,7 +180,12 @@ mod tests {
                     "url": "https://x.com/ada_byte",
                     "badges": [
                         {"label": "Verified", "icon": "check", "tone": "info"},
-                        {"label": "Engines", "image": "https://pbs.twimg.com/profile_images/2/engines.jpg"}
+                        {
+                            "label": "Engines",
+                            "image": "https://pbs.twimg.com/profile_images/2/engines.jpg",
+                            "handle": "engines",
+                            "url": "https://x.com/engines"
+                        }
                     ]
                 },
                 "banner": {

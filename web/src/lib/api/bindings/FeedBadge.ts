@@ -28,4 +28,14 @@ image?: string,
  * The colour of the icon or tag; `muted` when absent. A picture keeps
  * its own colours.
  */
-tone?: FeedBadgeTone, };
+tone?: FeedBadgeTone, 
+/**
+ * The handle (without `@`) of the account the badge stands for, such as
+ * the organization a person belongs to. Resting on the badge then
+ * previews that account's profile, where the source tells profiles.
+ */
+handle?: string, 
+/**
+ * That account's page (`http(s)`), which its preview links to.
+ */
+url?: string, };

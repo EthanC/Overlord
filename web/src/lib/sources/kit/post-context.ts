@@ -4,6 +4,7 @@
 import type { FeedReply, FeedRepost, JsonValue } from '#lib/api/types.ts';
 import { feedBadges, type ShownBadge } from './badge';
 import { isSafeImageUrl } from './gallery';
+import { isHttp } from './link';
 import { clamp } from './note';
 
 /** Most avatars shown; the others are only counted. */
@@ -53,16 +54,6 @@ export interface ShownPostContext {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === 'object' && !Array.isArray(value);
-
-/** Whether `url` is `http(s)`. */
-export function isHttp(url: string): boolean {
-	try {
-		const { protocol } = new URL(url);
-		return protocol === 'https:' || protocol === 'http:';
-	} catch {
-		return false;
-	}
-}
 
 /** A stable hue (0-359) for `text`, for people whose source gives none. */
 export function hueFor(text: string): number {

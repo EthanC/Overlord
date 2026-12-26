@@ -84,8 +84,9 @@ MAX_TRANSLATED = 2000
 # twscrape's `User` drops it.
 AFFILIATION = "affiliates_highlighted_label"
 # What is passed on of a label: what it is for (`BusinessLabel` for an
-# organization), the organization's name, and its picture (`{"url": ...}`).
-AFFILIATION_KEYS = ("userLabelType", "description", "badge")
+# organization), the organization's name, its picture (`{"url": ...}`) and the
+# link to its account (`{"url": "https://twitter.com/<handle>", ...}`).
+AFFILIATION_KEYS = ("userLabelType", "description", "badge", "url")
 # Where X puts what is disclosed about a post, beside the post's `rest_id`:
 # `{"ai_generated_disclosure": {"has_ai_generated_media": true, ...},
 # "advertising_disclosure": {"is_paid_promotion": true}}`, each only where it
@@ -857,7 +858,7 @@ def _affiliations(raw) -> dict:
     as X sent it), by user id: of each account that has one, the
     `AFFILIATION_KEYS` of its `label`, as X gives them. An account that
     belongs to a verified organization is labelled with the organization's
-    name and its profile picture. A label is beside its account's `rest_id`,
+    name, its profile picture and the link to its account. A label is beside its account's `rest_id`,
     whichever post the account wrote; nothing is asked for."""
     found, stack = {}, [raw]
     while stack:

@@ -3,6 +3,7 @@
 
 import type { FeedBadge, FeedBadgeIcon, FeedBadgeTone, JsonValue } from '#lib/api/types.ts';
 import { isSafeImageUrl } from './gallery';
+import { httpUrl } from './link';
 import { clamp } from './note';
 
 /** Most badges shown per person; the rest are dropped. Mirrors `MAX_BADGES` in `server/src/sources/badge.rs`. */
@@ -30,6 +31,10 @@ export interface ShownBadge {
 	/** A safe picture URL (`isSafeImageUrl`), shown instead of the icon and the label. */
 	image?: string;
 	tone: FeedBadgeTone;
+	/** The handle of the account it stands for (an organization's), without `@`. */
+	handle?: string;
+	/** That account's page (`httpUrl`); only beside a handle. */
+	url?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -37,7 +42,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * A `FeedBadge` that can be shown, or `undefined` without a label. An unknown icon is none (the
- * label shows as a tag), an unsafe picture is dropped, and an unknown tone is `muted`.
+ * label shows as a tag), an unsafe picture or link is dropped, and an unknown tone is `muted`.
  */
 export function feedBadge(value: JsonValue | FeedBadge | undefined): ShownBadge | undefined {
 	if (!isRecord(value)) return undefined;
@@ -50,6 +55,12 @@ export function feedBadge(value: JsonValue | FeedBadge | undefined): ShownBadge 
 	const image = typeof value.image === 'string' ? value.image.trim() : '';
 	if (image && isSafeImageUrl(image)) badge.image = image;
 	if (ICONS.includes(value.icon as FeedBadgeIcon)) badge.icon = value.icon as FeedBadgeIcon;
+	const handle = typeof value.handle === 'string' ? value.handle.trim().replace(/^@/, '') : '';
+	if (handle) {
+		badge.handle = handle;
+		const url = httpUrl(value.url);
+		if (url) badge.url = url;
+	}
 	return badge;
 }
 

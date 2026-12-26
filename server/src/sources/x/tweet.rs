@@ -318,13 +318,17 @@ pub struct Affiliation {
     pub description: String,
     /// Its picture: the organization's profile picture, 73 px wide.
     #[serde(deserialize_with = "nullable")]
-    pub badge: AffiliationPicture,
+    pub badge: AffiliationUrl,
+    /// The link X gives it: `https://twitter.com/<handle>`, the
+    /// organization's account.
+    #[serde(deserialize_with = "nullable")]
+    pub url: AffiliationUrl,
 }
 
-/// The picture of an [`Affiliation`].
+/// The address of an [`Affiliation`]'s picture, or of its account.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
-pub struct AffiliationPicture {
+pub struct AffiliationUrl {
     #[serde(deserialize_with = "nullable")]
     pub url: String,
 }
@@ -1215,7 +1219,8 @@ mod tests {
         let label: Affiliation = serde_json::from_value(json!({
             "userLabelType": "BusinessLabel",
             "description": "Dexerto",
-            "badge": {"url": "https://pbs.twimg.com/profile_images/1/d_bigger.jpg"}
+            "badge": {"url": "https://pbs.twimg.com/profile_images/1/d_bigger.jpg"},
+            "url": {"url": "https://twitter.com/Dexerto", "urlType": "DeepLink"}
         }))
         .unwrap();
         assert_eq!(label.kind, "BusinessLabel");
@@ -1224,9 +1229,10 @@ mod tests {
             label.badge.url,
             "https://pbs.twimg.com/profile_images/1/d_bigger.jpg"
         );
+        assert_eq!(label.url.url, "https://twitter.com/Dexerto");
         // One that says nothing reads as nothing.
         let bare: Affiliation = serde_json::from_value(
-            json!({"userLabelType": null, "description": null, "badge": null}),
+            json!({"userLabelType": null, "description": null, "badge": null, "url": null}),
         )
         .unwrap();
         assert_eq!(bare, Affiliation::default());

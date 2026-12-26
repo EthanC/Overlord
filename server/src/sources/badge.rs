@@ -42,6 +42,16 @@ pub struct FeedBadge {
     #[serde(default, skip_serializing_if = "FeedBadgeTone::is_muted")]
     #[ts(optional, as = "Option<FeedBadgeTone>")]
     pub tone: FeedBadgeTone,
+    /// The handle (without `@`) of the account the badge stands for, such as
+    /// the organization a person belongs to. Resting on the badge then
+    /// previews that account's profile, where the source tells profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub handle: Option<String>,
+    /// That account's page (`http(s)`), which its preview links to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
 }
 
 /// The icon of a badge, named by its picture rather than its meaning, so a
@@ -98,6 +108,8 @@ impl FeedBadge {
             icon: None,
             image: None,
             tone: FeedBadgeTone::Muted,
+            handle: None,
+            url: None,
         }
     }
 
@@ -120,6 +132,13 @@ impl FeedBadge {
 
     pub fn tone(mut self, tone: FeedBadgeTone) -> Self {
         self.tone = tone;
+        self
+    }
+
+    /// The account the badge stands for: its handle, and its page.
+    pub fn account(mut self, handle: impl Into<String>, url: impl Into<String>) -> Self {
+        self.handle = Some(handle.into());
+        self.url = Some(url.into());
         self
     }
 }
@@ -147,6 +166,13 @@ mod tests {
             )
             .unwrap(),
             json!({"label": "Acme", "image": "https://example.com/acme.png", "tone": "warning"})
+        );
+        assert_eq!(
+            serde_json::to_value(
+                FeedBadge::new("Acme").account("acme", "https://example.com/@acme")
+            )
+            .unwrap(),
+            json!({"label": "Acme", "handle": "acme", "url": "https://example.com/@acme"})
         );
     }
 

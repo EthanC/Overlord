@@ -78,10 +78,10 @@ export class HoverPreviewState {
 				on('pointermove', (event) => {
 					// Nor does a drag across it.
 					if (event.pointerType === 'touch' || event.buttons !== 0) return;
-					// A badge beside a name has a tooltip of its own, and a name in a line its own card.
-					const elsewhere =
-						this.#taken.has(event) ||
-						(event.target instanceof Element && !!event.target.closest('[data-badges]'));
+					// A badge beside a name has a tooltip or a card of its own, and a name in a line
+					// its own card.
+					const badges = event.target instanceof Element && event.target.closest('[data-badges]');
+					const elsewhere = this.#taken.has(event) || (!!badges && trigger.contains(badges));
 					if (elsewhere) this.#leave(trigger);
 					else if (intend()) this.#taken.add(event);
 				});

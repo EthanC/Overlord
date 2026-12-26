@@ -3167,7 +3167,8 @@ async def calls(args):
             json!({
                 "userLabelType": "BusinessLabel",
                 "description": name,
-                "badge": {"url": format!("https://pbs.twimg.com/profile_images/1/{name}_bigger.jpg")}
+                "badge": {"url": format!("https://pbs.twimg.com/profile_images/1/{name}_bigger.jpg")},
+                "url": {"url": format!("https://twitter.com/{name}"), "urlType": "DeepLink"}
             })
         };
         script(json!({
@@ -3215,10 +3216,14 @@ async def calls(args):
         assert_eq!(labelled(quoted).as_deref(), Some("Globex"));
         let nested = quoted.quoted_tweet.as_deref().unwrap();
         assert_eq!(labelled(nested).as_deref(), Some("Initech"));
-        // The badge is the organization's picture as it uploaded it.
+        // The badge is the organization's picture as it uploaded it, and its
+        // account.
         assert_eq!(
             serde_json::to_value(post::post(by_id("31")).author.badges).unwrap(),
-            json!([{"label": "Acme", "image": "https://pbs.twimg.com/profile_images/1/Acme.jpg"}])
+            json!([{
+                "label": "Acme", "image": "https://pbs.twimg.com/profile_images/1/Acme.jpg",
+                "handle": "Acme", "url": "https://x.com/Acme"
+            }])
         );
         // A post asked for is remembered with its author's label; nothing is
         // asked for the sake of one.

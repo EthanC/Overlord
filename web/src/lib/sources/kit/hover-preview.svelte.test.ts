@@ -500,6 +500,39 @@ describe('ProfilePreview', () => {
 		expect(text()).toContain('Null Pointer');
 	});
 
+	it('previews the organization at its badge, and leaves the others their tooltips', async () => {
+		answer = new ApiError(404, 'not_found', 'Profile not found');
+		const labs = {
+			label: 'Example Labs',
+			image: 'https://example.com/labs.png',
+			handle: 'examplelabs',
+			url: 'https://example.com/@examplelabs'
+		};
+		const post = $state({
+			...POST,
+			author: { ...(POST.author as object), badges: [{ label: 'Staff', icon: 'shield' }, labs] }
+		} as PostFields);
+		show(post);
+		const badge = document.querySelector<HTMLElement>('img[alt="Example Labs"]')!;
+		await rest(badge);
+		expect(hoverPreview.shown).toMatchObject({ kind: 'profile', trigger: badge });
+		expect(asked).toEqual(['/api/v1/profiles/demo/examplelabs']);
+		expect(text()).toBe('Example Labs @examplelabs');
+		expect(document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
+		// The post being emitted again leaves the card open.
+		post.author = structuredClone($state.snapshot(post.author));
+		flushSync();
+		expect(badge.isConnected && hoverPreview.open).toBe(true);
+		leave(badge);
+		// On to the author's name beside it.
+		await rest(badge.closest('a')!);
+		expect(hoverPreview.shown).toMatchObject({ person: { handle: 'adabyte' } });
+		leave(badge.closest('a')!);
+		vi.advanceTimersByTime(CLOSE_DELAY_MS);
+		await rest(document.querySelector('[aria-label="Staff"]')!);
+		expect(hoverPreview.open).toBe(false);
+	});
+
 	it('previews nobody from inside the card, and closes when its name goes out of sight', async () => {
 		show(POST);
 		await rest(link('@graceloop'));

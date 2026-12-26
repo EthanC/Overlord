@@ -1,5 +1,5 @@
 // Which names in posts (an author's, an `@mention`'s, the ones in the lines above and below a
-// post) preview a profile, in the page's one card (`hover-preview.svelte.ts`): the source's
+// post, and the badge of an organization beside an author's) preview a profile, in the page's one card (`hover-preview.svelte.ts`): the source's
 // say. `FeedWidget` provides the name of the resolver its source's profiles are asked of
 // (`profiles` in the source's definition). Outside one (a List widget, a card itself) names
 // have none.
@@ -54,4 +54,14 @@ export function useProfilePreview(): (
 	if (!hasResolver()) return () => undefined;
 	const resolver = getResolver();
 	return (person) => hoverPreview.on(() => profileSubject(person(), resolver()));
+}
+
+/**
+ * For what shows people's badges, as it is created: whether `person` has a preview here
+ * (`useProfilePreview`), which then stands in for a tooltip.
+ */
+export function useHasProfile(): (person: ShownUser | undefined) => boolean {
+	if (!hasResolver()) return () => false;
+	const resolver = getResolver();
+	return (person) => !!profilePath(resolver(), person?.handle);
 }

@@ -1,6 +1,8 @@
 <!-- The badges after a person's name (`ShownBadge`s, read with `feedBadges` in `badge.ts`), such
      as a verified check. A badge shows its picture, else its icon in its tone, else its label as a
-     small tag; each names itself in a tooltip and to screen readers. A picture (an organization's
+     small tag; each names itself in a tooltip and to screen readers. One that stands for an
+     account (the organization a person belongs to) previews its profile in place of the tooltip,
+     where the source around tells profiles (`profile-preview.svelte.ts`). A picture (an organization's
      logo or avatar) is cropped to a square inside a hairline, which keeps one the colour of the
      surface apart from it. Place it inside the author's
      `ProfileLink`, between the name and the handle, with `self-center` in a baseline row, and give
@@ -22,6 +24,8 @@
 	import { cn } from '#lib/utils.ts';
 	import type { IconComponent } from '#lib/widgets/types.ts';
 	import type { ShownBadge } from './badge';
+	import { badgeUser } from './profile';
+	import { useHasProfile, useProfilePreview } from './profile-preview.svelte.ts';
 
 	interface Props {
 		badges: ShownBadge[];
@@ -31,6 +35,9 @@
 	}
 
 	let { badges, size = 'default', class: className }: Props = $props();
+
+	const preview = useProfilePreview();
+	const hasProfile = useHasProfile();
 
 	const ICONS: Record<FeedBadgeIcon, IconComponent> = {
 		check: BadgeCheck,
@@ -79,7 +86,10 @@
      beside (`profile-preview.svelte.ts`). -->
 <span data-badges class={cn('inline-flex shrink-0 items-center gap-0.5', className)}>
 	{#each badges as badge, index (badge.label)}
-		<SimpleTooltip content={badge.label} tabindex={-1}>
+		{const previews = $derived(hasProfile(badgeUser(badge)))}
+		<!-- The badge is read when it is pointed at, so a post that is updated keeps its card. -->
+		{const profile = $derived(previews && preview(() => badgeUser(badge)))}
+		<SimpleTooltip content={badge.label} tabindex={-1} disabled={previews}>
 			{#snippet child({ props: { type: _button, ...props } })}
 				{const narrow = $derived(index > 0 && 'hidden @2xs:inline-flex')}
 				<!-- `type` is meant for a <button> trigger; these elements have none. -->
@@ -93,6 +103,7 @@
 						decoding="async"
 						class={cn('rounded-[3px] border border-border object-cover', iconSize, narrow)}
 						onerror={() => failed.add(image)}
+						{@attach profile}
 					/>
 				{:else if badge.icon}
 					{const Icon = $derived(ICONS[badge.icon])}
@@ -101,6 +112,7 @@
 						role="img"
 						aria-label={badge.label}
 						class={cn('inline-flex', ICON_TONE[badge.tone], narrow)}
+						{@attach profile}
 					>
 						<Icon class={cn(iconSize, ICON_FILL[badge.icon])} aria-hidden="true" />
 					</span>
@@ -112,6 +124,7 @@
 							TAG_TONE[badge.tone],
 							narrow
 						)}
+						{@attach profile}
 					>
 						<EmojiText text={badge.label} />
 					</span>

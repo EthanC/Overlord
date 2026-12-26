@@ -2810,7 +2810,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   container query) the time and the seek slider take a line of their own over the rest. The speaker button mutes and
   unmutes; pointing at it (or keyboard focus on it) shows a flyout above it with the volume
   and a vertical slider (`kit/VolumeMenu.svelte`, part of the panel, so Tab reaches the
-  slider). The speed menu (`kit/SpeedMenu.svelte`, 0.25x to 2x, rendered inside the viewer so
+  slider). The wheel over either changes the volume by 5 points a notch (`volumeWheel` in
+  `kit/volume.ts`; a trackpad's small movements add up), up from 0 when muted. The speed menu (`kit/SpeedMenu.svelte`, 0.25x to 2x, rendered inside the viewer so
   it also shows in full screen) sets `mediaViewer.rate`, which carries from one video or
   animated image to the next and resets to 1x when the viewer opens. The loop button
   (`kit/LoopButton.svelte`, before the speed menu; a toggle named "Loop", its icon crossed out

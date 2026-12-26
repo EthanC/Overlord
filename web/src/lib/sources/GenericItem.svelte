@@ -33,7 +33,7 @@
 
 	// Which text the item shows is one choice, shared by its text, its quoted posts' and its
 	// button: outside a feed row this makes it the item's own.
-	useTranslation();
+	const choice = useTranslation();
 
 	const record = $derived(
 		payload && typeof payload === 'object' && !Array.isArray(payload)
@@ -78,11 +78,10 @@
 	const contexts = $derived(postContexts(record));
 	/** A `quote` field (a `FeedQuote`, `server/src/sources/quote.rs`) shows inside the item. */
 	const quote = $derived(payloadQuote(record));
-	/** The translations the item came with: with one, it has the button that switches it. */
-	const translations = $derived([
-		...(translation ? [translation] : []),
-		...quoteTranslations(quote)
-	]);
+	/** The translations the item came with, while posts are translated: with one, it has the button that switches it. */
+	const translations = $derived(
+		choice.offered ? [...(translation ? [translation] : []), ...quoteTranslations(quote)] : []
+	);
 	/**
 	 * A `link_preview` field (a `FeedLinkPreview`, `server/src/sources/link_preview.rs`) shows
 	 * inside the item, below its text and gallery.

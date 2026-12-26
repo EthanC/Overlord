@@ -64,15 +64,18 @@
 
 	// Which text the post shows is one choice, shared by its text, its quoted posts' and its
 	// button: outside a feed row this makes it the post's own.
-	useTranslation();
+	const choice = useTranslation();
 
 	/** Where a metric that gives way in a narrow post is left out. */
 	const DROP = { first: '@max-[18rem]:hidden', second: '@max-[14rem]:hidden' } as const;
 
 	const shown = $derived(shownPost(post));
 	const author = $derived(shown.author);
-	/** The translations the post came with: with one, it has the button that switches it. */
-	const translations = $derived(postTranslations(shown));
+	/**
+	 * The translations the post came with, while the dashboard translates posts: with one, it has
+	 * the button that switches it.
+	 */
+	const translations = $derived(choice.offered ? postTranslations(shown) : []);
 	/** A row that drops metrics where the post is narrow closes up there too. */
 	const crowded = $derived(metrics.some((metric) => metric.drop));
 	/** Whether the post follows another of its thread: that one's author line is its own. */

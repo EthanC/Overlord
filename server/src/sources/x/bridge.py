@@ -63,6 +63,21 @@ TRANSLATION = "grok_translated_post_with_availability"
 # What is passed on of a translation's `data`: the text, the language X took
 # the post to be in and the one it translated into, and the links it marks.
 TRANSLATION_KEYS = ("translation", "source_language", "destination_language", "entities")
+# Where X makes the translation it did not send with a post, which its own
+# client asks for as it shows the post: the queue is Overlord's name for it.
+# Once asked for, X sends it with the post on every later read. X allows 100 of
+# these in 15 minutes.
+TRANSLATE_QUEUE = "GrokTranslation"
+TRANSLATE_URL = "https://api.x.com/2/grok/translation.json"
+# The most asked for in one call (each a request, all at once), and how
+# long each may take, in seconds.
+MAX_TRANSLATIONS = 10
+# X writes a translation as it is read: a long post's took 23 s.
+TRANSLATE_TIMEOUT = 40
+# What came of asking is kept this long, so that a post X does not translate is
+# not asked about with every poll that reads it.
+TRANSLATED_TTL = 60 * 60
+MAX_TRANSLATED = 2000
 # Where X puts the label it shows beside an account's name, beside the user's
 # `rest_id`: `{"label": {...}}`, or `{}` for an account without one. An
 # account that belongs to a verified organization is labelled with it.
@@ -176,6 +191,9 @@ _profiles = {}
 # gives it, or None for one X would not show or twscrape could not read),
 # oldest first.
 _quotes = {}
+# Post id -> (monotonic time stored, X's translation of it as `_translations`
+# gives one, or None where asking for it gave none), oldest first.
+_translated = {}
 # Space id -> (monotonic time stored, `(info, host)` as `_space` gives them,
 # or None for one X would not show), oldest first.
 _spaces = {}
@@ -259,7 +277,8 @@ async def search(args: str) -> str:
     `broadcasts`, by post id, the broadcasts and Spaces the posts' cards are
     for, with what X tells of each (see `_playing`); `translations`, by post
     id, X's own translations of the posts' texts, where X sent one (see
-    `_translations`); `stocks`, by post id, the assets the posts' cashtags
+    `_translations`); `untranslated`, by post id, the language of those X can
+    translate and sent none with (see `translate`); `stocks`, by post id, the assets the posts' cashtags
     name, where X knows them (see `_stocks`); `affiliations`, by user id, the
     labels X shows beside the names of the posts' authors, where an account
     has one (see `_affiliations`); `disclosures`, by post id, what X says is
@@ -320,7 +339,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
 
     since_id = options.get("since_id")
     tweets, polls, playing, translations, stocks = {}, {}, {}, {}, {}
-    affiliations, disclosures, tagged = {}, {}, {}
+    affiliations, disclosures, tagged, untranslated = {}, {}, {}, {}
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -340,6 +359,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                         if plays:
                             playing[post] = plays
                     translations.update(_translations(raw))
+                    untranslated.update(_untranslated(raw))
                     stocks.update(_stocks(raw))
                     labels = _affiliations(raw)
                     affiliations.update(labels)
@@ -366,7 +386,15 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         await _playing(playing)
         owners = [entry["owner"] for entry in playing.values() if entry.get("owner")]
         users = await _reply_profiles(tweets.values(), owners)
-        quotes = await _nested_quotes(tweets, translations, affiliations, disclosures, tagged)
+        quotes = await _nested_quotes(
+            tweets, translations, untranslated, affiliations, disclosures, tagged
+        )
+        for id in list(untranslated):
+            entry = _asked_translation(id)
+            if entry:
+                del untranslated[id]
+                if entry[1]:
+                    translations[id] = entry[1]
 
     for entry in playing.values():
         owner = entry.pop("owner", None)
@@ -381,6 +409,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "polls": polls,
         "broadcasts": playing,
         "translations": translations,
+        "untranslated": untranslated,
         "stocks": stocks,
         "affiliations": affiliations,
         "disclosures": disclosures,
@@ -540,12 +569,14 @@ async def post(args: str) -> str:
     account that is protected, suspended or gone). Beside it are X's
     `translations`, its author's label (`affiliations`) and what twscrape
     leaves out of its poll (`polls`). One request, unless it was asked for
-    lately, here or for the post around it (`_nested_quotes`). One remembered
+    lately, here or for the post around it (`_nested_quotes`), and one more
+    for a translation X can make and did not send, with `translate`. One remembered
     as not to be had is asked for again: what failed then may have been the
     request. The id must be digits."""
     from twscrape import NoAccountError
 
-    id = json.loads(args)["id"]
+    options = json.loads(args)
+    id = options["id"]
     kept = None
     plain = isinstance(id, str) and id.isascii() and id.isdigit()
     if plain and len(id) <= MAX_ID_DIGITS:
@@ -557,6 +588,10 @@ async def post(args: str) -> str:
                 except NoAccountError:
                     return json.dumps(await _unavailable(POST_QUEUE))
             kept = entry[1]
+            if kept and options.get("translate") and kept["untranslated"] is not None:
+                told, _ = await _translate([{"id": id, "language": kept["untranslated"]}], 0)
+                if told:
+                    kept["translation"], kept["untranslated"] = told[id], None
     reply = {"status": "ok", "tweets": [], "budget": _budgets.get(POST_QUEUE)}
     if kept:
         reply["tweets"].append(kept["post"])
@@ -658,9 +693,8 @@ def _translations(raw) -> dict:
     """X's translations of the posts on a page (`raw`, as X sent it), by post
     id (a reposted or quoted post has its own): of each, the `TRANSLATION_KEYS`
     of its `data`, as X gives them. X sends one only with a post it has
-    translated already (`is_available`): a post some minutes old in another
-    language than the account reads X in, mostly. Nothing is asked for: a post
-    without one may come with one on a later read."""
+    translated already (`is_available`): one that somebody was shown in
+    another language than it is in. `_untranslated` tells the others."""
     found, stack = {}, [raw]
     while stack:
         node = stack.pop()
@@ -675,6 +709,147 @@ def _translations(raw) -> dict:
         elif isinstance(node, list):
             stack.extend(node)
     return found
+
+
+def _untranslated(raw) -> dict:
+    """The posts on a page (`raw`, as X sent it) that X can translate
+    (`is_translatable`: written in another language than X is read in) and
+    sent no translation with: by post id, the language X takes each to be in,
+    empty where it names none."""
+    found, stack = {}, [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("is_translatable") is True and "rest_id" in node:
+                held, legacy = node.get(TRANSLATION), node.get("legacy")
+                if not (isinstance(held, dict) and held.get("is_available")):
+                    language = legacy.get("lang") if isinstance(legacy, dict) else None
+                    found[str(node["rest_id"])] = language if isinstance(language, str) else ""
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+async def translate(args: str) -> str:
+    """X's translations of `posts` (each an `id` and the `language` it is in),
+    for those read without one (`untranslated`): `{"status": "ok",
+    "translations": {id: ...}, "asked": [id, ...]}`, the translations as
+    `_translations` gives them, and the posts that had their turn, whatever
+    came of it. One request each, `MAX_TRANSLATIONS` at most, in the order
+    given, as long as more than `reserve` are left of X's rate limit; the
+    others are left for a later call. Nothing here fails."""
+    options = json.loads(args)
+    async with _lock:
+        told, asked = await _translate(options["posts"], options.get("reserve", 0))
+    return json.dumps({"status": "ok", "translations": told, "asked": asked})
+
+
+async def _translate(posts: list, reserve: int):
+    """What `translate` returns: the translations by post id, and the ids of
+    the posts that had their turn."""
+    from twscrape import NoAccountError
+    from twscrape.queue_client import QueueClient
+
+    told, asked, due = {}, [], []
+    for post in posts:
+        entry = _asked_translation(post["id"])
+        if entry is None:
+            due.append(post)
+            continue
+        asked.append(post["id"])
+        if entry[1]:
+            told[post["id"]] = entry[1]
+
+    budget = _budgets.get(TRANSLATE_QUEUE)
+    left = MAX_TRANSLATIONS
+    if budget:
+        ended = budget["reset"] <= time.time()
+        left = min(left, (budget["limit"] if ended else budget["remaining"]) - reserve)
+    due = due[: max(0, left)]
+    if not due:
+        return told, asked
+
+    async def ask(http, post: dict):
+        # Not through the client's own `get`: it sends no body, and it takes the
+        # account out of use for an answer such as 403, which here is of one post.
+        found = None
+        try:
+            body = {"content_type": "POST", "id": post["id"], "dst_lang": "en"}
+            request = http.request("POST", TRANSLATE_URL, json=body)
+            reply = await asyncio.wait_for(request, TRANSLATE_TIMEOUT)
+            _note_least(TRANSLATE_QUEUE, reply)
+            if reply.status_code == 429:
+                _spent(TRANSLATE_QUEUE)
+                return
+            if reply.status_code == 200:
+                found = _read_translation(reply.text, post["language"])
+        except Exception:
+            found = None
+        _keep(_translated, MAX_TRANSLATED, post["id"], found)
+        asked.append(post["id"])
+        if found:
+            told[post["id"]] = found
+
+    try:
+        queue = QueueClient(_api.pool, TRANSLATE_QUEUE, _api.debug, proxy=_api.proxy)
+        async with queue as client:
+            await asyncio.gather(*(ask(client.ctx.clt, post) for post in due))
+    except NoAccountError:
+        pass
+    return told, asked
+
+
+def _asked_translation(id: str):
+    """The entry of `_translated` for the post `id`, while it is kept."""
+    entry = _translated.get(id)
+    return entry if entry and time.monotonic() - entry[0] <= TRANSLATED_TTL else None
+
+
+def _note_least(queue: str, reply):
+    """`_note_budget` for one of several requests under way at once, whose
+    replies come in any order: the least that is left stands."""
+    before = _budgets.get(queue)
+    _note_budget(queue, reply)
+    now = _budgets.get(queue)
+    if before and before["reset"] == now["reset"] and before["remaining"] < now["remaining"]:
+        _budgets[queue] = before
+
+
+def _spent(queue: str):
+    """X refused a request on `queue`: nothing is left until its window ends,
+    a whole one from now where X does not say."""
+    budget = _budgets.get(queue)
+    if not budget or budget["reset"] <= time.time():
+        limit = budget["limit"] if budget else 100
+        budget = _budgets[queue] = {"limit": limit, "reset": int(time.time()) + 15 * 60}
+    budget["remaining"] = 0
+
+
+def _read_translation(text: str, language: str):
+    """A translation as `_translations` gives one, from X's answer to a request
+    for it, or None for an answer that has none. X streams it: a JSON object a
+    line, each with the next piece of the text or what it marks in it (its
+    links) under `result`; one it made before comes whole, in one line."""
+    said, urls = [], []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        result = json.loads(line).get("result")
+        if not isinstance(result, dict):
+            # It gave up on the way: half a text is none.
+            return None
+        said.append(result.get("text") or "")
+        urls.extend((result.get("entities") or {}).get("urls") or [])
+    said = "".join(said)
+    if not said.strip():
+        return None
+    return {
+        "translation": said,
+        "source_language": language or None,
+        "destination_language": "en",
+        "entities": {"urls": urls},
+    }
 
 
 def _affiliations(raw) -> dict:
@@ -1016,7 +1191,12 @@ async def _reply_profiles(tweets, also=()) -> dict:
 
 
 async def _nested_quotes(
-    tweets: dict, translations: dict, affiliations: dict, disclosures: dict, tagged: dict
+    tweets: dict,
+    translations: dict,
+    untranslated: dict,
+    affiliations: dict,
+    disclosures: dict,
+    tagged: dict,
 ) -> dict:
     """The posts that the posts `tweets` quote (or the posts they repost
     quote) quote in turn, where X sent only their id, by that id: from the
@@ -1026,7 +1206,8 @@ async def _nested_quotes(
     failing the search. One X does not show, or twscrape cannot read, is not
     asked for again while it is remembered. X's translation of a post asked
     for so, when its reply has one, joins `translations` (by post id), and is
-    remembered with the post. So is the label of its author, which joins
+    remembered with the post; the language of one X can translate and sent none
+    with joins `untranslated`. So is the label of its author, which joins
     `affiliations` (by user id) unless a page read told the account's, what is
     disclosed about the post, which joins `disclosures` (by post id), and who
     is tagged in its media, which joins `tagged` (by post id)."""
@@ -1063,6 +1244,8 @@ async def _nested_quotes(
             found[id] = kept["post"]
             if kept["translation"]:
                 translations[id] = kept["translation"]
+            if kept["untranslated"] is not None:
+                untranslated[id] = kept["untranslated"]
             if kept["label"]:
                 affiliations.setdefault(kept["author"], kept["label"])
             if kept["disclosure"]:
@@ -1076,7 +1259,8 @@ async def _look_up(id: str):
     """Asks X for the post `id`, one request, and remembers it (`_quotes`):
     the entry of what it found, a dict of the `post` as `_bare` gives it, its
     `author` (a user id) and, each None without one, what twscrape's model
-    leaves out of it: X's `translation`, the author's `label`, the
+    leaves out of it: X's `translation`, the language it is in where X can
+    make one and sent none (`untranslated`), the author's `label`, the
     `disclosure`, who is `tagged` in its media and the rest of its `poll`
     (`_poll`). The entry of None for one X does not show. Raises what
     twscrape does, and then remembers nothing."""
@@ -1095,6 +1279,7 @@ async def _look_up(id: str):
             "post": _bare(tweet),
             "author": author,
             "translation": _translations(raw).get(id),
+            "untranslated": _untranslated(raw).get(id),
             "label": _affiliations(raw).get(author) if author else None,
             "disclosure": _disclosures(raw).get(id),
             "tagged": _tagged(raw).get(id),

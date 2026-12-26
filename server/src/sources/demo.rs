@@ -1874,7 +1874,7 @@ impl PostResolver for DemoPosts {
         post_at(url).map(|(_, id)| external_id(id))
     }
 
-    async fn post(&self, url: &str) -> anyhow::Result<Posted> {
+    async fn post(&self, url: &str, _translate: bool) -> anyhow::Result<Posted> {
         Ok(match parent_post(url) {
             Some(post) => Posted::Post(Box::new(post)),
             None => Posted::Nothing,
@@ -2366,7 +2366,7 @@ mod tests {
             let url = reply.url.unwrap();
             let id = DemoPosts.external_id(&url).unwrap();
             assert!(url.ends_with(&id.replace("demo-", "/posts/")), "{url}");
-            let post = match DemoPosts.post(&url).await.unwrap() {
+            let post = match DemoPosts.post(&url, true).await.unwrap() {
                 Posted::Post(post) => post,
                 Posted::Nothing => {
                     missing += 1;

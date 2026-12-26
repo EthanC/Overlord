@@ -97,6 +97,17 @@ pub async fn delete_orphans(db: &PgPool) -> sqlx::Result<Vec<Uuid>> {
     .await
 }
 
+/// Whether a dashboard with a widget on the feed translates posts.
+pub async fn is_translated(db: &PgPool, id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM widgets w JOIN dashboards d ON d.id = w.dashboard_id
+                        WHERE w.feed_id = $1 AND d.translate_posts)",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+}
+
 pub async fn load_state(db: &PgPool, id: Uuid) -> sqlx::Result<Value> {
     sqlx::query_scalar("SELECT state FROM feeds WHERE id = $1")
         .bind(id)

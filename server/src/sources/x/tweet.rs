@@ -69,6 +69,11 @@ pub struct Tweet {
     /// bridge reads it off X's page ([`Tweet::attach_translations`]).
     #[serde(skip)]
     pub translation: Option<Translation>,
+    /// The language the post is in (empty where X names none), when X can
+    /// translate it and sent no translation with it
+    /// ([`Tweet::attach_untranslated`]): [`super::XApi::translate`] asks for one.
+    #[serde(skip)]
+    pub untranslated: Option<String>,
     /// The assets the post's cashtags name, in the text's order, which
     /// twscrape leaves out: the bridge reads them off X's page
     /// ([`Tweet::attach_stocks`]).
@@ -156,6 +161,50 @@ impl Tweet {
             .flatten()
         {
             inner.attach_translations(translations);
+        }
+    }
+
+    /// Tells this post, and every post inside it, that X can translate it and
+    /// sent no translation, from `untranslated` (languages by post id).
+    pub fn attach_untranslated(&mut self, untranslated: &HashMap<String, String>) {
+        self.untranslated = untranslated.get(&self.id).cloned();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_untranslated(untranslated);
+        }
+    }
+
+    /// The posts shown of this one (itself or the one it reposts, the one that
+    /// quotes, and the one that one quotes) that X can translate and sent no
+    /// translation with.
+    pub fn untranslated_posts(&self) -> Vec<Untranslated> {
+        let mut found = Vec::new();
+        let mut next = Some(self.retweeted_tweet.as_deref().unwrap_or(self));
+        while let Some(post) = next {
+            if let Some(language) = &post.untranslated {
+                found.push(Untranslated {
+                    id: post.id.clone(),
+                    language: language.clone(),
+                });
+            }
+            next = post.quoted_tweet.as_deref();
+        }
+        found
+    }
+
+    /// Takes in what came of asking X to translate the posts `asked`, this
+    /// one or any inside it: the translations it made, by post id.
+    pub fn translated(&mut self, asked: &[String], made: &HashMap<String, Translation>) {
+        if asked.contains(&self.id) && self.untranslated.take().is_some() {
+            self.translation = made.get(&self.id).cloned();
+        }
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.translated(asked, made);
         }
     }
 
@@ -446,11 +495,20 @@ pub struct PollExtras {
     pub ends_at: Option<DateTime<Utc>>,
 }
 
+/// A post X can translate and sent no translation with, as `bridge.py` takes
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Untranslated {
+    pub id: String,
+    /// The language X takes it to be in; empty where X names none.
+    pub language: String,
+}
+
 /// X's own translation of a post's text, as the bridge reads it off X's page
 /// (its `translations`, by post id; X's `data` of
 /// `grok_translated_post_with_availability`): into the language twscrape
 /// reads X in, English. X sends one with a post only when it has made it
-/// already, so many posts have none, and a post may get one on a later read.
+/// already; the others are asked for ([`super::XApi::translate`]).
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Translation {

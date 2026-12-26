@@ -7,8 +7,8 @@
 //! translates posts (`Dashboard::translate_posts`), and gives the post a
 //! button that switches it between the two.
 //!
-//! A source passes on a translation its upstream made; it translates nothing
-//! itself. The original text stays in the payload as it was written.
+//! A source passes on a translation its upstream made, asking it for one where
+//! it must; it translates nothing itself. The original text stays in the payload as it was written.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

@@ -45,6 +45,12 @@ body?: FeedText,
  */
 translation?: FeedTranslation, 
 /**
+ * The language of a post that X can translate and has not yet: a feed
+ * asks for the translation once the post is stored, and a parent post's
+ * preview does while this is there.
+ */
+untranslated?: string, 
+/**
  * The post's pictures, videos and GIFs (as videos), in that order.
  */
 media?: Array<FeedMedia>, 

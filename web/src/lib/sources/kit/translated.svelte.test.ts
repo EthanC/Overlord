@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_SWITCHED, ShownTranslations } from './translated.svelte.ts';
 
 describe('ShownTranslations', () => {
-	it('shows every post its translation at first, unless told the other', () => {
+	it('shows every post its translation, unless posts are not translated', () => {
 		expect(new ShownTranslations().shows(1)).toBe(true);
 		expect(new ShownTranslations(() => true).shows(1)).toBe(true);
 		expect(new ShownTranslations(() => false).shows(1)).toBe(false);
@@ -19,52 +19,27 @@ describe('ShownTranslations', () => {
 		expect(shown.shows(1)).toBe(true);
 	});
 
-	it('switches a post to its translation where posts show as written at first', () => {
+	it('offers no choice where posts are not translated', () => {
 		const shown = new ShownTranslations(() => false);
-		shown.toggle('a');
-		expect(shown.shows('a')).toBe(true);
-		expect(shown.shows('b')).toBe(false);
+		expect(shown.offered).toBe(false);
 		shown.toggle('a');
 		expect(shown.shows('a')).toBe(false);
+		expect(new ShownTranslations().of('a').offered).toBe(true);
 	});
 
-	it('has every post follow the setting again once it changes', () => {
-		let first = true;
-		const shown = new ShownTranslations(() => first);
+	it('forgets what was switched once posts are not translated', () => {
+		let on = true;
+		const shown = new ShownTranslations(() => on);
 		shown.toggle(1);
+		// Settling while they are keeps it switched.
+		shown.settle();
 		expect(shown.shows(1)).toBe(false);
 
-		first = false;
-		// Nothing is translated now: neither the post switched to its text, nor any other.
+		on = false;
+		shown.settle();
 		expect(shown.shows(1)).toBe(false);
 		expect(shown.shows(2)).toBe(false);
-
-		// Nor is what was switched before back with the setting it was switched under.
-		shown.toggle(2);
-		expect(shown.shows(2)).toBe(true);
-		first = true;
-		expect(shown.shows(1)).toBe(true);
-		expect(shown.shows(2)).toBe(true);
-		shown.toggle(2);
-		expect(shown.shows(1)).toBe(true);
-		expect(shown.shows(2)).toBe(false);
-	});
-
-	it('does not bring back what was switched under a setting when that setting returns', () => {
-		let first = false;
-		const shown = new ShownTranslations(() => first);
-		shown.toggle(1);
-		expect(shown.shows(1)).toBe(true);
-
-		first = true;
-		shown.settle();
-		first = false;
-		shown.settle();
-		expect(shown.shows(1)).toBe(false);
-
-		// Settling under the setting a post was switched under keeps it switched.
-		shown.toggle(1);
-		shown.settle();
+		on = true;
 		expect(shown.shows(1)).toBe(true);
 	});
 

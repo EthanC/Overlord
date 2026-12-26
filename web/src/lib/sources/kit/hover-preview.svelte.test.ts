@@ -595,7 +595,7 @@ describe('PostPreview', () => {
 		await rest(line());
 		expect(text()).toBe('Grace Loop @graceloop');
 		expect(skeletons()).toBeGreaterThan(0);
-		expect(asked).toEqual([`/api/v1/posts/demo?url=${encodeURIComponent(URL)}`]);
+		expect(asked).toEqual([`/api/v1/posts/demo?url=${encodeURIComponent(URL)}&translate=true`]);
 		await answered();
 		expect(skeletons()).toBe(0);
 		expect(text()).toMatch(/^Grace Loop @graceloop \S+ Tabs or spaces\?$/);

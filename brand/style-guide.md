@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.20 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.21 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -601,12 +601,14 @@ media is, and Overlord says so in one word.
 
 ### Translations
 
-A post written in another language shows in English where its source sent a translation
-with it. Overlord puts no label on it: a button on the post switches it, and the button's
+A post written in another language shows in English where its source has a translation
+of it. Overlord puts no label on it: a button on the post switches it, and the button's
 tooltip says what it was translated from. **Decided**, 2026-12-22, in the maker's words:
 
 - "sourcing the translation from X itself rather than a third party", and "Show any
-  translations that are available to us, but do not make extra translation requests".
+  translations that are available to us, but do not make extra translation requests". The
+  second half was reversed on 2026-12-25: asked whether to request from X the translations it
+  did not send, for previews alone or for feeds as well, the maker chose "Ask X, feeds too".
 - "Make translations a dashboard-level toggle, default to on/enabled."
 - "Add a button to posts to toggle between translation and original, do not show this button
   on non-translated/translatable posts."
@@ -616,11 +618,11 @@ tooltip says what it was translated from. **Decided**, 2026-12-22, in the maker'
 
 | | Rule |
 |---|---|
-| What is translated | A post's text and a quoted post's, where the source sent a translation with the post. Overlord translates nothing itself, asks nobody to, and sends no post anywhere |
+| What is translated | A post's text and a quoted post's, where the source sent a translation with the post or makes one when asked; a [parent post preview](#parent-post-previews)'s text likewise. Overlord translates nothing itself, and asks nobody but the source, by the post's id |
 | What is not | Names, handles, polls, link previews, articles, notes: the source sends none. A post without a translation shows as written, with no sign that one is missing |
 | What shows | The translation, in the text's place and in its type: it stands for what a person wrote, so it is Inter, `body`, `foreground`. No tint, no rule, no line under it |
-| The switch | "Translate Posts", a dashboard setting, on at first. Off, every post shows as written at first |
-| The button | On a post that came with a translation, of its own text or of a quoted post's, and on no other: one button for the post, which switches its text and its quoted posts' together. It shows whichever the dashboard's switch says, so a post can be read in translation with the switch off. Where it was switched, the post stays so until the page is loaded again or the dashboard's switch changes |
+| The switch | "Translate Posts", a dashboard setting, on at first. Off, every post shows as written, with no button, and no translation is asked for (**decided**, 2026-12-25: "If translate posts is off, just hide the button") |
+| The button | On a post that came with a translation, of its own text or of a quoted post's, and on no other: one button for the post, which switches its text and its quoted posts' together. It shows only while the dashboard's switch is on. Where it was switched, the post stays so until the page is loaded again or the dashboard's switch is turned off |
 | Its drawing *(proposed)* | A ghost icon button at the end of the post's author line, the size of a quoted post's "open" button, its icon (lucide's `languages`) in `muted-foreground`, the same whichever text shows. No colour, no fill, no badge |
 | Its tooltip | While the translation shows: "Translated from Japanese · Show original" (the language's English name; "Translated from Japanese and German" where a post's texts were in several; "Translated" alone when the source names none). While the text as written shows: "Show translation". The translator is not named. *Proposed:* the wording after the maker's "translated from" |
 | Copying | "Copy post text" copies the text that shows. Notifications give the text as written |
@@ -728,7 +730,7 @@ replies to. **Decided** in kind, 2026-12-25, in the maker's words:
 | | Rule |
 |---|---|
 | Where | The whole "Replying to" line, all that lights under the pointer, but for the name in it, which has its [profile preview](#profile-previews). Not a "Reposted by" line: the post under it is the one reposted |
-| What shows | The author's avatar, name with its badges and handle, the post's age, its text, its media and its poll's results. No counts, quoted post, link preview or stock card |
+| What shows | The author's avatar, name with its badges and handle, the post's age, its text, its media and its poll's results. A text in another language shows as in a feed, with the [translate button](#translations) at the end of the author's line (**decided**, 2026-12-25: "The parent post should be translated when applicable, with the same rules as other posts"; what was switched lasts as long as the card). No counts, quoted post, link preview or stock card |
 | The switch | None |
 | When it opens | As a profile preview does. One card of either kind shows at a time. The keyboard's way is the line's "Open parent post" button. A click on the line, or on the card, opens the post itself |
 | Its drawing *(proposed)* | A `popover`, 384 px wide, beside the line and level with its start; above it where there is no room below, and scrolling inside itself when the post is taller than the room. The author's line as a profile preview's, the text in `body` cut as a quoted post's is, the media and the poll as they are in a post |
@@ -1282,5 +1284,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.18 | 2026-12-25 | Resting on a person's name or an `@mention` in a post previews their profile in a card (**decided** in kind: "Add a profile preview upon hovering user @mentions and user names in posts within a feed widget", "Include banner", "No switch"). It is a `popover` over the post, so no device and no label goes inside one. The drawing is *proposed*. |
 | 0.19 | 2026-12-25 | Resting on the "Replying to" line above a post previews the post it replies to in a card (**decided** in kind: the maker's words are under "Parent post previews"). It is a `popover` like the profile's, by the same rules. The drawing is *proposed*. |
 | 0.20 | 2026-12-25 | A post from X that was edited has a pencil at the end of its author line, drawn as the icon of a "Replying to" line is (**decided**: the maker's words are under "Edited posts"). It opens the post's edit history, and its tooltip says "Edited". |
+| 0.21 | 2026-12-25 | A parent post preview shows translations as a feed does, with the translate button (**decided**), and a translation X did not send with a post is asked of X (**decided**: "Ask X, feeds too", which reverses 0.10's "do not make extra translation requests"). With "Translate Posts" off there is no button and nothing is asked (**decided**). |
 
 **Sign-off:** none yet.

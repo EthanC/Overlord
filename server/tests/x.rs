@@ -20,13 +20,14 @@ use common::{call, dashboard_id, eventually, setup, watch_feeds};
 use overlord::{
     models::FeedState,
     sources::{
-        FeedImage, FeedPost, FeedProfile, FeedUser, MAX_CHECK_TEXT, SourceRegistry, StockQuote,
+        FeedImage, FeedPost, FeedProfile, FeedTranslation, FeedUser, MAX_CHECK_TEXT,
+        SourceRegistry, StockQuote,
         x::{
             Budget, HomeRequest, HomeTimeline, Pacer, PostOutcome, Product, ProfileOutcome, Queue,
             SearchOutcome, SearchRequest, States, StatesRequest, StockOutcome, StreamOutcome,
-            Trend, TrendCategory, TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource,
-            XPosts, XProfiles, XSearchSource, XStocks, XStreams, XTrendsSource, parent, post,
-            profile, stock, stream,
+            TranslateRequest, Translations, Trend, TrendCategory, TrendsOutcome, TrendsRequest,
+            TwscrapeApi, XApi, XHomeSource, XPosts, XProfiles, XSearchSource, XStocks, XStreams,
+            XTrendsSource, parent, post, profile, stock, stream,
             trends::{TrendMetadata, TrendUrl},
             tweet::{Stock, TextLink, Translation, Tweet, User, UserRef},
         },
@@ -51,6 +52,11 @@ struct FakeX {
     /// How broadcasts and Spaces stand, whoever asks.
     states: Mutex<States>,
     state_requests: Mutex<Vec<StatesRequest>>,
+    /// The translations X makes when asked, by post id; the posts past
+    /// `translations_left` have no turn.
+    translations: Mutex<HashMap<String, Translation>>,
+    translations_left: Mutex<usize>,
+    translate_requests: Mutex<Vec<Vec<String>>>,
     /// Where media keys play from; nothing plays by any other.
     streams: Mutex<HashMap<String, StreamOutcome>>,
     stream_requests: Mutex<Vec<String>>,
@@ -137,6 +143,20 @@ impl XApi for FakeX {
         Ok(self.states.lock().unwrap().clone())
     }
 
+    async fn translate(&self, request: &TranslateRequest) -> anyhow::Result<Translations> {
+        let ids: Vec<String> = request.posts.iter().map(|post| post.id.clone()).collect();
+        self.translate_requests.lock().unwrap().push(ids.clone());
+        let mut left = self.translations_left.lock().unwrap();
+        let asked: Vec<String> = ids.into_iter().take(*left).collect();
+        *left -= asked.len();
+        let known = self.translations.lock().unwrap();
+        let made = asked
+            .iter()
+            .filter_map(|id| Some((id.clone(), known.get(id)?.clone())))
+            .collect();
+        Ok(Translations { asked, made })
+    }
+
     async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome> {
         self.stream_requests.lock().unwrap().push(media_key.into());
         let streams = self.streams.lock().unwrap();
@@ -161,7 +181,7 @@ impl XApi for FakeX {
             .unwrap_or(ProfileOutcome::Missing))
     }
 
-    async fn post(&self, id: &str) -> anyhow::Result<PostOutcome> {
+    async fn post(&self, id: &str, _translate: bool) -> anyhow::Result<PostOutcome> {
         self.post_requests.lock().unwrap().push(id.into());
         let posts = self.posts.lock().unwrap();
         Ok(posts.get(id).cloned().unwrap_or(PostOutcome::Missing))
@@ -384,7 +404,7 @@ async fn a_post_takes_xs_translation_when_a_later_poll_reads_it_with_one(pool: P
     state.supervisor.shutdown().await;
 
     // A later poll reads it again, with the translation X has made since: the
-    // stored post takes it, beside its text. Nothing was asked for it.
+    // stored post takes it, beside its text.
     let (state, app) = setup(pool.clone(), registry(&x)).await;
     state.supervisor.start_all().await.unwrap();
     let _watching = watch_feeds(&state).await;
@@ -405,6 +425,124 @@ async fn a_post_takes_xs_translation_when_a_later_poll_reads_it_with_one(pool: P
         json!({"text": "Hello", "source_language": "ja"})
     );
     assert_eq!(x.requests().len(), 2);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn translations_x_did_not_send_are_asked_for_once_posts_are_stored(pool: PgPool) {
+    let foreign = |id: u64, minute: u32| Tweet {
+        raw_content: format!("nomor {id}"),
+        untranslated: Some("in".into()),
+        ..tweet(id, minute, 0)
+    };
+    let made = |text: &str| Translation {
+        translation: text.into(),
+        source_language: Some("in".into()),
+        destination_language: Some("en".into()),
+        ..Translation::default()
+    };
+    // Twelve posts to translate and one in English, and X's limit after 11.
+    let mut posts: Vec<Tweet> = (101..=112).map(|id| foreign(id, id as u32 - 100)).collect();
+    posts.push(tweet(113, 13, 0));
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(posts))]);
+    *x.translations.lock().unwrap() = (102..=112)
+        .map(|id: u64| (id.to_string(), made(&format!("number {id}"))))
+        .collect();
+    *x.translations_left.lock().unwrap() = 11;
+    let link = |id: u64| format!("https://x.com/ada/status/{id}");
+    let preview = FeedPost {
+        author: FeedUser::new("Ada").handle("ada"),
+        published_at: None,
+        body: Some("nomor 101".into()),
+        translation: Some(FeedTranslation::new("number 101").source_language("in")),
+        media: Vec::new(),
+        poll: None,
+        url: Some(link(101)),
+    };
+
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "lang:in" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            x.translate_requests.lock().unwrap().len() == 3
+        })
+        .await
+    );
+    // Ten at a time from the top of the feed down, until none has its turn.
+    let requests = x.translate_requests.lock().unwrap().clone();
+    assert_eq!(requests[0].len(), 10);
+    assert_eq!((&*requests[0][0], &*requests[0][9]), ("112", "103"));
+    assert_eq!(requests[1], ["102", "101"]);
+    assert_eq!(requests[2], ["101"]);
+    let stored = items(&app, feed_id).await;
+    assert_eq!(stored.len(), 13);
+    assert_eq!(stored[0]["payload"].get("translation"), None);
+    for item in &stored[1..12] {
+        let id = item["external_id"].as_str().unwrap();
+        assert_eq!(
+            item["payload"]["translation"],
+            json!({"text": format!("number {id}"), "source_language": "in"})
+        );
+        assert_eq!(item["payload"].get("untranslated"), None);
+    }
+    assert_eq!(stored[12]["payload"]["untranslated"], "in");
+
+    // The preview of a stored post is of what is stored, unless its
+    // translation is still to be asked for: X is asked then, and what is
+    // stored stands in for an answer.
+    let plain = |id: u64| format!("/api/v1/posts/x?url={}", link(id).replace(':', "%3A"));
+    let path = |id: u64| format!("{}&translate=true", plain(id));
+    // Nor is X asked where no translation is wanted.
+    let (_, body) = call(&app, "GET", &plain(101), None).await;
+    assert_eq!(body["body"], "nomor 101");
+    let (_, body) = call(&app, "GET", &path(102), None).await;
+    assert_eq!(body["translation"]["text"], "number 102");
+    let (_, body) = call(&app, "GET", &path(113), None).await;
+    assert_eq!(body["body"], "post 113");
+    assert!(x.post_requests.lock().unwrap().is_empty());
+    let (status, body) = call(&app, "GET", &path(101), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["body"], "nomor 101");
+    assert_eq!(body.get("translation"), None);
+    let answer = PostOutcome::Post(Box::new(preview));
+    x.posts.lock().unwrap().insert("101".into(), answer);
+    let (_, body) = call(&app, "GET", &path(101), None).await;
+    assert_eq!(body["translation"]["text"], "number 101");
+    assert_eq!(*x.post_requests.lock().unwrap(), ["101", "101"]);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn no_translation_is_asked_for_where_no_dashboard_shows_any(pool: PgPool) {
+    let foreign = Tweet {
+        untranslated: Some("in".into()),
+        ..tweet(101, 1, 0)
+    };
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(vec![foreign]))]);
+    *x.translations_left.lock().unwrap() = 10;
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "a", "interval_seconds": 30 })).await;
+    let dashboard = format!("/api/v1/dashboards/{}", dashboard_id(&app).await);
+    let set = async |on: bool| {
+        let body = json!({ "translate_posts": on });
+        let (status, _) = call(&app, "PATCH", &dashboard, Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+        overlord::db::feeds::is_translated(&pool, feed_id)
+            .await
+            .unwrap()
+    };
+    assert!(set(true).await);
+    assert!(!set(false).await);
+    let _watching = watch_feeds(&state).await;
+    assert!(saved_newest(&pool, feed_id, 101).await);
+    // Were any asked for, it would be right after that.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(x.translate_requests.lock().unwrap().is_empty());
+    assert_eq!(
+        items(&app, feed_id).await[0]["payload"]["untranslated"],
+        "in"
+    );
     state.supervisor.shutdown().await;
 }
 
@@ -1988,7 +2126,7 @@ async fn x_live_post() {
     let id = std::env::var("X_LIVE_POST").unwrap_or_else(|_| "20".to_owned());
 
     let asked = std::time::Instant::now();
-    let outcome = api.post(&id).await.unwrap();
+    let outcome = api.post(&id, true).await.unwrap();
     println!("asked X, {} ms", asked.elapsed().as_millis());
     let PostOutcome::Post(post) = outcome else {
         panic!("X told of no post {id}: {outcome:?}");
@@ -1997,6 +2135,6 @@ async fn x_live_post() {
     assert!(post.author.handle.is_some() && post.published_at.is_some());
 
     let asked = std::time::Instant::now();
-    assert_eq!(api.post(&id).await.unwrap(), PostOutcome::Post(post));
+    assert_eq!(api.post(&id, true).await.unwrap(), PostOutcome::Post(post));
     println!("kept, {} ms", asked.elapsed().as_millis());
 }

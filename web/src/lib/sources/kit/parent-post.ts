@@ -35,15 +35,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * The path the server tells the post at `url` at (`/posts/<resolver>?url=`), or `undefined`
- * when no resolver does or there is no link to ask by.
+ * when no resolver does or there is no link to ask by. With `translate`, its translation is
+ * wanted, which the server may have to ask upstream for.
  */
 export function postPath(
 	resolver: string | undefined,
-	url: string | undefined
+	url: string | undefined,
+	translate = false
 ): string | undefined {
 	if (!resolver || !RESOLVER.test(resolver)) return undefined;
 	if (!url || new TextEncoder().encode(url).length > MAX_POST_URL) return undefined;
-	return `/posts/${resolver}?url=${encodeURIComponent(url)}`;
+	const path = `/posts/${resolver}?url=${encodeURIComponent(url)}`;
+	return translate ? `${path}&translate=true` : path;
 }
 
 /**

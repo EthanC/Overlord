@@ -190,28 +190,29 @@ describe('Post', () => {
 		expect(named()).toEqual(['Show original']);
 	});
 
-	it('shows the texts as written at first where the dashboard translates none, with the button', () => {
+	it('shows the texts as written, without the button, where the dashboard translates none', () => {
 		const dashboard = dashboardThat(false);
 		show(undefined, { post: TRANSLATED }, dashboard);
 		expect(said()).toContain('こんにちは、世界');
 		expect(said()).toContain('Guten Morgen');
 		expect(said()).not.toContain('Hello, world');
-		expect(named()).toEqual(['Show translation']);
+		expect(named()).toEqual([]);
 
-		swaps()[0]!.click();
-		flushSync();
-		expect(said()).toContain('Hello, world');
-		expect(said()).toContain('Good morning');
-		expect(named()).toEqual(['Show original']);
-
-		// Turning the dashboard's setting on and off again leaves no post switched.
 		dashboard.dashboard = { ...dashboard.dashboard!, translate_posts: true };
 		flushSync();
 		expect(said()).toContain('Hello, world');
-		dashboard.dashboard = { ...dashboard.dashboard!, translate_posts: false };
+		expect(named()).toEqual(['Show original']);
+
+		// Turning the setting off and on again leaves no post switched.
+		swaps()[0]!.click();
 		flushSync();
 		expect(said()).toContain('こんにちは、世界');
-		expect(named()).toEqual(['Show translation']);
+		dashboard.dashboard = { ...dashboard.dashboard!, translate_posts: false };
+		flushSync();
+		expect(named()).toEqual([]);
+		dashboard.dashboard = { ...dashboard.dashboard!, translate_posts: true };
+		flushSync();
+		expect(said()).toContain('Hello, world');
 	});
 
 	it('shows what is disclosed about the post and its quoted post, each in its own', () => {

@@ -2,7 +2,9 @@
      is rested on (or the line's button has the keyboard's focus): see `HoverPreviewCard`. What
      it shows is a `FeedPost`, asked of the server as it opens (`answers.svelte.ts`): the
      author's avatar, name, badges and handle, the post's age, its text, its gallery and its
-     poll's results, and nothing else of it.
+     poll's results, and nothing else of it. A text that came with a translation shows as a
+     feed's does while the dashboard's "Translate Posts" is on, and the same button switches it,
+     for as long as the card is open.
 
      What the line says of the author shows at once, and still skeletons hold the rest. A lookup
      that fails leaves that much, with one line saying why. The card opens to the side with room
@@ -22,11 +24,16 @@
 	import PostText from './PostText.svelte';
 	import ProfileLink from './ProfileLink.svelte';
 	import Timestamp from './Timestamp.svelte';
+	import { useTranslation } from './translated.svelte.ts';
+	import TranslateButton from './TranslateButton.svelte';
 	import UserBadges from './UserBadges.svelte';
 	import { mediaViewer } from './viewer.svelte.ts';
 
 	/** The room below the line that is enough for most posts, in pixels. */
 	const ENOUGH_ROOM = 400;
+
+	// Which text the post shows is one choice, shared by its text and its button.
+	const choice = useTranslation();
 
 	const uid = $props.id();
 	/** What of the card describes the line: whose post it is, what it says and its poll. */
@@ -91,6 +98,9 @@
 						{/if}
 					</div>
 				</div>
+				{#if choice.offered && post?.translation}
+					<TranslateButton translations={[post.translation]} class="-me-1.5 self-start" />
+				{/if}
 			</div>
 			{#if pending}
 				<div aria-hidden="true">

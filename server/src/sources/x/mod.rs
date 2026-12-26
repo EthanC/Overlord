@@ -86,6 +86,8 @@ const HOME_TIMEOUT: Duration = SEARCH_TIMEOUT;
 const TRENDS_TIMEOUT: Duration = Duration::from_secs(60);
 /// The states of broadcasts are one request, and one more for each Space.
 const STATES_TIMEOUT: Duration = Duration::from_secs(60);
+/// Translations are a few requests at a time.
+const TRANSLATE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Where a broadcast plays from is one request, which a browser waits for.
 const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the answer to where a media key plays from is kept: playing a
@@ -109,9 +111,9 @@ const PROFILE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROFILE_KEPT: Duration = Duration::from_secs(15 * 60);
 /// The most accounts it is kept of.
 const MAX_PROFILES_KEPT: usize = 500;
-/// A post by its id is one request, which the preview of a parent post waits
-/// for.
-const POST_TIMEOUT: Duration = Duration::from_secs(30);
+/// A post by its id is one request, and one for its translation, which the
+/// preview of a parent post waits for.
+const POST_TIMEOUT: Duration = Duration::from_secs(75);
 /// How long such a post is kept: many posts reply to the same one, and its
 /// text does not change.
 const POST_KEPT: Duration = Duration::from_secs(15 * 60);
@@ -209,6 +211,26 @@ pub struct States {
     pub hosts: HashMap<String, tweet::User>,
 }
 
+/// Posts X can translate and sent no translation with, to ask it for theirs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TranslateRequest {
+    /// In the order to ask in: the ones past what a call asks, or X's rate
+    /// limit allows, are left.
+    pub posts: Vec<tweet::Untranslated>,
+    /// The requests of X's rate limit to leave for others.
+    pub reserve: u32,
+}
+
+/// What came of asking X for translations.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Translations {
+    /// The posts that had their turn, by id, whatever came of it. One that is
+    /// not among them can be asked about later.
+    pub asked: Vec<String>,
+    /// The translations X made, by post id.
+    pub made: HashMap<String, tweet::Translation>,
+}
+
 /// Where a broadcast or a Space plays from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamOutcome {
@@ -272,6 +294,10 @@ pub trait XApi: Send + Sync + 'static {
     /// ([`timeline`] asks while they have not ended).
     async fn states(&self, request: &StatesRequest) -> anyhow::Result<States>;
 
+    /// X's translations of posts it sent none with ([`timeline`] asks once
+    /// they are stored). X's rate limit is no failure: posts are left.
+    async fn translate(&self, request: &TranslateRequest) -> anyhow::Result<Translations>;
+
     /// Where the broadcast or the Space with `media_key` plays from now
     /// ([`stream`]).
     async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome>;
@@ -286,8 +312,9 @@ pub trait XApi: Send + Sync + 'static {
     async fn profile(&self, handle: &str) -> anyhow::Result<ProfileOutcome>;
 
     /// The post with `id` ([`parent`]): what the preview of the post another
-    /// one replies to shows, asked when it opens.
-    async fn post(&self, id: &str) -> anyhow::Result<PostOutcome>;
+    /// one replies to shows, asked when it opens. With `translate`, X is asked
+    /// for the translation it did not send with it, too.
+    async fn post(&self, id: &str, translate: bool) -> anyhow::Result<PostOutcome>;
 
     /// Paces the feeds that refresh as often as X allows ([`pace`]). The
     /// methods above tell it what X says of its rate limits: the budget that
@@ -318,7 +345,8 @@ pub struct TwscrapeApi {
     stocks: Kept<StockOutcome>,
     /// Who accounts are ([`PROFILE_KEPT`]), by handle in lowercase.
     profiles: Kept<ProfileOutcome>,
-    /// The posts asked for by their id ([`POST_KEPT`]), by it.
+    /// The posts asked for by their id ([`POST_KEPT`]), by it and
+    /// whether a translation was asked for.
     parents: Kept<PostOutcome>,
 }
 
@@ -460,6 +488,14 @@ impl XApi for TwscrapeApi {
         read_states_reply(&reply)
     }
 
+    async fn translate(&self, request: &TranslateRequest) -> anyhow::Result<Translations> {
+        let doing = "asking X to translate posts";
+        let reply = self
+            .ask("translate", request, TRANSLATE_TIMEOUT, doing)
+            .await?;
+        read_translate_reply(&reply)
+    }
+
     async fn stream(&self, media_key: &str) -> anyhow::Result<StreamOutcome> {
         if !stream::is_key(media_key) {
             return Ok(StreamOutcome::Missing);
@@ -569,7 +605,7 @@ impl XApi for TwscrapeApi {
         Ok(outcome)
     }
 
-    async fn post(&self, id: &str) -> anyhow::Result<PostOutcome> {
+    async fn post(&self, id: &str, translate: bool) -> anyhow::Result<PostOutcome> {
         if !parent::is_id(id) {
             return Ok(PostOutcome::Missing);
         }
@@ -579,15 +615,20 @@ impl XApi for TwscrapeApi {
                 retry_after: Some(wait),
             },
         };
-        if let Some(kept) = self.parents.known(id) {
+        let key = if translate {
+            format!("{id} translated")
+        } else {
+            id.to_owned()
+        };
+        if let Some(kept) = self.parents.known(&key) {
             return Ok(known(kept));
         }
         let _asking = self.parents.turn().await;
         // Another card may have asked the same while this one waited.
-        if let Some(kept) = self.parents.known(id) {
+        if let Some(kept) = self.parents.known(&key) {
             return Ok(known(kept));
         }
-        let request = json!({ "id": id });
+        let request = json!({ "id": id, "translate": translate });
         let doing = "asking X for a post";
         let reply = self.ask("post", &request, POST_TIMEOUT, doing).await?;
         let outcome = read_post_reply(&reply)?;
@@ -595,7 +636,7 @@ impl XApi for TwscrapeApi {
             PostOutcome::RateLimited { retry_after } => self.parents.hold(*retry_after),
             // That X shows no such post is kept too.
             PostOutcome::Post(_) | PostOutcome::Missing => {
-                self.parents.keep(id.to_owned(), outcome.clone());
+                self.parents.keep(key, outcome.clone());
             }
         }
         Ok(outcome)
@@ -670,6 +711,10 @@ struct Found {
     /// with the post.
     #[serde(default)]
     translations: HashMap<String, Value>,
+    /// The languages of the posts X can translate and sent no translation
+    /// with, by post id.
+    #[serde(default)]
+    untranslated: HashMap<String, String>,
     /// The assets the posts' cashtags name, by post id.
     #[serde(default)]
     stocks: HashMap<String, Value>,
@@ -701,6 +746,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 polls,
                 broadcasts,
                 translations,
+                untranslated,
                 stocks,
                 affiliations,
                 disclosures,
@@ -734,10 +780,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 })
                 .collect();
             // And such a translation only itself: the post shows as written.
-            let translations: HashMap<String, tweet::Translation> = translations
-                .into_iter()
-                .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
-                .collect();
+            let translations = read_translations(translations);
             // And such a list of assets only the post's stock card.
             let stocks: HashMap<String, Vec<tweet::Stock>> = stocks
                 .into_iter()
@@ -767,6 +810,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_poll_extras(&polls);
                         tweet.attach_playing(&playing);
                         tweet.attach_translations(&translations);
+                        tweet.attach_untranslated(&untranslated);
                         tweet.attach_stocks(&stocks);
                         tweet.attach_affiliations(&affiliations);
                         tweet.attach_disclosures(&disclosures);
@@ -790,6 +834,31 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
         )),
         SearchReply::Unauthorized { message } => Err(rejected(message)),
     }
+}
+
+/// X's translations as `bridge.py` passes them on, by post id, without those
+/// that cannot be read.
+fn read_translations(told: HashMap<String, Value>) -> HashMap<String, tweet::Translation> {
+    told.into_iter()
+        .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+        .collect()
+}
+
+/// Reads `bridge.py`'s reply to `translate`.
+fn read_translate_reply(reply: &str) -> anyhow::Result<Translations> {
+    #[derive(Deserialize)]
+    struct Reply {
+        translations: HashMap<String, Value>,
+        asked: Vec<String>,
+    }
+    let Reply {
+        translations,
+        asked,
+    } = serde_json::from_str(reply).context("reading the X bridge's reply")?;
+    Ok(Translations {
+        asked,
+        made: read_translations(translations),
+    })
 }
 
 /// Reads `bridge.py`'s reply to `post`: a search that found that post, or none.
@@ -1435,7 +1504,10 @@ mod tests {
     /// ticker to the reply's `data`, or "no account"; X knows no other), and
     /// what X says is disclosed about posts (`disclosures`, post id to their
     /// `content_disclosure`), and the accounts tagged in their pictures
-    /// (`tags`, post id to a list of `tags` for each picture);
+    /// (`tags`, post id to a list of `tags` for each picture), and the posts X
+    /// can translate (`translatable`, post id to their language) with what it
+    /// answers when asked to (`made`, post id to the body of its answer or to
+    /// a status);
     /// `calls` reports what the bridge
     /// asked of it. With a `limit` (`{"limit", "remaining", "reset"}`), every
     /// response has X's rate-limit headers and uses one request of it; a page
@@ -1445,7 +1517,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "translatable": {}, "made": {}, "limit": None}
 CALLS = []
 GQL_FEATURES = {"articles_preview_enabled": True}
 
@@ -1530,7 +1602,7 @@ class Page:
         # wraps them all.
         shown = [str(id) for id in self.ids()]
         shown += [str(SCRIPT["quotes"][id]) for id in shown if id in SCRIPT["quotes"]]
-        beside = ("cards", "translations", "symbols", "long_symbols", "authors", "disclosures", "tags")
+        beside = ("cards", "translations", "symbols", "long_symbols", "authors", "disclosures", "tags", "translatable")
         posts = [raw_post(id) for id in shown if any(id in SCRIPT[name] for name in beside)]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
@@ -1552,6 +1624,9 @@ def raw_post(id):
     if str(id) in SCRIPT["long_symbols"]:
         entities = {"symbols": SCRIPT["long_symbols"][str(id)]}
         post["note_tweet"] = {"note_tweet_results": {"result": {"entity_set": entities}}}
+    if str(id) in SCRIPT["translatable"]:
+        post["is_translatable"] = True
+        post.setdefault("legacy", {})["lang"] = SCRIPT["translatable"][str(id)]
     if str(id) in SCRIPT["tags"]:
         # A list of tags for each of the post's pictures.
         media = [{"type": "photo", "features": {"all": {"tags": tags}, "large": {"faces": []}}}
@@ -1623,8 +1698,22 @@ class Json:
     def json(self):
         return self.body
 
+class Http:
+    """The HTTP client under a `QueueClient`."""
+    async def request(self, method, url, json=None):
+        CALLS.append({"asked": url, "method": method, "json": json})
+        made = SCRIPT["made"].get(json["id"], 500)
+        reply = Json(None)
+        reply.status_code = made if isinstance(made, int) else 200
+        reply.text = made if isinstance(made, str) else '{"errors":[{"code":131}]}'
+        return reply
+
+class Ctx:
+    clt = Http()
+
 class QueueClient:
     response = None
+    ctx = Ctx()
 
     def __init__(self, pool, queue, debug=False, proxy=None):
         self.queue = queue
@@ -2180,12 +2269,14 @@ async def calls(args):
                 binding("choice2_count", text("1")),
                 binding("end_datetime_utc", text("2026-12-23T09:09:45Z"))
             ]}},
+            "translatable": {"955": "in"},
+            "made": {"955": "{\"result\":{\"text\":\"Look at it\"}}"},
             "details": {"952": "gone", "953": "no account", "954": "broken"},
             "accounts": [{ "active": true, "lock_seconds": 240, "queue": "TweetDetail" }]
         }))
         .await;
         let ask_post = async |id: Value| {
-            let request = json!({ "id": id }).to_string();
+            let request = json!({ "id": id, "translate": true }).to_string();
             runtime.call(&bridge, "post", request, WAIT).await
         };
         let reply = ask_post(json!("950")).await.unwrap();
@@ -2205,6 +2296,29 @@ async def calls(args):
         );
         assert_eq!(told.get("quote"), None);
         assert_eq!(details().await, [json!(950)]);
+        // The translation X can make and did not send is asked for with it,
+        // once, and only where it is wanted.
+        let request = json!({ "id": "955" }).to_string();
+        let plain = runtime.call(&bridge, "post", request, WAIT).await.unwrap();
+        let PostOutcome::Post(plain) = read_post_reply(&plain).unwrap() else {
+            panic!("expected a post");
+        };
+        assert_eq!(plain.translation, None);
+        for _ in 0..2 {
+            let reply = ask_post(json!("955")).await.unwrap();
+            let PostOutcome::Post(post) = read_post_reply(&reply).unwrap() else {
+                panic!("expected a post");
+            };
+            let told = serde_json::to_value(&post).unwrap();
+            assert_eq!(
+                told["translation"],
+                json!({"text": "Look at it", "source_language": "in"})
+            );
+        }
+        let made: Vec<Value> = calls().await.as_array().unwrap().clone();
+        let made = made.iter().filter(|call| call.get("asked").is_some());
+        assert_eq!(made.count(), 1);
+        script(json!({ "translatable": {}, "made": {} })).await;
         // It is remembered, for the post around it too, as is one looked up
         // for such a post.
         script(json!({ "pages": [[940]], "quotes": {"940": 941, "941": 950} })).await;
@@ -2299,8 +2413,7 @@ async def calls(args):
             })
         );
         assert_eq!(details().await, [json!(400)]);
-        // A post asked for is remembered with its translation; nothing is
-        // asked for the sake of one.
+        // A post asked for is remembered with its translation.
         script(json!({ "translations": {} })).await;
         assert_eq!(
             translated(search(1, None).await),
@@ -2308,6 +2421,95 @@ async def calls(args):
         );
         assert_eq!(details().await, [] as [Value; 0]);
         script(json!({ "quotes": {} })).await;
+
+        // The posts X can translate and sent no translation with are told
+        // apart, and asked for by themselves, once each.
+        let line = |result: Value| json!({ "result": result }).to_string();
+        let streamed = [
+            line(json!({"content_type": "POST", "text": "Read"})),
+            line(json!({"content_type": "POST", "text": " https://t.co/a"})),
+            line(json!({"content_type": "POST", "entities": {"urls": [
+                {"url": "https://t.co/a", "display_url": "a.example", "expanded_url": "https://a.example/"}
+            ]}})),
+        ]
+        .join("\n");
+        script(json!({
+            "pages": [[65, 64, 63, 62, 61]],
+            "quotes": {"62": 66},
+            "translations": {"64": translation("sixty-four")},
+            "translatable": {"65": "ja", "64": "ja", "62": "ko", "66": "de", "61": "in"},
+            "made": {
+                "65": streamed,
+                "62": line(json!({"text": "whole", "entities": {}})),
+                // It gave up on the way.
+                "66": format!("{}\n{}", line(json!({"text": "ha"})), json!({"errors": []})),
+                "61": 429
+            }
+        }))
+        .await;
+        let untranslated = |outcome: anyhow::Result<SearchOutcome>| -> Vec<tweet::Untranslated> {
+            let SearchOutcome::Tweets(tweets) = outcome.unwrap() else {
+                panic!("expected tweets");
+            };
+            let mut found: Vec<_> = tweets.iter().flat_map(Tweet::untranslated_posts).collect();
+            found.sort_by(|a, b| b.id.cmp(&a.id));
+            found
+        };
+        let translate = async |posts: Vec<tweet::Untranslated>, reserve: u32| {
+            let request = serde_json::to_string(&TranslateRequest { posts, reserve }).unwrap();
+            let reply = runtime
+                .call(&bridge, "translate", request, WAIT)
+                .await
+                .unwrap();
+            let mut told = read_translate_reply(&reply).unwrap();
+            told.asked.sort();
+            told
+        };
+        let asked = async || -> Vec<Value> {
+            let calls = calls().await;
+            let asked = calls.as_array().unwrap().iter();
+            asked
+                .filter(|call| call.get("asked").is_some())
+                .map(|call| call["json"]["id"].clone())
+                .collect()
+        };
+        let due = untranslated(search(1, None).await);
+        assert_eq!(
+            serde_json::to_value(&due).unwrap(),
+            json!([
+                {"id": "66", "language": "de"}, {"id": "65", "language": "ja"},
+                {"id": "62", "language": "ko"}, {"id": "61", "language": "in"}
+            ])
+        );
+        assert!(asked().await.is_empty(), "a read asks for none itself");
+        let told = translate(due.clone(), 0).await;
+        // X's limit was met at the last: it has had no turn.
+        assert_eq!(told.asked, ["62", "65", "66"]);
+        assert_eq!(told.made.len(), 2);
+        assert_eq!(told.made["62"].translation, "whole");
+        let whole = &told.made["65"];
+        assert_eq!(whole.translation, "Read https://t.co/a");
+        assert_eq!(whole.source_language.as_deref(), Some("ja"));
+        assert_eq!(
+            whole.entities.urls[0].expanded_url.as_deref(),
+            Some("https://a.example/")
+        );
+        // What came of it is remembered, and read again with the post; until
+        // the limit ends nothing more is asked.
+        script(json!({})).await;
+        let left = untranslated(search(1, None).await);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, "61");
+        assert_eq!(
+            translated(search(1, None).await),
+            json!({
+                "65": ["Read https://t.co/a", "ja"], "64": ["sixty-four", "ja"], "62": ["whole", "ko"]
+            })
+        );
+        assert_eq!(translate(due, 0).await.asked, ["62", "65", "66"]);
+        assert_eq!(translate(left, 0).await, Translations::default());
+        assert!(asked().await.is_empty());
+        script(json!({ "quotes": {}, "translations": {}, "translatable": {}, "made": {} })).await;
 
         // The reply has X's rate limit on searches as its last response told
         // it: none until one does.

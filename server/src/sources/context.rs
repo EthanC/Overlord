@@ -202,6 +202,12 @@ impl FeedContext {
         self.env.hub.set_status(self.feed_id, status);
     }
 
+    /// Whether a dashboard showing the feed translates posts: a source that
+    /// has to ask its upstream for translations asks for none otherwise.
+    pub async fn is_translated(&self) -> anyhow::Result<bool> {
+        Ok(db::feeds::is_translated(&self.env.db, self.feed_id).await?)
+    }
+
     /// Loads the source's persisted state, or `T::default()` if none/invalid.
     pub async fn load_state<T: DeserializeOwned + Default>(&self) -> anyhow::Result<T> {
         let raw = db::feeds::load_state(&self.env.db, self.feed_id).await?;

@@ -19,6 +19,9 @@ const POST = {
 describe('postPath', () => {
 	it('asks for a post by its link', () => {
 		expect(postPath('x', URL)).toBe('/posts/x?url=https%3A%2F%2Fx.com%2Fada_byte%2Fstatus%2F7');
+		expect(postPath('x', URL, true)).toBe(
+			'/posts/x?url=https%3A%2F%2Fx.com%2Fada_byte%2Fstatus%2F7&translate=true'
+		);
 		expect(postPath('demo', 'https://example.com/a?b=1&c=ü#d')).toBe(
 			'/posts/demo?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D%C3%BC%23d'
 		);

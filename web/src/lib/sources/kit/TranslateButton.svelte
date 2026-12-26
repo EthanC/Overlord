@@ -1,7 +1,7 @@
 <!--
 	The button of a post that came with a translation: it switches the post between its
 	translations and its texts as they were written (`translated.svelte.ts`), its own text and
-	its quoted posts' together. Only such a post has one. Its name is what a press shows, "Show
+	its quoted posts' together. Only such a post has one, and only while the dashboard translates posts. Its name is what a press shows, "Show
 	original" or "Show translation"; its tooltip also says, while the translations show, what
 	they were translated from ("Translated from Japanese · Show original"): nothing else in the
 	post says so. Being a button, a click on it does not open the post.

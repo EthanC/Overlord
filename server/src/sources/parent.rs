@@ -16,6 +16,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use super::{FeedMedia, FeedPoll, FeedText, FeedTranslation, FeedUser, NewItem};
@@ -79,9 +80,18 @@ pub trait PostResolver: Send + Sync + 'static {
     /// never requested.
     fn external_id(&self, url: &str) -> Option<String>;
 
+    /// Whether a stored item with this `payload` tells the post, with its
+    /// translation, as well as upstream would. Asked where one is wanted. Where it does not, [`Self::post`] is asked, and the
+    /// stored one is told only if that tells none.
+    fn stands(&self, _payload: &Value) -> bool {
+        true
+    }
+
     /// The post at `url`, for which [`Self::external_id`] gave an id, as it
     /// is now or was not long ago. Fails when upstream cannot be asked at all.
-    async fn post(&self, url: &str) -> anyhow::Result<Posted>;
+    /// With `translate`, its text's translation is wanted too: without, one
+    /// that takes asking for is not.
+    async fn post(&self, url: &str, translate: bool) -> anyhow::Result<Posted>;
 }
 
 /// What a [`PostResolver`] found.

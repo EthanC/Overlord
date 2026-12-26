@@ -56,6 +56,12 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub translation: Option<FeedTranslation>,
+    /// The language of a post that X can translate and has not yet: a feed
+    /// asks for the translation once the post is stored, and a parent post's
+    /// preview does while this is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub untranslated: Option<String>,
     /// The post's pictures, videos and GIFs (as videos), in that order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<FeedMedia>>")]
@@ -155,6 +161,7 @@ pub fn post(tweet: &Tweet) -> XPost {
     hidden.extend(card_link);
     let body = text(shown, &hidden);
     let translation = translation(shown, &hidden, body.as_ref());
+    let untranslated = body.as_ref().and(shown.untranslated.clone());
 
     XPost {
         author: user(&shown.user),
@@ -164,6 +171,7 @@ pub fn post(tweet: &Tweet) -> XPost {
         reply: reply(shown),
         body,
         translation,
+        untranslated,
         media: post_media(shown),
         tagged: tagged(shown),
         disclosures: disclosures(shown),
@@ -182,6 +190,37 @@ pub fn post(tweet: &Tweet) -> XPost {
             bookmarks: shown.bookmarked_count,
             views: shown.view_count,
         },
+    }
+}
+
+/// Gives the stored post `payload` the translations that `tweet`, the post it
+/// was made from, has got since: its own, and those of the posts it quotes.
+/// The rest of it stays as stored, which may be newer. Whether it changed.
+pub(super) fn translate_stored(payload: &mut Value, tweet: &Tweet) -> bool {
+    let Ok(mut fresh) = serde_json::to_value(post(tweet)) else {
+        return false;
+    };
+    let mut changed = false;
+    if fresh.get("untranslated").is_none()
+        && let Some(fields) = payload.as_object_mut()
+    {
+        changed = fields.remove("untranslated").is_some();
+    }
+    let (mut stored, mut fresh) = (payload, &mut fresh);
+    loop {
+        let made = fresh["translation"].take();
+        if made.is_object() && stored.get("translation").is_none_or(|held| *held != made) {
+            stored["translation"] = made;
+            changed = true;
+        }
+        let (Some(inside), Some(inner)) = (stored.get_mut("quote"), fresh.get_mut("quote")) else {
+            return changed;
+        };
+        // What it shows inside it now may be another (a Space told of since).
+        if !inside.is_object() || inside.get("url") != inner.get("url") {
+            return changed;
+        }
+        (stored, fresh) = (inside, inner);
     }
 }
 
@@ -1069,6 +1108,8 @@ mod tests {
     use serde_json::json;
 
     use super::super::tweet::{EditControl, Translation};
+    use std::collections::HashMap;
+
     use super::*;
     use crate::sources::FeedSpan;
 
@@ -2342,6 +2383,44 @@ mod tests {
             post(&tweet).translation.unwrap().text,
             "Notes: https://t.co/bad".into()
         );
+    }
+
+    #[test]
+    fn a_stored_post_takes_the_translations_made_since() {
+        let mut tweet: Tweet = serde_json::from_value(serde_json::json!({
+            "id_str": "1", "url": "https://x.com/ada/status/1", "rawContent": "eins",
+            "user": {"id_str": "1", "username": "ada", "displayname": "Ada"},
+            "quotedTweet": {
+                "id_str": "2", "url": "https://x.com/ada/status/2", "rawContent": "zwei",
+                "user": {"id_str": "1", "username": "ada", "displayname": "Ada"}
+            }
+        }))
+        .unwrap();
+        let languages = ["1", "2"].map(|id| (id.to_owned(), "de".to_owned()));
+        tweet.attach_untranslated(&languages.into());
+        let mut stored = serde_json::to_value(post(&tweet)).unwrap();
+        assert_eq!(stored["untranslated"], "de");
+        // Newer than the post in hand: it stays.
+        stored["metrics"]["likes"] = 9.into();
+        assert!(!translate_stored(&mut stored, &tweet));
+
+        let said = |text: &str| Translation {
+            translation: text.into(),
+            source_language: Some("de".into()),
+            destination_language: Some("en".into()),
+            ..Translation::default()
+        };
+        let made = HashMap::from([("2".to_owned(), said("two"))]);
+        tweet.translated(&["2".to_owned()], &made);
+        assert!(translate_stored(&mut stored, &tweet));
+        assert_eq!(stored["quote"]["translation"]["text"], "two");
+        assert_eq!(stored["untranslated"], "de", "it has had no turn");
+        // One X made none of is not asked about again.
+        tweet.translated(&["1".to_owned()], &HashMap::new());
+        assert!(translate_stored(&mut stored, &tweet));
+        assert_eq!(stored.get("untranslated"), None);
+        assert_eq!(stored.get("translation"), None);
+        assert_eq!(stored["metrics"]["likes"], 9);
     }
 
     #[test]

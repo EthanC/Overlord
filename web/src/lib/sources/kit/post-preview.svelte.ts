@@ -10,6 +10,7 @@ import { parentPosts, type KnownAnswer } from './answers.svelte.ts';
 import { hoverPreview, type PreviewOptions, type Subject } from './hover-preview.svelte.ts';
 import { postPath, type ShownParentPost } from './parent-post';
 import type { ShownPostContext, ShownUser } from './post-context';
+import { useTranslation } from './translated.svelte.ts';
 
 /** What the card shows of the post a reply is to. */
 export interface PreviewedPost {
@@ -21,13 +22,17 @@ export interface PreviewedPost {
 	known: KnownAnswer<ShownParentPost>;
 }
 
-/** The preview of the post `context` says its own is a reply to, asked of `resolver`. */
+/**
+ * The preview of the post `context` says its own is a reply to, asked of `resolver`, with its
+ * translation where posts are translated.
+ */
 export function postSubject(
 	{ kind, people: [person], url }: ShownPostContext,
 	resolver: string | undefined,
+	translate: boolean,
 	from = parentPosts
 ): Subject | undefined {
-	const path = kind === 'reply' ? postPath(resolver, url) : undefined;
+	const path = kind === 'reply' ? postPath(resolver, url, translate) : undefined;
 	if (!url || !path) return undefined;
 	return () => ({ kind: 'post', person, url, known: from.look(path) });
 }
@@ -55,5 +60,7 @@ export function usePostPreview(): (
 ) => Attachment<HTMLElement> | undefined {
 	if (!hasResolver()) return () => undefined;
 	const resolver = getResolver();
-	return (context, options) => hoverPreview.on(() => postSubject(context(), resolver()), options);
+	const post = useTranslation();
+	return (context, options) =>
+		hoverPreview.on(() => postSubject(context(), resolver(), post.offered), options);
 }

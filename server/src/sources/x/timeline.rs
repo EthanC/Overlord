@@ -9,6 +9,10 @@
 //! scheduled) for good, so the feed keeps those in its saved state
 //! ([`Watch`]), asks X with each poll how they stand and emits a post again
 //! when its broadcast has started or ended.
+//!
+//! X sends a post's translation only where it has made one already, which it
+//! has of few new posts. Once a poll's posts are stored, the feed asks for the
+//! missing ones and emits those posts again ([`Untold`]).
 
 use std::time::Duration;
 
@@ -16,10 +20,10 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    RATE_LIMITED, SearchOutcome, StatesRequest, XApi,
+    RATE_LIMITED, SearchOutcome, StatesRequest, TranslateRequest, XApi,
     pace::{AUTO, AUTO_HELP, Queue, Schedule},
     post,
-    tweet::{Playing, PlayingKind, PlayingState, Tweet},
+    tweet::{Playing, PlayingKind, PlayingState, Tweet, Untranslated},
 };
 use crate::sources::{ConfigField, FeedContext, NewItem};
 
@@ -52,6 +56,16 @@ const FILL_ROUNDS: usize = 10;
 /// How long a Space X does not tell of is asked about: one X does not show
 /// would otherwise be asked about for the day, before those it does.
 const UNTOLD_FOR: TimeDelta = TimeDelta::hours(1);
+
+/// The most posts asked about their translation at once (`MAX_TRANSLATIONS` in
+/// `bridge.py`), so that other feeds take their turn between.
+const TRANSLATIONS_A_ROUND: usize = 10;
+/// The requests for translations (X allows 100 in 15 minutes) that feeds leave
+/// for the previews of parent posts, which a reader waits for.
+const TRANSLATIONS_KEPT_BACK: u32 = 20;
+/// The most posts of a feed that wait for X's rate limit on translations; the
+/// newest stay.
+const MAX_UNTOLD: usize = 100;
 
 /// How a timeline's posts come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,6 +294,84 @@ impl Watch<'_> {
     }
 }
 
+/// The posts of a feed that X can translate and sent no translation with, or
+/// that quote such a post: newest first, each as last read. Kept while the
+/// feed runs; a post left behind by the end of that stays as it was written.
+#[derive(Default)]
+struct Untold(Vec<Tweet>);
+
+impl Untold {
+    /// Takes in the posts a poll read.
+    fn read(&mut self, tweets: &[Tweet]) {
+        self.0
+            .retain(|waiting| tweets.iter().all(|tweet| tweet.id != waiting.id));
+        let untold = |tweet: &&Tweet| !tweet.untranslated_posts().is_empty();
+        self.0.extend(tweets.iter().filter(untold).cloned());
+        // Posts' ids grow with time.
+        self.0
+            .sort_by_key(|tweet| std::cmp::Reverse(tweet.id.parse::<u64>().unwrap_or(0)));
+        self.0.truncate(MAX_UNTOLD);
+    }
+
+    /// The posts to ask about now, from the top of the feed down.
+    fn due(&self) -> Vec<Untranslated> {
+        let mut due: Vec<Untranslated> = Vec::new();
+        for post in self.0.iter().flat_map(Tweet::untranslated_posts) {
+            if due.len() < TRANSLATIONS_A_ROUND && !due.contains(&post) {
+                due.push(post);
+            }
+        }
+        due
+    }
+
+    /// Asks X for the translations, a few at a time, and emits the posts again
+    /// with theirs, until each had its turn or X's rate limit leaves the rest
+    /// for a later poll. X failing at it is not worth failing the feed.
+    async fn settle(&mut self, ctx: &FeedContext, api: &dyn XApi) -> anyhow::Result<()> {
+        loop {
+            let posts = self.due();
+            if posts.is_empty() {
+                return Ok(());
+            }
+            let request = TranslateRequest {
+                posts,
+                reserve: TRANSLATIONS_KEPT_BACK,
+            };
+            let told = match api.translate(&request).await {
+                Ok(told) => told,
+                Err(err) => {
+                    tracing::debug!(%err, "translations could not be asked for");
+                    return Ok(());
+                }
+            };
+            let mut items: Vec<NewItem> = Vec::new();
+            for tweet in &mut self.0 {
+                let before = tweet.untranslated_posts().len();
+                tweet.translated(&told.asked, &told.made);
+                if tweet.untranslated_posts().len() < before
+                    && let Some(mut item) = ctx.item(&tweet.id).await?
+                    && post::translate_stored(&mut item.payload, tweet)
+                {
+                    items.push(item);
+                }
+            }
+            self.0
+                .retain(|tweet| !tweet.untranslated_posts().is_empty());
+            if !items.is_empty() {
+                ctx.emit(items).await?;
+            }
+            // None of these had its turn: the limit is reached.
+            if !request
+                .posts
+                .iter()
+                .any(|post| told.asked.contains(&post.id))
+            {
+                return Ok(());
+            }
+        }
+    }
+}
+
 /// The ids of the broadcasts or Spaces (`kind`) of `watched`, in its order
 /// and each once, `most` at most.
 fn ids(watched: &[&Watched], kind: PlayingKind, most: usize) -> Vec<String> {
@@ -328,6 +420,7 @@ where
     let config: Config = ctx.config_as()?;
     let mut state: State = ctx.load_state().await?;
     let pacer = api.pacer();
+    let mut untold = Untold::default();
     let mut schedule = Schedule::new(ctx, config.interval_seconds, pacer, queue, FALLBACK);
 
     while schedule.tick(ctx).await {
@@ -371,6 +464,12 @@ where
                 }
                 if save {
                     ctx.save_state(&state).await?;
+                }
+                // Before the Spaces, whose links leave the translations too.
+                untold.read(&tweets);
+                // The posts wait where no dashboard shows any.
+                if ctx.is_translated().await? {
+                    untold.settle(ctx, api).await?;
                 }
                 // The Spaces X has not told of, from the top of the feed
                 // down, until all are told of or X tells of none (its

@@ -798,9 +798,8 @@ Rules for source authors:
   post's `text` (`FeedQuote::translation`, each quoted post its own). It has the `text` in
   English (a `FeedText`, plain or formatted) and an optional `source_language`, the language
   the post was written in as a BCP 47 code (`ja`, `pt-BR`; a code that cannot be a language
-  tag is left out). Build it with `FeedTranslation::new(text).source_language("ja")`. A source
-  passes on a translation its upstream made (X's own, of a post): it translates nothing
-  itself and asks upstream for none, and the text stays in the payload as it was written.
+  tag is left out). Build it with `FeedTranslation::new(text).source_language("ja")`. A source passes on a translation its upstream made (X's own, of a post), asking it for one where
+  it must; it translates nothing itself, and the text stays in the payload as it was written.
   Leave out one that says what the text says. The web app shows it in the text's place while
   the dashboard translates posts, and gives the post a button that switches it between the
   two (see "Translations" under [Front-end behaviour](#front-end-behaviour-worth-knowing)); it
@@ -1028,7 +1027,9 @@ Rules for source authors:
   the user's own feeds first (`db::items::by_url`) and reads its payload as a `FeedPost`
   (`FeedPost::stored`: an `author`, `body`, `translation`, `media`, `poll` and `url`, under the
   names `Post` reads, and the item's `published_at`), so a source whose payload names them so
-  tells its stored posts for nothing. Only else is `post(url)` asked, which answers
+  tells its stored posts for nothing. Only else, or where the resolver's
+  `stands(payload)` says the stored one lacks something upstream would tell (it is told anyway
+  when upstream tells none), is `post(url)` asked, which answers
   `Posted::Post(Box<FeedPost>)`, `Posted::Nothing` (404: deleted, or not shown) or
   `Posted::Busy { retry_after }` (a rate limit: 503); a resolver that asks upstream keeps each
   answer for a while.
@@ -1251,11 +1252,18 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   what X sent (`_translations`, read off each page as X sent it, at no request): of every
   post whose `is_available` is true, a reposted or quoted one too, the `translation`, the
   `source_language`, the `destination_language` and the `entities` of its `data`, as X gives
-  them. X sends one only where it has made it already: nearly every post some minutes old in
-  another language, none seconds old (20 of 20 popular Chinese posts, 0 of 20 new ones, when
-  measured on 2026-12-22), so a new post gets its translation when a later poll reads it
-  again. Overlord asks X to translate nothing (`2/grok/translation.json`, which X's own client
-  asks for the rest, is never requested). The post a quoted post quotes is asked for anyway (the
+  them. X sends one only where it has made it already: of popular posts, mostly, and of few new
+  ones. `"untranslated"` tells the others, by post id with their language (`_untranslated`: X
+  marks a post in another language than it is read in `is_translatable`), and `translate`
+  asks X for theirs, as X's own client does as it shows a post (`2/grok/translation.json`,
+  which streams its answer; `_read_translation`). The maker decided so on 2026-12-25, for
+  feeds and previews alike. `translate({posts, reserve})` makes at most 10 requests a call
+  (`MAX_TRANSLATIONS`), all at once and 40 s each at most (a long post takes X over 20), while more than `reserve` are left of X's limit (100
+  in 15 minutes), and returns the `translations` and the posts `asked`, which had their turn.
+  X sends a translation it was asked for with the post from then on; the bridge remembers for
+  an hour what came of asking, so a post X does not translate is not asked about with every
+  poll. The requests go past twscrape's `QueueClient.get`, which would take the account out
+  of use for a refusal of one post. The post a quoted post quotes is asked for anyway (the
   `"quotes"` above, now through `tweet_details_raw`), and `TweetDetail` translates the post
   asked for: its translation joins `"translations"` and is remembered with the post.
   `read_search_reply` hands each to its post (`Tweet::attach_translations`, as
@@ -1324,9 +1332,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `_`, 15 at most). `known_profile({handle})` looks among those kept alone: it asks X nothing
   and does not wait for the lock. `post({id})` returns the post
   with that id in a reply like `search`'s: `"tweets"` holds it alone, or nothing when X shows
-  none, beside its `"translations"`, its author's `"affiliations"` and its `"polls"`. It is looked up as the posts that
-  quoted posts quote are (`_look_up`, `TweetDetail`) and shares their memory of a day, but one
-  not to be had is asked for again; or `rate_limited` and `unauthorized`. The id must be digits. One lock serializes searches, home timelines, trends and these, since one account serves one request
+  none, beside its `"translations"`, its author's `"affiliations"` and its `"polls"`. It is looked up as the posts that quoted posts quote are (`_look_up`, `TweetDetail`) and shares their memory of a day, but one
+  not to be had is asked for again, and so is a translation X can make and did not send; or `rate_limited` and `unauthorized`. The id must be digits. One lock serializes searches, home timelines, trends and these, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1351,7 +1358,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   folder of another user's in a sticky `/tmp`). Nothing else may be kept in that folder.
 - **`XApi`** (`x/mod.rs`) is the seam: `search(&SearchRequest) -> SearchOutcome` (`Tweets` or
   `RateLimited`), `home(&HomeRequest) -> SearchOutcome` and `trends(&TrendsRequest) -> TrendsOutcome` (`Trends` or `RateLimited`),
-  and for broadcasts `states(&StatesRequest) -> States` (how the broadcasts and Spaces named
+  `translate(&TranslateRequest) -> Translations` (the translations of posts X sent none with, and which posts had
+  their turn), and for broadcasts `states(&StatesRequest) -> States` (how the broadcasts and Spaces named
   stand now, by id, and each Space's host; none for what X did not tell) and `stream(media_key) -> StreamOutcome`
   (`Stream(url)`, `Missing` or `RateLimited`; `TwscrapeApi` keeps each answer for a minute,
   `STREAM_KEPT`, since one play asks more than once, and gives no address that is not `https`),
@@ -1439,7 +1447,15 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   time it resets as `due_at`), keeps the posts and keeps ticking (twscrape asks X nothing while the
   limit lasts). Anything else (`X_COOKIES` missing, a rejected session, twscrape not
   installed, the network) fails the task, which the supervisor shows and restarts with
-  backoff. A stored post must not say "Live" after the end, and later polls do not read it
+  backoff. Once a poll's posts are stored, the feed asks for the translations X did not send
+  (`Untold` in `x/timeline.rs`; a quoted post's too): 10 at a time from the top of the feed
+  down, other feeds taking their turn between, each round emitting its posts again with
+  theirs (`post::translate_stored` changes nothing else of the stored post). It leaves 20
+  requests of X's limit for previews (`TRANSLATIONS_KEPT_BACK`); up to 100 posts past it wait
+  for a later poll, for as long as the feed runs. It asks only while a dashboard with a widget on the feed translates posts
+  (`FeedContext::is_translated`); until then the posts wait likewise. A stored post still to
+  be asked about says so (`XPost.untranslated`, its language).
+  A stored post must not say "Live" after the end, and later polls do not read it
   again, so the poll keeps a watch (`Watch` in `x/timeline.rs`, saved in the feed's state as
   `watching`): the posts read whose broadcast or Space has not ended, or whose Space X has
   not told of yet (`post::unfinished`, `Playing::untold`), at
@@ -1634,7 +1650,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
 - **Parent posts** (`x/parent.rs`). `GET /api/v1/posts/x?url=https://x.com/<handle>/status/<id>`
   reaches the `x` post resolver (`XPosts`). `status_id` reads the id out of the link (that
   form alone, the id digits), which is the `external_id` of X's items, so a parent that is in
-  one of the user's feeds is told from there, its poll's votes as last read. Else
+  one of the user's feeds is told from there, its poll's votes as last read, unless its
+  translation is still to be asked for (`XPosts::stands`). Else
   `XApi::post` asks the bridge's `post`, one `TweetDetail` request, and `parent::post` maps the
   answer as a feed's posts are (`x/post.rs`). `TwscrapeApi` keeps it for 15 minutes
   (`POST_KEPT`, 500 posts at most, "no such post" too). Nested quoted posts are looked up on the
@@ -1799,7 +1816,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `GET /media/{resolver}/{key}` | | 302 to where the media plays from now (`Location`, an `https` address; `no-store`, and no `Referer` goes with it): a video whose address does not last has this path as its URL (see "Media whose address does not last" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver or a key there is none of, or nothing to play; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /stocks/{resolver}/{symbol}` | | `StockQuote {price?, currency?, change_percent?, points?, logo?}`: what the asset of a stock card trades at now (`no-store`), asked by the card when it is shown (see "A traded asset an item names" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a symbol that can be none, or an asset nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /profiles/{resolver}/{handle}` | | `FeedProfile {user, banner?, bio?, location?, joined_at?, following?, followers?}`: the person a profile preview is of (`no-store`), asked by the card as it opens (see "The profiles of the people in posts" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a handle that can be none, or a person nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
-| `GET /posts/{resolver}` | `?url=` (at most 512 bytes) | `FeedPost {author, published_at?, body?, translation?, media?, poll?, url?}`: the post a reply is to, by its link (`no-store`), asked by the card as it opens (see "The posts that replies are to" under [Recipe: add a data source](#recipe-add-a-data-source)); from the user's stored items if one is it, else from the resolver. 404 for a resolver there is none of, a link that is not one of its posts', or a post nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
+| `GET /posts/{resolver}` | `?url=` (at most 512 bytes) `&translate=` (`false`; whether to ask upstream for a translation it did not send) | `FeedPost {author, published_at?, body?, translation?, media?, poll?, url?}`: the post a reply is to, by its link (`no-store`), asked by the card as it opens (see "The posts that replies are to" under [Recipe: add a data source](#recipe-add-a-data-source)); from the user's stored items if one is it, else from the resolver. 404 for a resolver there is none of, a link that is not one of its posts', or a post nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /ws` | | WebSocket upgrade |
 
 - **Grid.** A dashboard has one grid, the same for every screen: 24 rows (`GRID_ROWS`), which
@@ -2344,7 +2361,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   does each quoted post that has one, while the dashboard's "Translate Posts"
   (`dashboards.translate_posts`, on by default; a switch in "Dashboard Settings", applied at
   once and reverted if the save fails, like the others) is on. Off, every post shows as it
-  was written at first. Either way a post that came with a translation, of its own text or
+  was written, nothing has a button and X is asked for no translation. On, a post that came with a translation, of its own text or
   of a quoted post's (`postTranslations`, `kit/post.ts`), has a button at the end of its
   author line (`kit/TranslateButton.svelte`: a ghost icon button, lucide's `languages`, in
   `text-muted-foreground`; `Post` and `GenericItem` show it) that switches that post between
@@ -2359,12 +2376,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   - **The choice.** `kit/translated.svelte.ts` keeps it, as `explicit.svelte.ts` keeps what
     was revealed: per widget (`ShownTranslations`, which `WidgetHost` provides with
     `provideTranslations`) and, within it, per item (`FeedRow` narrows it to its item's,
-    `provideTranslationOf(item.id)`), in memory alone. `shows(item)` is the dashboard's
-    setting unless the post was switched; so the same post in another widget is left alone,
+    `provideTranslationOf(item.id)`), in memory alone. `shows(item)` is true while the dashboard translates posts, unless the post was switched; so the same post in another widget is left alone,
     a row that scrolls away and comes back shows what it showed, and loading the page again
-    forgets it. Changing the dashboard's setting has every post follow it again: what was
-    switched under the other setting does not count (`#under`) and is forgotten
-    (`settle`, from an effect of the widget's: `following`). A post, its texts and its button
+    forgets it. Turning the dashboard's setting off forgets what was switched
+    (`settle`, from an effect of the widget's: `following`), and `offered` is then false, which hides
+    the button. A post, its texts and its button
     read it with `useTranslation()` as they are created; outside a feed row that makes one
     of the caller's own, which what is rendered inside it shares (so `Post` and
     `GenericItem` call it).
@@ -2652,7 +2668,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   - **The card.** 24rem wide, no taller than the room it has: it opens above the line where
     there are less than 400 px below and more above, and a taller post scrolls inside it. The
     gallery and poll are the feed's own (originals, explicit items hidden until clicked), and
-    the text follows the dashboard's "Translate Posts" with no button. A click on the card opens
+    a text that came with a translation shows it while the dashboard's "Translate Posts" is on (only
+    then does the card ask with `translate=true`), with the button that switches it (`TranslateButton`) at the end of its author line, as in a feed;
+    what was switched is forgotten when the card closes. A click on the card opens
     the post (`postLink`); opening the media viewer from it closes the card.
 - **Badges.** `sources/kit/UserBadges.svelte` shows an author's badges after their name, inside
   the profile link (so its accessible name reads "Ada Byte Verified @adabyte"), in posts (16 px)

@@ -22,10 +22,15 @@ use crate::{
 pub struct PostQuery {
     /// The post's link, as the reply to it gives it (`FeedReply::url`).
     url: String,
+    /// Whether its translation is wanted, should upstream have to be asked for
+    /// it: a dashboard that translates no posts shows none.
+    #[serde(default)]
+    translate: bool,
 }
 
-/// `GET /posts/{resolver}?url=`: the post at `url` (a `FeedPost`). One of the
-/// user's items when they have it stored, else as `resolver` finds it. 404
+/// `GET /posts/{resolver}?url=&translate=`: the post at `url` (a `FeedPost`). One of the
+/// user's items when they have it stored (and `resolver` takes that as it
+/// stands), else as `resolver` finds it. 404
 /// when there is no such resolver, `url` is no link of its posts, or upstream
 /// shows no post there; 503 (with `Retry-After`, if known) while upstream's
 /// rate limit holds. Never cached by the browser: the resolver keeps what it
@@ -34,7 +39,7 @@ pub async fn post(
     State(state): State<AppState>,
     user: CurrentUser,
     ApiPath(resolver): ApiPath<String>,
-    ApiQuery(PostQuery { url }): ApiQuery<PostQuery>,
+    ApiQuery(PostQuery { url, translate }): ApiQuery<PostQuery>,
 ) -> AppResult<Response> {
     let missing = || AppError::not_found("Post");
     let told = |post: FeedPost| {
@@ -48,10 +53,20 @@ pub async fn post(
         .flatten()
         .ok_or_else(missing)?;
     let stored = db::items::by_url(&state.db, user.id, &external_id, &url).await?;
-    if let Some(post) = stored.and_then(FeedPost::stored) {
+    let stands = stored
+        .as_ref()
+        .is_some_and(|item| !translate || resolver.stands(&item.payload));
+    let stored = stored.and_then(FeedPost::stored);
+    if stands && let Some(post) = stored {
         return Ok(told(post));
     }
-    match resolver.post(&url).await? {
+    let found = resolver.post(&url, translate).await;
+    if let Some(post) = stored
+        && !matches!(found, Ok(Posted::Post(_)))
+    {
+        return Ok(told(post));
+    }
+    match found? {
         Posted::Post(post) => Ok(told(*post)),
         Posted::Nothing => Err(missing()),
         Posted::Busy { retry_after } => Err(AppError::Unavailable {

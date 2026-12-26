@@ -305,6 +305,9 @@
 	{/await}
 {:else if hoverPreview.shown?.kind === 'post'}
 	{#await loadPostPreview() then { default: PostPreview }}
-		<PostPreview />
+		<!-- Each card anew: which text its post shows is that card's own. -->
+		{#key hoverPreview.shown}
+			<PostPreview />
+		{/key}
 	{/await}
 {/if}

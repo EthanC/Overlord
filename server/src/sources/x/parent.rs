@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use serde_json::Value;
 
 use super::{PostOutcome, Tweet, XApi, XPost, post};
 use crate::sources::{FeedPost, PostResolver, Posted};
@@ -77,11 +78,17 @@ impl PostResolver for XPosts {
         status_id(url).map(str::to_owned)
     }
 
-    async fn post(&self, url: &str) -> anyhow::Result<Posted> {
+    /// Not one X can translate that no feed has asked it to yet: asking for
+    /// the post gives it with its translation.
+    fn stands(&self, payload: &Value) -> bool {
+        payload.get("untranslated").is_none()
+    }
+
+    async fn post(&self, url: &str, translate: bool) -> anyhow::Result<Posted> {
         let Some(id) = status_id(url) else {
             return Ok(Posted::Nothing);
         };
-        Ok(match self.api.post(id).await? {
+        Ok(match self.api.post(id, translate).await? {
             PostOutcome::Post(post) => Posted::Post(post),
             PostOutcome::Missing => Posted::Nothing,
             PostOutcome::RateLimited { retry_after } => Posted::Busy { retry_after },

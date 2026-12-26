@@ -645,3 +645,105 @@ async fn false_stock_cards_are_taken_off(pool: PgPool) {
         assert_eq!(payload, expected);
     }
 }
+
+/// `0009_x_article_links`: the dead links of stored X Articles lead somewhere.
+#[sqlx::test(migrations = false)]
+async fn stored_articles_get_links_that_work(pool: PgPool) {
+    for migration in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_one_grid.sql"),
+        include_str!("../migrations/0003_blur_explicit.sql"),
+        include_str!("../migrations/0004_translate_posts.sql"),
+        include_str!("../migrations/0005_obsidian_default.sql"),
+        include_str!("../migrations/0006_x_original_pictures.sql"),
+        include_str!("../migrations/0007_unique_terms.sql"),
+        include_str!("../migrations/0008_x_false_stocks.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    }
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // The id of a post written on 1 December 2026 at 13:00:20 UTC.
+    let written = 1_796_130_020_000_i64;
+    let id = (written - 1_288_834_974_657) << 22;
+    let post = format!("https://x.com/AdaByte/status/{id}");
+    let dead = "https://x.com/adabyte/article/21";
+    let by_id = "https://x.com/i/article/21";
+    let payload = |quote: Value| json!({"url": post, "body": "hello", "quote": quote});
+    let article = |url: &str, at: &str| json!({"title": "T", "url": url, "published_at": at});
+    let (then, before) = ("2026-12-01T13:00:00Z", "2026-11-20T08:00:00Z");
+    let status = "https://x.com/grace/status/5";
+
+    // (source, quote before, quote after)
+    let cases = [
+        // Published by the post itself.
+        ("x_search", article(dead, then), article(&post, then)),
+        ("x_home", article(dead, then), article(&post, then)),
+        // The author's own article, quoted later.
+        ("x_home", article(dead, before), article(by_id, before)),
+        // Somebody else's.
+        (
+            "x_home",
+            article("https://x.com/grace/article/21", then),
+            article(by_id, then),
+        ),
+        // Without a date.
+        (
+            "x_home",
+            json!({"title": "T", "url": dead}),
+            json!({"title": "T", "url": by_id}),
+        ),
+        // Quoted by a quoted post, whose own link stays.
+        (
+            "x_home",
+            json!({"url": status, "quote": article(dead, then)}),
+            json!({"url": status, "quote": article(by_id, then)}),
+        ),
+        ("x_home", json!({"url": status}), json!({"url": status})),
+        ("demo", article(dead, then), article(dead, then)),
+    ];
+    let mut feeds = std::collections::HashMap::new();
+    for (index, (source, quote, _)) in cases.iter().enumerate() {
+        let feed = *feeds.entry(*source).or_insert_with(Uuid::now_v7);
+        sqlx::query(
+            "INSERT INTO feeds (id, user_id, source, shared) VALUES ($1, $2, $3, false)
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(feed)
+        .bind(user)
+        .bind(source)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO feed_items (feed_id, external_id, published_at, payload)
+             VALUES ($1, $2, now(), $3)",
+        )
+        .bind(feed)
+        .bind(index.to_string())
+        .bind(payload(quote.clone()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    sqlx::raw_sql(include_str!("../migrations/0009_x_article_links.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    for (index, (_, _, quote)) in cases.iter().enumerate() {
+        let found: Value =
+            sqlx::query_scalar("SELECT payload FROM feed_items WHERE external_id = $1")
+                .bind(index.to_string())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(found, payload(quote.clone()), "case {index}");
+    }
+}

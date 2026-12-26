@@ -645,15 +645,9 @@ fn article(tweet: &Tweet) -> Option<FeedQuote> {
     if let Some(text) = text {
         quote = quote.text(text);
     }
-    let url = match article.id.as_str() {
-        "" => http(&tweet.url),
-        // The author's handle in the path spares a redirect from /i/article.
-        id => Some(match tweet.user.username.as_str() {
-            "" => format!("https://x.com/i/article/{id}"),
-            username => format!("https://x.com/{username}/article/{id}"),
-        }),
-    };
-    if let Some(url) = url {
+    // The post's own page, which shows the article. The article's id is not the
+    // post's, and X finds nothing at `/<handle>/article/<article id>`.
+    if let Some(url) = http(&tweet.url) {
         quote = quote.url(url);
     }
     Some(quote)
@@ -1724,7 +1718,7 @@ mod tests {
                     ]}]]}
                 ],
                 "media": [{"type": "image", "url": "https://pbs.twimg.com/media/cover.jpg?name=orig", "width": 750, "height": 300}],
-                "url": "https://x.com/adabyte/article/2100000000000000001"
+                "url": "https://x.com/adabyte/status/1900000000000000009"
             })
         );
     }
@@ -1742,7 +1736,7 @@ mod tests {
         assert_eq!(quote.text, Some("Pros: the switches.".into()));
         assert_eq!(
             quote.url.as_deref(),
-            Some("https://x.com/adabyte/article/2100000000000000001")
+            Some("https://x.com/adabyte/status/1900000000000000009")
         );
         assert!(quote.media.is_empty());
     }

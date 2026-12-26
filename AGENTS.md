@@ -1545,7 +1545,10 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `FeedText` blocks, up to about `MAX_QUOTE_TEXT` characters: paragraphs split at blank lines,
   headings, lists, block quotes, fenced code, bold/italic and links; pictures, dividers and
   embedded posts are left out; without the content state, X's plain `preview_text`), and its
-  `x.com/i/article` link leaves the text. A quoted post that publishes one shows the article.
+  `x.com/i/article` link leaves the text. The quote links to the post that publishes the
+  article, which shows it: X finds nothing at `x.com/<handle>/article/<article id>` (migration
+  `0009_x_article_links` rewrote those links in the posts stored before). A quoted post that
+  publishes one shows the article.
   A quoted post that quotes a post in turn holds it (`FeedQuote.quote`, mapped the same, an
   article included, and holding none itself): X sends that post's id alone, and the bridge
   finds the post (its `"quotes"`, above). Until it has (more than 10 to ask for in one poll,

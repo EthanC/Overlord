@@ -2045,7 +2045,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   rolls whole. A change the compact form does not show rolls nothing, nor does a count that
   has just mounted, nor any under reduced motion. At rest the count is plain text, so rows
   cost no more for it; another change during a roll starts a new one from the count it was
-  going to.
+  going to. The count's tooltip has it in full, grouped as the reader's locale writes it
+  (`formatNumber`: "1,234 likes").
 - **Term lists.** A `terms` field (`FieldInput` `terms`, `components/TermsInput.svelte`) is
   edited one term at a time: a text box with an Add button (or Enter) adds what is typed, split
   into terms by `splitTerms` (`components/terms.ts`: spaces and commas outside double quotes and

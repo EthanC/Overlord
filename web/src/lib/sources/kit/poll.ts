@@ -3,7 +3,7 @@
 // unit-tested.
 
 import type { FeedMedia, FeedPoll, JsonValue } from '#lib/api/types.ts';
-import { formatRelative } from '#lib/time.svelte.ts';
+import { formatNumber, formatRelative } from '#lib/time.svelte.ts';
 import { galleryMedia } from './gallery';
 import { clamp } from './note';
 
@@ -151,9 +151,7 @@ export function pollTiming(endsAt: string, now: number): { ended: boolean; text:
 	return { ended, text: ended ? `Ended ${when}` : `Ends ${when}` };
 }
 
-const votesNumber = new Intl.NumberFormat();
-
 /** "1 vote", "1,234 votes". */
 export function formatVotes(votes: number): string {
-	return `${votesNumber.format(votes)} ${votes === 1 ? 'vote' : 'votes'}`;
+	return `${formatNumber(votes)} ${votes === 1 ? 'vote' : 'votes'}`;
 }

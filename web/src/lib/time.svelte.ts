@@ -66,6 +66,7 @@ const fullDate = new Intl.DateTimeFormat(undefined, {
 // The time of day as the reader's locale writes it (12 or 24 hours), with the time zone.
 const zonedTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'long' });
 const monthYear = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+const whole = new Intl.NumberFormat();
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Local time of day in the reader's own format, for a report: "2:02:31 PM EST". */
@@ -102,6 +103,11 @@ export function formatRelative(iso: string, now: number): string {
 		if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
 	}
 	return relative.format(Math.round(seconds), 'second');
+}
+
+/** A count in full, grouped as the reader's locale writes it: 1,234 (1.234 in German). */
+export function formatNumber(value: number): string {
+	return whole.format(value);
 }
 
 /** Compact counts: 999, 1.2K, 34K, 1.5M. */

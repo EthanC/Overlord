@@ -1,6 +1,7 @@
 <!-- An interaction count with an icon (replies, reposts, likes, ...); a change of it rolls. -->
 <script lang="ts">
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
+	import { formatNumber } from '#lib/time.svelte.ts';
 	import type { IconComponent } from '#lib/widgets/types.ts';
 	import RollingCount from './RollingCount.svelte';
 
@@ -15,7 +16,7 @@
 
 	let { icon: Icon, value, label, singular }: Props = $props();
 
-	const said = $derived(`${value} ${value === 1 ? singular : label}`);
+	const said = $derived(`${formatNumber(value)} ${value === 1 ? singular : label}`);
 </script>
 
 <SimpleTooltip content={said} tabindex={-1}>

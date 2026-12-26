@@ -1,7 +1,7 @@
 import { flushSync, tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { clock, formatAge, formatCountdown, secondClock } from './time.svelte';
+import { clock, formatAge, formatCountdown, formatNumber, secondClock } from './time.svelte';
 
 /** What `$app/env` says: tests run as the browser unless one says otherwise. */
 const env = vi.hoisted(() => ({ browser: true }));
@@ -80,6 +80,13 @@ describe('formatCountdown', () => {
 		expect(formatCountdown(START + 1, START)).toBe('1s');
 		expect(formatCountdown(START, START)).toBeNull();
 		expect(formatCountdown(START - 5000, START)).toBeNull();
+	});
+});
+
+describe('formatNumber', () => {
+	it("writes a count in full, as the reader's locale does", () => {
+		expect(formatNumber(999)).toBe('999');
+		expect(formatNumber(1_234_567)).toBe((1_234_567).toLocaleString());
 	});
 });
 

@@ -339,7 +339,7 @@
 			step={1}
 			aria-label="Seek"
 			aria-valuetext="{spokenTime(player.currentTime)} of {spokenTime(player.duration)}"
-			class="min-w-8 flex-1"
+			class="min-w-8 flex-1 cursor-pointer"
 			bind:value={
 				() => Math.round(player.progress * SEEK_STEPS),
 				(value) => player.seek((value / SEEK_STEPS) * player.duration)

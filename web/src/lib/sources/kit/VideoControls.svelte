@@ -75,7 +75,7 @@
 		aria-valuetext={player.live
 			? 'Live'
 			: `${spokenTime(player.currentTime)} of ${spokenTime(player.duration)}`}
-		class="min-w-0 flex-1"
+		class="min-w-0 flex-1 not-data-disabled:cursor-pointer"
 		bind:value={
 			() => Math.round(player.progress * SEEK_STEPS),
 			(value) => player.seek((value / SEEK_STEPS) * player.duration)

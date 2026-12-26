@@ -50,7 +50,7 @@
 				step={5}
 				aria-label="Volume"
 				aria-valuetext="{percent} percent"
-				class="h-28 min-h-28"
+				class="h-28 min-h-28 cursor-pointer"
 				bind:value={() => percent, (value) => playback.setVolume(value / 100)}
 			/>
 		</div>

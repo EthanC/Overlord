@@ -4,7 +4,8 @@
 	corner ticks are drawn by `.widget-frame` in `app.css`, and an overlay over it lights the
 	frame when the widget announces an arrival (`tally.ts`). Clicking the
 	title renames the widget in place; clicking the icon picks another one. While
-	the dashboard is locked, the title and icon are plain and the buttons hidden.
+	the dashboard is locked, the title and icon are plain and the buttons hidden, and a click
+	on the header, which then drags nothing, scrolls the body back to its top (`jumpToTop`).
 
 	The settings button swaps the body for the `settings` panel. The body stays mounted
 	underneath (hidden and inert), so closing the panel returns it as it was. Escape, the
@@ -58,6 +59,8 @@
 		live?: FeedStatus | null;
 		/** How many arrivals the widget has announced: the frame lights each time it grows. */
 		arrivals?: number;
+		/** Scrolls the body to its top, on a click on a locked header; `null` while it is there. */
+		jumpToTop?: (() => void) | null;
 		/** The widget's settings, shown in place of the body; absent hides the button. */
 		settings?: Snippet;
 		/** Controls of the widget type, before the settings button. */
@@ -81,6 +84,7 @@
 		locked,
 		live,
 		arrivals = 0,
+		jumpToTop = null,
 		settings,
 		actions,
 		settingsOpen = $bindable(false),
@@ -118,6 +122,13 @@
 			pressedAt !== null &&
 			Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) > CLICK_SLOP
 		);
+	}
+
+	const headerJump = $derived(locked ? jumpToTop : null);
+
+	function jumpOnClick(event: MouseEvent) {
+		// A press that moved was selecting the title, not a click.
+		if (!wasDrag(event)) headerJump?.();
 	}
 
 	const showSettings = $derived(settingsOpen && !locked && settings !== undefined);
@@ -219,11 +230,16 @@
 		<Card.Header
 			class="flex h-10 shrink-0 items-center gap-1 border-b pr-1.5 pl-3 [.border-b]:pb-0"
 		>
+			<!-- The click is a shortcut for the mouse and touch: the keyboard scrolls the body itself. -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
 				class={[
 					'flex min-w-0 flex-1 items-center gap-2 self-stretch',
-					draggable && 'widget-drag-handle cursor-grab active:cursor-grabbing'
+					draggable && 'widget-drag-handle cursor-grab active:cursor-grabbing',
+					headerJump && 'cursor-pointer'
 				]}
+				onpointerdown={headerJump ? press : undefined}
+				onclick={headerJump ? jumpOnClick : undefined}
 			>
 				{#if locked}
 					<!-- Same boxes as the icon button and title below, so nothing moves on (un)lock. -->

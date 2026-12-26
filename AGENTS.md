@@ -2168,6 +2168,10 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     viewport without moving what you are reading (native scroll anchoring, with a manual
     fallback), and an "N new" pill counts those not yet scrolled into view. The store is
     held meanwhile, so it does not trim the rows being read.
+  - On a locked dashboard, where the header drags nothing, a click on it (anywhere but its
+    buttons) scrolls the feed back to the top, on phones too; the pointer shows it can
+    (`cursor-pointer`) only while the feed is scrolled down. The body tells its frame how with
+    `reportJumpToTop` (`widgets/status.svelte.ts`), which any widget type that scrolls can call.
   - The dashboard setting "Animate New Items" (see below) slides items in when they arrive
     above items already shown (the row goes in at its full height and fades in, while the
     whole list starts that far up and slides down: one transform on the list, added to any

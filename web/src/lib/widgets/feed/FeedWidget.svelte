@@ -52,7 +52,7 @@
 	import type { WidgetProps } from '../types';
 	import LiveBody from '../LiveBody.svelte';
 	import Report from '../Report.svelte';
-	import { frameLighter, keepLive } from '../status.svelte';
+	import { frameLighter, keepLive, reportJumpToTop } from '../status.svelte';
 	import FeedRow from './FeedRow.svelte';
 	import PostMenu from './PostMenu.svelte';
 	import { Proximity } from './proximity';
@@ -137,6 +137,7 @@
 	/** The ScrollArea's viewport: the element that scrolls. */
 	let scroller = $state<HTMLElement | null>(null);
 	$effect(() => {
+		scrolledDown = false;
 		if (!scroller) return;
 		// A list starts at the top. Reading its offset here would force a layout while the
 		// page (or the list) is still being built.
@@ -148,6 +149,9 @@
 	 * read it as they mount: reading `scrollTop` there would force a layout per row.
 	 */
 	let atTop = true;
+	/** `!atTop` for the frame, whose header jumps to the top. Rows must not read this one. */
+	let scrolledDown = $state(false);
+	reportJumpToTop(() => (scrolledDown ? showTop : null));
 	let releaseHold: (() => void) | null = null;
 
 	const items = $derived(store?.items ?? []);
@@ -201,6 +205,7 @@
 		const top = scrolledToTop();
 		if (top === atTop) return;
 		atTop = top;
+		scrolledDown = !top;
 		if (top) {
 			// Everything above has been passed on the way up.
 			releaseHold?.();
@@ -214,7 +219,7 @@
 		}
 	}
 
-	function showNew() {
+	function showTop() {
 		scroller?.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
@@ -368,7 +373,7 @@
 	{#snippet children(live)}
 		{#if unseen.size > 0}
 			<div class="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-				<Button size="sm" class="pointer-events-auto rounded-full shadow-lg" onclick={showNew}>
+				<Button size="sm" class="pointer-events-auto rounded-full shadow-lg" onclick={showTop}>
 					<ArrowUp class="size-3.5" aria-hidden="true" />
 					<span class="type-figure">{unseen.size} new {unseen.size === 1 ? 'item' : 'items'}</span>
 				</Button>

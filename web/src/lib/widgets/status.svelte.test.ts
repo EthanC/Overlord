@@ -12,6 +12,8 @@ const status = (state: FeedStatus['state']): FeedStatus => ({
 	updated_at: '2026-01-01T00:00:00Z'
 });
 
+const jump = () => {};
+
 describe('WidgetStatus', () => {
 	it('is unknown until a body reports, and again once it is gone', () => {
 		const frame = new WidgetStatus();
@@ -58,5 +60,19 @@ describe('WidgetStatus', () => {
 
 		forgetOld();
 		expect(frame.current?.state).toBe('ok');
+	});
+
+	it('offers a jump to the top only while the body gives one', () => {
+		const frame = new WidgetStatus();
+		expect(frame.jumpToTop).toBeNull();
+
+		let scrolledDown = $state(false);
+		const forget = frame.reportJump(() => (scrolledDown ? jump : null));
+		expect(frame.jumpToTop).toBeNull();
+		scrolledDown = true;
+		expect(frame.jumpToTop).toBe(jump);
+
+		forget();
+		expect(frame.jumpToTop).toBeNull();
 	});
 });

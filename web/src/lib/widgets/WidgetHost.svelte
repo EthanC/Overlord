@@ -82,6 +82,7 @@
 	{locked}
 	live={widget.feed ? lightStatus(status.current, realtime.state === 'open') : undefined}
 	arrivals={status.arrivals}
+	jumpToTop={status.jumpToTop}
 	settings={definition ? settingsPanel : undefined}
 	actions={definition?.headerAction ? headerAction : undefined}
 	bind:settingsOpen={configuring}

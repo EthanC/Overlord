@@ -1,5 +1,4 @@
 # pnpm settings for the web app (not a multi-package workspace).
-peerDependencyRules:
-  allowedVersions:
-    # runed (a bits-ui dependency) has not widened its optional Kit peer yet.
-    runed>@sveltejs/kit: '3'
+overrides:
+  # runed (a bits-ui dependency) accepts Kit 3 only from a later version than bits-ui takes.
+  runed>@sveltejs/kit:peer: '^2.21.0 || ^3.0.0'

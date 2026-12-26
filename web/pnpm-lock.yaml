@@ -181,6 +181,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  runed>@sveltejs/kit:peer: ^2.21.0 || ^3.0.0
+
 importers:
 
   .:
@@ -1507,7 +1510,7 @@ packages:
   runed@0.35.1:
     resolution: {integrity: sha512-2F4Q/FZzbeJTFdIS/PuOoPRSm92sA2LhzTnv6FXhCoENb3huf5+fDuNOg1LNvGOouy3u/225qxmuJvcV3IZK5Q==}
     peerDependencies:
-      '@sveltejs/kit': ^2.21.0
+      '@sveltejs/kit': ^2.21.0 || ^3.0.0
       svelte: ^5.7.0
     peerDependenciesMeta:
       '@sveltejs/kit':

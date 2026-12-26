@@ -34,6 +34,8 @@ export interface Handover {
 	paused: boolean;
 	/** The playback speed; 1 is normal. */
 	rate: number;
+	/** Whether it was told to loop, or not to; `undefined` for one that does as it does by itself. */
+	loop?: boolean;
 }
 
 interface ShowOptions extends Partial<Handover> {
@@ -63,6 +65,8 @@ class MiniPlayerState {
 	animation = $state.raw<AnimationPlayer | null>(null);
 	/** The frame and speed the animated image goes on at, for its player to take. */
 	#start = { frame: 0, rate: 1 };
+	/** Whether the item was told to loop, or not to, where it came from. */
+	#loop: boolean | undefined;
 	/** Whether it is to take the keyboard focus, which it does once (`ShowOptions.focus`). */
 	summoned = $state(false);
 	/** Where the player sits and how large it is, kept in `localStorage`. */
@@ -86,8 +90,8 @@ class MiniPlayerState {
 
 	/**
 	 * Plays item `index` of `media`, in place of what it played. A video goes on from `time`, an
-	 * animated image from `frame`, at `rate`, and it plays unless it was `paused`. Does nothing
-	 * for a still image.
+	 * animated image from `frame`, at `rate`, and it plays unless it was `paused`, over and over
+	 * or not if it was told so (`loop`). Does nothing for a still image.
 	 */
 	show(
 		media: FeedMedia[],
@@ -97,6 +101,7 @@ class MiniPlayerState {
 			frame = 0,
 			paused = false,
 			rate = 1,
+			loop,
 			postUrl,
 			revealed,
 			focus = false
@@ -124,6 +129,8 @@ class MiniPlayerState {
 						rate
 					})
 				: null;
+		if (loop !== undefined) this.player?.setLoop(loop);
+		this.#loop = loop;
 		this.animating = !paused;
 		this.animation = null;
 		this.#start = { frame, rate };
@@ -136,6 +143,7 @@ class MiniPlayerState {
 		this.animation = animation ?? null;
 		if (!animation) return;
 		animation.setRate(this.#start.rate);
+		if (this.#loop !== undefined) animation.setLoop(this.#loop);
 		animation.seek(this.#start.frame);
 	}
 
@@ -181,7 +189,7 @@ class MiniPlayerState {
 					rate: animation?.rate ?? this.#start.rate
 				};
 		this.close();
-		return handover;
+		return { ...handover, loop: this.#loop };
 	}
 
 	/** Moves or resizes it, for this visit and the next. */

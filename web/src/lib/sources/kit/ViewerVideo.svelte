@@ -77,7 +77,7 @@
 
 	const player = untrack(() => {
 		const start = mediaViewer.takeStart(index);
-		return new VideoPlayer({
+		const created = new VideoPlayer({
 			duration: video.duration,
 			live: video.live,
 			stream: video.stream,
@@ -89,6 +89,9 @@
 			rate: mediaViewer.rate,
 			trackFrames: true
 		});
+		const loop = mediaViewer.loops.get(video.url);
+		if (loop !== undefined) created.setLoop(loop);
+		return created;
 	});
 	untrack(() => onplayer(player));
 
@@ -273,7 +276,7 @@
 		src={video.url}
 		poster={video.poster}
 		preload="auto"
-		loop={video.loop}
+		loop={player.loop}
 		playsinline
 		aria-label={video.alt ?? 'Video'}
 		data-media

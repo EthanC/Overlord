@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FeedMedia } from '#lib/api/types.ts';
 import type { AnimationPlayer } from './animation.svelte.ts';
@@ -110,6 +110,26 @@ describe('miniPlayer', () => {
 		expect(miniPlayer.animating).toBe(true);
 		expect(animation.paused).toBe(false);
 		expect(miniPlayer.take().paused).toBe(true);
+	});
+
+	it('has an item loop as it does by itself, or as it was told to', () => {
+		miniPlayer.show(media, 2);
+		expect(miniPlayer.player?.loop).toBe(false);
+		expect(miniPlayer.take().loop).toBeUndefined();
+		miniPlayer.show(media, 2, { loop: true });
+		expect(miniPlayer.player?.loop).toBe(true);
+		expect(miniPlayer.take().loop).toBe(true);
+
+		const setLoop = vi.fn<(loop: boolean) => void>();
+		const animation = { frameIndex: 0, rate: 1, seek() {}, setRate() {}, setLoop };
+		const adopt = () => miniPlayer.adopt(animation as unknown as AnimationPlayer);
+		miniPlayer.show(media, 1);
+		adopt();
+		expect(setLoop).not.toHaveBeenCalled();
+		miniPlayer.show(media, 1, { loop: false });
+		adopt();
+		expect(setLoop).toHaveBeenCalledExactlyOnceWith(false);
+		expect(miniPlayer.take().loop).toBe(false);
 	});
 
 	it('holds an item of a post: not the same file of another, nor as another kind', () => {

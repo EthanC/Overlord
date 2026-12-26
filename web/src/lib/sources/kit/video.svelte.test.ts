@@ -73,6 +73,39 @@ describe('VideoPlayer', () => {
 		expect(b.paused).toBe(true);
 	});
 
+	it('loops as it is told to, which leaves the turns as they were', () => {
+		const [video, clip] = [new VideoPlayer(), new VideoPlayer({ loop: true })];
+		expect([video.loop, clip.loop]).toEqual([false, true]);
+		video.setLoop(true);
+		clip.setLoop(false);
+		expect([video.loop, clip.loop]).toEqual([true, false]);
+		attach(video, fakeVideo());
+		attach(clip, fakeVideo());
+		video.toggle();
+		clip.toggle();
+		expect(video.paused).toBe(false);
+		const other = new VideoPlayer();
+		attach(other, fakeVideo());
+		other.toggle();
+		// A video told to loop still gives way to the next; a clip told not to still does not.
+		expect(video.paused).toBe(true);
+		expect(clip.paused).toBe(false);
+	});
+
+	it('starts over from its end when it was told to loop there', () => {
+		const player = new VideoPlayer();
+		const video = fakeVideo(10);
+		attach(player, video);
+		video.currentTime = 10;
+		player.play();
+		expect(video.currentTime).toBe(10);
+		player.pause();
+		player.setLoop(true);
+		video.loop = player.loop;
+		player.play();
+		expect(video.currentTime).toBe(0);
+	});
+
 	it('leaves a looping clip out of the turns: it pauses no video, and none pauses it', () => {
 		const [video, clip] = [new VideoPlayer(), new VideoPlayer({ loop: true })];
 		attach(video, fakeVideo());

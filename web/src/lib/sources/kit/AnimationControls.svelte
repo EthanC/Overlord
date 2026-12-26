@@ -1,7 +1,7 @@
 <!--
 	The media viewer's playback controls of an animated image: play/pause (replay once it has
 	ended), one frame back and on, a seek slider with a position a frame, and the frame shown of
-	how many. `children` adds buttons after them (the speed), before the format's badge. While the
+	how many. `children` adds buttons after them (loop and speed), before the format's badge. While the
 	slider is dragged the image shows each frame it passes and playback holds; its arrow keys step
 	a frame. In a narrow panel (a phone's) the slider has a line of its own, over the rest, and in
 	the narrowest the badge gives way.
@@ -74,7 +74,7 @@
 {/snippet}
 
 <div class="@container">
-	<div class="flex flex-wrap items-center gap-2">
+	<div class="flex flex-wrap items-center gap-x-1 gap-y-2 @md:gap-x-2">
 		{@render button(`${playLabel} animation`, ontoggle, PlayIcon)}
 		{@render button('Previous frame', () => onstep(-1), StepBack, !player)}
 		{@render button('Next frame', () => onstep(1), StepForward, !player)}
@@ -101,7 +101,7 @@
 		</span>
 		{@render children?.()}
 		<span
-			class="hidden shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs font-semibold tracking-wide text-muted-foreground @2xs:block"
+			class="hidden shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs font-semibold tracking-wide text-muted-foreground @xs:block"
 		>
 			{badge}
 		</span>

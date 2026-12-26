@@ -207,6 +207,45 @@ describe('AnimationPlayer', () => {
 		expect(player.paused).toBe(true);
 	});
 
+	it('loops as its file says until told otherwise', async () => {
+		const { player } = await open();
+		expect(player.loop).toBe(true);
+		player.play();
+		await pass(450 + 10);
+		player.setLoop(false);
+		expect(player.loop).toBe(false);
+		// It plays on to its end, and stops there.
+		await pass(439);
+		expect(player.ended).toBe(false);
+		await pass(1);
+		expect(player.ended).toBe(true);
+		expect(player.frameIndex).toBe(3);
+
+		// Told to loop, it waits to be played, and then does not end.
+		player.setLoop(true);
+		await pass(1000);
+		expect(player.ended).toBe(true);
+		player.toggle();
+		expect(player.frameIndex).toBe(0);
+		await pass(450 * 5);
+		expect(player.paused).toBe(false);
+		expect(player.frameIndex).toBe(0);
+	});
+
+	it('loops a file that plays a set number of times only when told to', async () => {
+		repetitions = 1;
+		const { player } = await open();
+		expect(player.loop).toBe(false);
+		player.play();
+		await pass(450);
+		player.setLoop(true);
+		await pass(450 * 3);
+		expect(player.ended).toBe(false);
+		player.setLoop(false);
+		await pass(450);
+		expect(player.ended).toBe(true);
+	});
+
 	it('plays at the speed set, the frame shown included', async () => {
 		const { player } = await open();
 		player.setRate(2);

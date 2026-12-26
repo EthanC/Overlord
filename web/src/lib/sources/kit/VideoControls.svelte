@@ -1,9 +1,10 @@
 <!--
 	The media viewer's playback controls of a `VideoPlayer`: play/pause (replay at the end), the
 	time, a seek slider and a speaker that mutes, with a volume flyout on hover (`VolumeMenu`;
-	none for a video known to have no sound). `children` adds buttons at the end (speed and full
-	screen). The seek slider's arrow keys skip `SKIP_SECONDS`. A gallery tile has its own, fewer
-	(`GalleryVideo`). A live video has no times and nowhere to seek: it says "Live".
+	none for a video known to have no sound). `children` adds buttons at the end (loop, speed and
+	full screen). The seek slider's arrow keys skip `SKIP_SECONDS`. A gallery tile has its own,
+	fewer (`GalleryVideo`). A live video has no times and nowhere to seek: it says "Live". In a
+	narrow panel (a phone's) the time and the slider have a line of their own, over the buttons.
 -->
 <script lang="ts">
 	import Pause from '@lucide/svelte/icons/pause';
@@ -14,7 +15,6 @@
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Slider } from '#lib/components/ui/slider/index.ts';
-	import { cn } from '#lib/utils.ts';
 	import type { IconComponent } from '#lib/widgets/types.ts';
 	import { formatTime, spokenTime } from './gallery';
 	import { SKIP_SECONDS, type VideoPlayer } from './video.svelte.ts';
@@ -24,10 +24,9 @@
 		player: VideoPlayer;
 		/** Buttons after the built-in ones. */
 		children?: Snippet;
-		class?: string;
 	}
 
-	let { player, children, class: className }: Props = $props();
+	let { player, children }: Props = $props();
 
 	/** Positions of the seek slider: its value is the fraction played, in thousandths. */
 	const SEEK_STEPS = 1000;
@@ -56,34 +55,42 @@
 	</SimpleTooltip>
 {/snippet}
 
-<div class={cn('flex min-w-0 items-center gap-2', className)}>
-	{@render button(playLabel, () => player.toggle(), PlayIcon)}
-	{#if player.live}
-		<span class="shrink-0 text-muted-foreground type-figure">Live</span>
-	{:else}
-		<span class="shrink-0 text-muted-foreground type-figure" aria-hidden="true">
-			{formatTime(player.currentTime)} / {formatTime(player.duration)}
-		</span>
-	{/if}
-	<Slider
-		type="single"
-		min={0}
-		max={SEEK_STEPS}
-		step={1}
-		disabled={player.duration <= 0}
-		aria-label="Seek"
-		aria-valuetext={player.live
-			? 'Live'
-			: `${spokenTime(player.currentTime)} of ${spokenTime(player.duration)}`}
-		class="min-w-0 flex-1 not-data-disabled:cursor-pointer"
-		bind:value={
-			() => Math.round(player.progress * SEEK_STEPS),
-			(value) => player.seek((value / SEEK_STEPS) * player.duration)
-		}
-		onkeydowncapture={skipKeys}
-	/>
-	{#if player.hasAudio !== false}
-		<VolumeMenu {player} />
-	{/if}
-	{@render children?.()}
+<div class="@container">
+	<div class="flex flex-wrap items-center gap-2">
+		{@render button(playLabel, () => player.toggle(), PlayIcon)}
+		<div
+			class="order-first flex w-full items-center gap-2 @md:order-none @md:w-auto @md:min-w-0 @md:flex-1"
+		>
+			{#if player.live}
+				<span class="shrink-0 text-muted-foreground type-figure">Live</span>
+			{:else}
+				<span class="shrink-0 text-muted-foreground type-figure" aria-hidden="true">
+					{formatTime(player.currentTime)} / {formatTime(player.duration)}
+				</span>
+			{/if}
+			<Slider
+				type="single"
+				min={0}
+				max={SEEK_STEPS}
+				step={1}
+				disabled={player.duration <= 0}
+				aria-label="Seek"
+				aria-valuetext={player.live
+					? 'Live'
+					: `${spokenTime(player.currentTime)} of ${spokenTime(player.duration)}`}
+				class="min-w-0 flex-1 py-1 not-data-disabled:cursor-pointer @md:py-0"
+				bind:value={
+					() => Math.round(player.progress * SEEK_STEPS),
+					(value) => player.seek((value / SEEK_STEPS) * player.duration)
+				}
+				onkeydowncapture={skipKeys}
+			/>
+		</div>
+		<div class="ms-auto flex items-center gap-2 @md:ms-0">
+			{#if player.hasAudio !== false}
+				<VolumeMenu {player} />
+			{/if}
+			{@render children?.()}
+		</div>
+	</div>
 </div>

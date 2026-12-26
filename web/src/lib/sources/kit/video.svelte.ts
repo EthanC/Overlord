@@ -200,7 +200,7 @@ let playing: HTMLVideoElement | null = null;
  * The looping clips playing (`VideoPlayerOptions.loop`: a GIF delivered as a video). They take
  * no turn: one pauses no other video, and none pauses it.
  */
-const looping = new Set<HTMLVideoElement>();
+const clips = new Set<HTMLVideoElement>();
 /** The videos that play on under the viewer (`VideoPlayerOptions.floating`): the mini player's. */
 const floatingVideos = new WeakSet<HTMLVideoElement>();
 
@@ -215,7 +215,7 @@ function claim(video: HTMLVideoElement) {
  * player's video, which plays on under the viewer until another video starts.
  */
 export function pauseAll() {
-	for (const video of [playing, ...looping]) {
+	for (const video of [playing, ...clips]) {
 		if (video && !video.paused && !floatingVideos.has(video)) video.pause();
 	}
 }
@@ -234,7 +234,8 @@ export interface VideoPlayerOptions {
 	audio?: boolean;
 	/**
 	 * Whether it starts over when it ends (a GIF delivered as a video). Such a clip takes no part
-	 * in "one video plays at a time": starting it pauses nothing, and nothing started pauses it.
+	 * in "one video plays at a time": starting it pauses nothing, and nothing started pauses it,
+	 * whatever `setLoop` then makes of it.
 	 */
 	loop?: boolean;
 	/** Whether it plays on when the viewer opens (`pauseAll`): the mini player's video. */
@@ -279,13 +280,16 @@ export class VideoPlayer {
 	live = $state(false);
 	/** Playback speed; 1 is normal. */
 	rate = $state(1);
+	/** Whether it starts over when it ends: for the `<video>`'s own `loop`. */
+	loop = $state(false);
 	/** Whether the video has sound: `undefined` until known. Without, it shows no volume controls. */
 	hasAudio = $state<boolean | undefined>(undefined);
 
 	#autoplay: boolean;
 	#stream: boolean;
 	#audio: boolean;
-	#loop: boolean;
+	/** Whether it is a looping clip, which takes no turn. */
+	#clip: boolean;
 	#floating: boolean;
 	#startTime: number;
 	#trackFrames: boolean;
@@ -315,7 +319,8 @@ export class VideoPlayer {
 		this.live = live && this.duration === 0;
 		this.#stream = stream;
 		this.#audio = audio;
-		this.#loop = loop;
+		this.loop = loop;
+		this.#clip = loop;
 		this.#floating = floating;
 		this.rate = rate > 0 && Number.isFinite(rate) ? rate : 1;
 		this.#autoplay = autoplay;
@@ -379,7 +384,7 @@ export class VideoPlayer {
 			};
 			const offs = [
 				on(video, 'play', () => {
-					if (this.#loop) looping.add(video);
+					if (this.#clip) clips.add(video);
 					else claim(video);
 					this.started = true;
 					this.failed = false;
@@ -391,13 +396,13 @@ export class VideoPlayer {
 					if (!this.#frame) this.#frame = requestAnimationFrame(this.#follow);
 				}),
 				on(video, 'pause', () => {
-					looping.delete(video);
+					clips.delete(video);
 					this.#stopFollowing();
 					this.currentTime = this.#position(video);
 					sync();
 				}),
 				on(video, 'ended', () => {
-					looping.delete(video);
+					clips.delete(video);
 					this.#stopFollowing();
 					this.currentTime = this.#position(video);
 					sync();
@@ -474,7 +479,7 @@ export class VideoPlayer {
 				this.#stopFollowing();
 				this.#pendingSeek = undefined;
 				if (playing === video) playing = null;
-				looping.delete(video);
+				clips.delete(video);
 				floatingVideos.delete(video);
 				this.element = null;
 			};
@@ -483,6 +488,8 @@ export class VideoPlayer {
 	play() {
 		const video = untrack(() => this.element);
 		if (!video) return;
+		// At its end, where it stopped before it was told to loop: not every browser goes back.
+		if (video.loop && video.currentTime >= video.duration) video.currentTime = 0;
 		// Refused (autoplay rules) or interrupted (a pause, a new source): it stays paused.
 		video.play()?.catch(() => {});
 	}
@@ -533,6 +540,11 @@ export class VideoPlayer {
 	/** Sets the playback speed (1 is normal). */
 	setRate(rate: number) {
 		if (rate > 0 && Number.isFinite(rate)) this.rate = rate;
+	}
+
+	/** Has it start over when it ends, or stop there. One that has ended waits to be played. */
+	setLoop(loop: boolean) {
+		this.loop = loop;
 	}
 
 	/** Mutes or unmutes every video; nothing for a video without sound. */

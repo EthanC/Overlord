@@ -11,7 +11,8 @@
 	to the mini player (`mini-player.svelte.ts`) where it is and closes the viewer.
 	Arrow keys, Home/End and swipes change the item; Escape or a click beside it closes the viewer.
 	For a video or an animated image, Space or K plays and pauses, comma and full stop step a frame
-	back and on, and < and > change the speed (`SpeedMenu`, kept from one item to the next); for a
+	back and on, and < and > change the speed (`SpeedMenu`, kept from one item to the next); each
+	loops as it does by itself until told otherwise (`LoopButton`, kept for the item); for a
 	video, J and L skip back and on, M mutes (unless it has no sound) and F toggles full screen,
 	and while it plays the controls fade out until the pointer moves. The panel shows only while the mouse is
 	on the item or on the panel itself (`viewer-hover.ts`): on the space beside the item, on a
@@ -54,6 +55,7 @@
 	import { downloadMedia, imageFrameName, saveBlob, saveFrame } from './download';
 	import { concealed } from './explicit.svelte.ts';
 	import { animationBadge, isAudio, tileLabel } from './gallery';
+	import LoopButton from './LoopButton.svelte';
 	import { miniPlayer } from './mini-player.svelte.ts';
 	import SpeedMenu from './SpeedMenu.svelte';
 	import { pauseAll, SKIP_SECONDS, stepRate, type VideoPlayer } from './video.svelte.ts';
@@ -128,6 +130,8 @@
 	function adoptAnimation(url: string, next: AnimationPlayer | null | undefined) {
 		if (next) {
 			next.setRate(mediaViewer.rate);
+			const loop = mediaViewer.loops.get(url);
+			if (loop !== undefined) next.setLoop(loop);
 			if (handedFrame?.url === url) next.seek(handedFrame.frame);
 			handedFrame = null;
 		}
@@ -289,6 +293,14 @@
 		animation?.setRate(rate);
 	}
 
+	/** Has the video or animated image shown loop, or not. The others are left as they are. */
+	function setLoop(loop: boolean) {
+		if (!item) return;
+		mediaViewer.loops.set(item.url, loop);
+		player?.setLoop(loop);
+		animation?.setLoop(loop);
+	}
+
 	/** Whether `target` handles Space itself (a button, a slider, a field). */
 	const handlesSpace = (target: EventTarget | null) =>
 		target instanceof Element &&
@@ -428,7 +440,8 @@
 			time: shownVideo?.resumeTime ?? 0,
 			frame: animation?.frameIndex ?? 0,
 			paused: item.type === 'video' ? (shownVideo?.paused ?? false) : !animationPlaying,
-			rate: mediaViewer.rate
+			rate: mediaViewer.rate,
+			loop: mediaViewer.loops.get(item.url)
 		});
 		mediaViewer.close();
 	}
@@ -616,6 +629,10 @@
 			>
 				{#if player}
 					<VideoControls {player}>
+						<!-- A broadcast has no end to start over from. -->
+						{#if !player.live}
+							<LoopButton loop={player.loop} onchange={setLoop} />
+						{/if}
 						<SpeedMenu rate={player.rate} onchange={setRate} container={content} />
 						{#if canFullscreen}
 							{@const label = fullscreen ? 'Exit full screen' : 'Full screen'}
@@ -646,6 +663,7 @@
 						ontoggle={toggleAnimation}
 						onstep={stepAnimation}
 					>
+						<LoopButton loop={animation?.loop ?? false} onchange={setLoop} disabled={!animation} />
 						<SpeedMenu rate={mediaViewer.rate} onchange={setRate} container={content} />
 					</AnimationControls>
 				{:else if badge && !hidden}

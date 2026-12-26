@@ -402,7 +402,7 @@
 						src={item.url}
 						poster={item.type === 'video' ? item.poster : undefined}
 						preload="auto"
-						loop={item.type === 'video' && item.loop}
+						loop={player.loop}
 						playsinline
 						disablepictureinpicture
 						aria-label={item.alt ?? (audio ? 'Audio' : 'Video')}

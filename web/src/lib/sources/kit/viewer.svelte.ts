@@ -34,6 +34,11 @@ class MediaViewerState {
 	 * until closed.
 	 */
 	rate = $state(1);
+	/**
+	 * Which videos and animated images, by URL, were told to loop or not to, until closed: the
+	 * others do as they do by themselves. Read as an item's player is made; no state.
+	 */
+	readonly loops = new Map<string, boolean>();
 	/** Link to the post the gallery belongs to (`http(s)`), for the viewer's "Copy link" button. */
 	postUrl = $state<string | undefined>();
 	/**
@@ -47,7 +52,7 @@ class MediaViewerState {
 	 * inline, was; `postUrl` the post's link, already checked (`httpUrl`); `revealed` what has been
 	 * revealed of the gallery's explicit media where it is shown (nothing, without one). An item
 	 * the mini player plays comes back from it: it closes, and the viewer goes on from where it
-	 * was, paused if it was, at its speed.
+	 * was, paused if it was, at its speed, looping if it was told to.
 	 */
 	show(
 		media: FeedMedia[],
@@ -68,6 +73,8 @@ class MediaViewerState {
 		this.postUrl = postUrl;
 		this.revealed = revealed ?? new RevealedMedia();
 		this.rate = held?.rate ?? 1;
+		this.loops.clear();
+		if (item && held?.loop !== undefined) this.loops.set(item.url, held.loop);
 		this.open = true;
 	}
 

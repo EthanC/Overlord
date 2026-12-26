@@ -111,10 +111,12 @@ export class AnimationPlayer {
 	/** Index (from 0) of the frame shown, or being fetched to be. */
 	frameIndex = $state(0);
 	paused = $state(true);
-	/** Whether it stopped by itself, having played as often as its file asks. */
+	/** Whether it stopped by itself, having played as often as it is to. */
 	ended = $state(false);
 	/** Playback speed; 1 is normal. */
 	rate = $state(1);
+	/** Whether it plays over and over: at first, whether its file says so. */
+	loop = $state(false);
 
 	#decoder: FrameDecoder;
 	#maxSide: number;
@@ -122,8 +124,9 @@ export class AnimationPlayer {
 	/** The frame on the canvas (-1 for none) and how long it lasts, in milliseconds. */
 	#shown = -1;
 	#duration = SHORT_FRAME_MS;
-	/** How often it has started over. */
+	/** How often it has started over, and how often it may. */
 	#loops = 0;
+	#repetitions: number;
 	/** Whether it waits, playing, for `release`. */
 	#held = false;
 	/** The frames being drawn, if any: one at a time, the newest asked for next. */
@@ -139,6 +142,8 @@ export class AnimationPlayer {
 		this.src = src;
 		this.frameCount = decoder.frameCount;
 		this.#decoder = decoder;
+		this.#repetitions = decoder.repetitions;
+		this.loop = decoder.repetitions === Infinity;
 		this.#maxSide = maxSide;
 	}
 
@@ -276,6 +281,15 @@ export class AnimationPlayer {
 		if (this.#wait) this.#time();
 	}
 
+	/**
+	 * Has it play over and over, or stop at its end, whatever its file says. One that has ended
+	 * waits to be played.
+	 */
+	setLoop(loop: boolean) {
+		this.loop = loop;
+		this.#repetitions = loop ? Infinity : 0;
+	}
+
 	close() {
 		if (this.#closed) return;
 		this.#closed = true;
@@ -311,7 +325,7 @@ export class AnimationPlayer {
 			this.#wait = null;
 			due = since + this.#duration / this.rate;
 			if (this.frameIndex + 1 < this.frameCount) this.frameIndex++;
-			else if (this.#loops < this.#decoder.repetitions) {
+			else if (this.#loops < this.#repetitions) {
 				this.frameIndex = 0;
 				this.#loops++;
 			} else {

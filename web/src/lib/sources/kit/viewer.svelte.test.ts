@@ -83,9 +83,19 @@ describe('mediaViewer', () => {
 			expect(miniPlayer.open).toBe(false);
 			expect(mediaViewer.rate).toBe(0.5);
 			expect(mediaViewer.takeStart(0)).toMatchObject({ frame: 7, paused: true });
+			expect(mediaViewer.loops.size).toBe(0);
 			// Opened from its post, it starts by itself.
 			mediaViewer.show(gif, 0, { postUrl: POST });
 			expect(mediaViewer.takeStart(0)).toBeNull();
+		});
+
+		it('has what it takes back loop as it was told to, until the next gallery', () => {
+			const gif = [{ type: 'image' as const, url: 'https://example.com/b.gif' }];
+			miniPlayer.show(gif, 0, { postUrl: POST, loop: false });
+			mediaViewer.show(gif, 0, { postUrl: POST });
+			expect(mediaViewer.loops.get('https://example.com/b.gif')).toBe(false);
+			mediaViewer.show(gif, 0, { postUrl: POST });
+			expect(mediaViewer.loops.size).toBe(0);
 		});
 
 		it('leaves it playing under another item, or the same file of another post', () => {

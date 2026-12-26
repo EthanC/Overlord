@@ -2695,7 +2695,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   settings, the switch applies at once and is reverted if the save fails.
   - **The player.** `frameIndex`, `frameCount`, `paused`, `ended` and `rate` are for controls to
     read; `seek`, `stepFrame`, `setRate`, `hold` and `release` (a seek bar being dragged:
-    playback waits, though it still counts as playing) move it. One frame is decoded at a time,
+    playback waits, though it still counts as playing) move it. `loop` says whether it plays over
+    and over: at first whether its file does (one that repeats a set number of times does not, and
+    keeps that number), until `setLoop` has it play for ever or stop at its end. One frame is decoded at a time,
     and of the frames asked for meanwhile only the newest is next, so the picture follows a drag
     as fast as it can be decoded. Whoever controls an animation (the viewer, the mini player)
     passes `AnimatedImage` an `onplayer`: the player is then opened once the image has loaded,
@@ -2770,13 +2772,20 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   plays and pauses it. The wheel, a trackpad pinch or a two-finger touch
   pinch zoom it at the pointer (fitted size to 8x, eased like pictures), and dragging pans it
   while zoomed (kept on screen). Its
-  controls (play/pause, time, seek, volume, playback speed, full screen) top the floating
-  panel, which floats over the video, as over a picture. The speaker button mutes and
+  controls (play/pause, time, seek, volume, loop, playback speed, full screen) top the floating
+  panel, which floats over the video, as over a picture; in a panel narrower than 28rem (a
+  container query) the time and the seek slider take a line of their own over the rest. The speaker button mutes and
   unmutes; pointing at it (or keyboard focus on it) shows a flyout above it with the volume
   and a vertical slider (`kit/VolumeMenu.svelte`, part of the panel, so Tab reaches the
   slider). The speed menu (`kit/SpeedMenu.svelte`, 0.25x to 2x, rendered inside the viewer so
   it also shows in full screen) sets `mediaViewer.rate`, which carries from one video or
-  animated image to the next and resets to 1x when the viewer opens. Keys: Space or K play/pause, J/L skip 5 s,
+  animated image to the next and resets to 1x when the viewer opens. The loop button
+  (`kit/LoopButton.svelte`, before the speed menu; a toggle named "Loop", its icon crossed out
+  while off) says whether the item starts over when it ends. Untouched, each does as it does by
+  itself (a looping clip loops, another video ends, an animated image goes by its file); what a
+  press makes of it is that item's alone, by URL in `mediaViewer.loops`, until the viewer closes.
+  It changes nothing of whose turn it is to play (`VideoPlayerOptions.loop`), and a live
+  broadcast, which has no end, has none. Keys: Space or K play/pause, J/L skip 5 s,
   `,`/`.` pause and step one frame back and on (`VideoPlayer.stepFrame`: the frame's length is
   measured from the frames presented, `requestVideoFrameCallback`, else 30 fps is assumed; a
   held key's repeats wait for the frame being sought, so it steps through every frame no faster
@@ -2803,17 +2812,17 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   CORS fails, with a toast. Pop out (`picture-in-picture-2`, after Save frame; or P) hands a
   video or an animated image that shows (not one blurred, nor one that failed) to the mini
   player, which goes on from the same position, at the same speed, playing or paused as it
-  was, and closes the viewer (see "Mini player"). An animated image has a row of controls too
+  was, looping or not if it was told to, and closes the viewer (see "Mini player"). An animated image has a row of controls too
   (`kit/AnimationControls.svelte`, the panel then as wide as a video's): play/pause (Replay once
   it has ended), previous and next frame (each pauses it, round the ends), a seek slider with a
   position a frame, the frame shown of how many ("12 / 40": no times, and the number Save frame
-  names the file by), the speed menu and the format's badge. Dragging the slider shows each
+  names the file by), the loop button, the speed menu and the format's badge. Dragging the slider shows each
   frame it passes, playback held until it is let go. Its keys are Space or K, `,`/`.` (a held
   key's repeats wait for the frame being decoded, so none is skipped), `<`/`>` and P, and the
   arrow keys on the slider step a frame. While its player is being opened only play/pause works
   and the count is "– / –"; one that has none gets play/pause and the badge, centred. In a panel
   narrower than 28rem (a container query) the slider takes a line of its own over the rest, and
-  under 18rem the badge gives way. A floating panel at the bottom centre holds these controls,
+  under 20rem the badge gives way. A floating panel at the bottom centre holds these controls,
   the description (alt text) and the thumbnails (videos marked with a play glyph). While a
   picture or video is zoomed in, the panel, previous/next, Download, Save frame and Copy link fade out (only Close stays; the
   viewer keeps the focus a hidden control had), and they return once it is zoomed all the way
@@ -2848,8 +2857,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   preloaded when idle, like the viewer. It holds one item at a time, plays until it is closed
   and is gone after a reload.
   - **Getting there.** The viewer's Pop out (or P; see "Media viewer") hands over the item it
-    shows: `miniPlayer.show(media, index, { time, frame, paused, rate, postUrl, revealed, focus })`
-    (`time` is a video's position, `frame` an animated image's, whose player the mini player
+    shows: `miniPlayer.show(media, index, { time, frame, paused, rate, loop, postUrl, revealed, focus })`
+    (`loop` only if the viewer's loop button was used, `time` is a video's position, `frame` an animated image's, whose player the mini player
     takes from its picture: `adopt`).
     Each hand-over makes a new `<video>`, so a broadcast buffers again for a second or two; a
     live one starts at its live edge (`VideoPlayer.resumeTime` is 0 for it). A Space's row
@@ -2857,7 +2866,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     link to its post in its place) opens the whole gallery again at the item, and the viewer
     takes it back where it is: `mediaViewer.show` asks `miniPlayer.holds(item, postUrl)` (the
     same file, as sound alone or not, of the same post: the demo's clips are in many posts)
-    and `take()`s its position, its speed and whether it was paused, which closes the mini
+    and `take()`s its position, its speed, its loop and whether it was paused, which closes the mini
     player. Opening the viewer from the item's own tile does the same.
   - **Playing.** Its video is `floating` (`VideoPlayerOptions`): the viewer's `pauseAll` leaves
     it, so a Space plays on under the viewer. A video started anywhere else still pauses it,

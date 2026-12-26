@@ -11,6 +11,7 @@ import type {
 	FeedItemsPage,
 	FeedItemsQuery,
 	FeedList,
+	FeedPost,
 	FeedProfile,
 	LayoutUpdate,
 	SourceMeta,
@@ -163,7 +164,12 @@ export function createApi(fetcher: Fetch = (input, init) => fetch(input, init)) 
 		 * Someone's profile: `path` is that of the name rested on (`profilePath`,
 		 * `kit/profile.ts`: `/profiles/<resolver>/<handle>`).
 		 */
-		profile: (path: string, signal?: AbortSignal) => call<FeedProfile>('GET', path, { signal })
+		profile: (path: string, signal?: AbortSignal) => call<FeedProfile>('GET', path, { signal }),
+		/**
+		 * The post a reply is to: `path` is that of the line rested on (`postPath`,
+		 * `kit/parent-post.ts`: `/posts/<resolver>?url=<its link>`).
+		 */
+		post: (path: string, signal?: AbortSignal) => call<FeedPost>('GET', path, { signal })
 	};
 }
 

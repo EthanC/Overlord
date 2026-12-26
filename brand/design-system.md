@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.19 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.18), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.20 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.19), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -225,6 +225,9 @@ Figures close to the line or under it:
   is 18.46, `muted-foreground` 6.55 and a link's `info` 5.25 (light); 14.62, 6.73 and 6.33
   (dark); 16.17, 7.45 and 7.00 (Obsidian). `dim-foreground` is not used on it: the month an
   account was made is what the card was opened for, not what Overlord reports at rest.
+- **A parent post preview** (`kit/PostPreview`, since 0.20) is on `popover` too, with a post's
+  own roles: its age and its poll's total are `dim-foreground`, 4.72 there (light), 4.98 (dark)
+  and 5.51 (Obsidian). A poll's figures on its rows are 4.90, 4.68 and 5.43 at the least.
 
 **Rules of use** are the style guide's ("Colour", rules 1 to 5). For code they come to this:
 
@@ -532,6 +535,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText`, `PostText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place.) Since 0.11, `PostText` is a post's text and a quoted post's, and shows the translation its source sent in the text's place, in the text's own type, while the dashboard's "Translate Posts" is on (the guide's "Translations", **decided** 2026-12-22); nothing is set under it. Since 0.17, a link in the text is `text-info` (the guide's "Semantic colours", **decided** in kind 2026-12-25), underlined only while pointed at, in a list row's description too. A post that came with a translation has `TranslateButton` at the end of its author line: a shadcn `Button` (`variant="ghost"`, `size="icon-xs"`, as a quoted post's "open" button) with lucide's `languages` in `text-muted-foreground`, the same whichever text shows, in a `SimpleTooltip` that reads "Translated from Japanese · Show original" or "Show translation". No new token, no colour, no label, no motion |
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
 | Profile previews | `ProfilePreview` | Since 0.19, resting on a person's name or an `@mention` opens a card with their profile (the guide's "Profile previews", **decided** in kind 2026-12-25; drawing *proposed*): a shadcn `HoverCard` 20 rem wide without padding, `popover` on its own ring and shadow. The banner is `aspect-3/1` on `muted`, the plain band where there is none; the avatar 56 px over its lower edge in a `ring-4 ring-popover`; the name `font-semibold`, the handle and the location `text-xs text-muted-foreground`, the bio `text-sm` at most six lines, the month `type-figure`, the counts `type-figure text-foreground` before their `text-xs` words. A failed lookup is a `type-report` line. No new token, role or type style |
+| Parent post previews | `PostPreview` | Since 0.20, resting on the "Replying to" line above a post opens a card with the post replied to (the guide's "Parent post previews", **decided** in kind 2026-12-25; drawing *proposed*): the profile preview's card (`HoverPreviewCard`, shared), 24 rem wide, `px-4 py-3`, as tall as the room at most and scrolling past it. A 36 px avatar beside the name (`font-semibold`), the handle (`text-xs text-muted-foreground`) and the `Timestamp`; then `PostText`, `Gallery` and `PollResults` as in a post, `gap-2` apart. A failed lookup, or a post with none of those, is a `type-report` line. No new token, role or type style |
 | Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground`. Since 0.18, a metric's count (`RollingCount`) rolls when it is updated, while the dashboard animates new items |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
@@ -807,6 +811,8 @@ maker started as written ("Start the plan", 2026-12-14).
 - [ ] **The profile preview** (0.19): when it opens and closes, the card's width and order, the
       avatar's ring, the counts as figures and the three lines for a failed lookup are the
       build's. See the style guide's "Decisions needed".
+- [ ] **The parent post preview** (0.20): the card's width, its place and side, its scrolling and
+      its four lines are the build's. See the style guide's "Decisions needed".
 - [ ] **The 10 px tags** (`TermsInput`'s joiner, the gallery's badge, a user badge's tag):
       `type-label`, or left.
 - [ ] **The check in `pnpm verify`.**
@@ -841,6 +847,11 @@ maker started as written ("Start the plan", 2026-12-14).
   rate limited (the last two by rewriting what the server sent the browser), by the keyboard,
   in a 340 px window and by touch. Its contrast is computed, not observed. No screen reader
   was listened to. Forced colours, Firefox and Safari were not looked at.
+- The parent post preview was looked at likewise with the demo's posts and X's: in the three
+  themes, loading, with a gallery, an explicit picture and a poll, taller than its room,
+  unavailable and rate limited (what the server sent rewritten for most), by the keyboard and in a
+  390 px window. Its contrast is computed, not observed. No screen reader was listened to. Touch,
+  forced colours, Firefox and Safari were not looked at.
 - Contrast is computed from the hex values, not observed, and not on the second monitor or an
   OLED panel.
 - The sheet is a mock-up: its widget is drawn by hand from the roles, not rendered by the app.
@@ -875,5 +886,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.17 | 2026-12-25 | A link in a post's text or a list row's description is `info` in place of an underline (`kit/RichSpans`), its contrast computed on the three themes. No new token, role or type style. |
 | 0.18 | 2026-12-25 | A count in a post's metrics row rolls when it is updated (`kit/RollingCount`), over the dashboard's `arrival_ms`, while "Animate New Items" is on. No new token, role or type style. |
 | 0.19 | 2026-12-25 | Resting on a person's name or an `@mention` in a post previews their profile (`kit/ProfilePreview`): a card with shadcn's `HoverCard`, a 27th primitive, opened by Overlord's own rules, its contrast computed on the three themes. `popover` with the popover's motion. No new token, role or type style. |
+| 0.20 | 2026-12-25 | Resting on the "Replying to" line above a post previews the post replied to (`kit/PostPreview`), in the card the profile preview is drawn in (now `kit/HoverPreviewCard`), its contrast computed on the three themes. No new primitive, token, role or type style. |
 
 **Sign-off:** none yet.

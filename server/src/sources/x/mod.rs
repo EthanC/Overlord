@@ -31,6 +31,7 @@ mod home;
 mod image;
 mod kept;
 pub mod pace;
+pub mod parent;
 mod places;
 pub mod post;
 pub mod profile;
@@ -58,6 +59,7 @@ use tokio::sync::OnceCell;
 
 pub use home::{HomeTimeline, XHomeSource};
 pub use pace::{Budget, Pacer, Queue};
+pub use parent::XPosts;
 pub use post::{XMetrics, XPost};
 pub use profile::XProfiles;
 pub use search::XSearchSource;
@@ -71,7 +73,7 @@ use kept::{Kept, Known};
 use crate::{
     config::Secret,
     python::{PyModuleHandle, PyRuntime},
-    sources::{FeedProfile, StockQuote, stock_symbol},
+    sources::{FeedPost, FeedProfile, StockQuote, stock_symbol},
 };
 
 const BRIDGE: &str = include_str!("bridge.py");
@@ -107,6 +109,14 @@ const PROFILE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROFILE_KEPT: Duration = Duration::from_secs(15 * 60);
 /// The most accounts it is kept of.
 const MAX_PROFILES_KEPT: usize = 500;
+/// A post by its id is one request, which the preview of a parent post waits
+/// for.
+const POST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long such a post is kept: many posts reply to the same one, and its
+/// text does not change.
+const POST_KEPT: Duration = Duration::from_secs(15 * 60);
+/// The most such posts kept.
+const MAX_POSTS_KEPT: usize = 500;
 
 /// The tab of X's search results to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +244,19 @@ pub enum ProfileOutcome {
     },
 }
 
+/// A post asked for by its id.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PostOutcome {
+    Post(Box<FeedPost>),
+    /// X shows no post by the id: deleted, or its author's account is
+    /// protected, suspended or gone.
+    Missing,
+    /// X's rate limit holds the account, for about `retry_after` if known.
+    RateLimited {
+        retry_after: Option<Duration>,
+    },
+}
+
 /// What the X sources ask of X. [`TwscrapeApi`] is the real one; tests use a
 /// fake. Each method fails when X cannot be asked at all: no cookies, a
 /// rejected session, twscrape missing, a network error.
@@ -261,6 +284,10 @@ pub trait XApi: Send + Sync + 'static {
     /// Who the account with `handle` is ([`profile`]): what a profile
     /// preview shows, asked when it opens.
     async fn profile(&self, handle: &str) -> anyhow::Result<ProfileOutcome>;
+
+    /// The post with `id` ([`parent`]): what the preview of the post another
+    /// one replies to shows, asked when it opens.
+    async fn post(&self, id: &str) -> anyhow::Result<PostOutcome>;
 
     /// Paces the feeds that refresh as often as X allows ([`pace`]). The
     /// methods above tell it what X says of its rate limits: the budget that
@@ -291,6 +318,8 @@ pub struct TwscrapeApi {
     stocks: Kept<StockOutcome>,
     /// Who accounts are ([`PROFILE_KEPT`]), by handle in lowercase.
     profiles: Kept<ProfileOutcome>,
+    /// The posts asked for by their id ([`POST_KEPT`]), by it.
+    parents: Kept<PostOutcome>,
 }
 
 struct Bridge {
@@ -310,6 +339,7 @@ impl TwscrapeApi {
             streams: Mutex::default(),
             stocks: Kept::new(STOCK_KEPT, MAX_STOCKS_KEPT),
             profiles: Kept::new(PROFILE_KEPT, MAX_PROFILES_KEPT),
+            parents: Kept::new(POST_KEPT, MAX_POSTS_KEPT),
         }
     }
 
@@ -539,6 +569,38 @@ impl XApi for TwscrapeApi {
         Ok(outcome)
     }
 
+    async fn post(&self, id: &str) -> anyhow::Result<PostOutcome> {
+        if !parent::is_id(id) {
+            return Ok(PostOutcome::Missing);
+        }
+        let known = |known| match known {
+            Known::Answer(outcome) => outcome,
+            Known::Held(wait) => PostOutcome::RateLimited {
+                retry_after: Some(wait),
+            },
+        };
+        if let Some(kept) = self.parents.known(id) {
+            return Ok(known(kept));
+        }
+        let _asking = self.parents.turn().await;
+        // Another card may have asked the same while this one waited.
+        if let Some(kept) = self.parents.known(id) {
+            return Ok(known(kept));
+        }
+        let request = json!({ "id": id });
+        let doing = "asking X for a post";
+        let reply = self.ask("post", &request, POST_TIMEOUT, doing).await?;
+        let outcome = read_post_reply(&reply)?;
+        match &outcome {
+            PostOutcome::RateLimited { retry_after } => self.parents.hold(*retry_after),
+            // That X shows no such post is kept too.
+            PostOutcome::Post(_) | PostOutcome::Missing => {
+                self.parents.keep(id.to_owned(), outcome.clone());
+            }
+        }
+        Ok(outcome)
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -576,7 +638,7 @@ async fn prepare_dir(dir: &std::path::Path) -> anyhow::Result<()> {
         .with_context(|| format!("creating {}", dir.display()))
 }
 
-/// What `bridge.py`'s `search` and `home` return.
+/// What `bridge.py`'s `search`, `home` and `post` return.
 #[derive(Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum SearchReply {
@@ -728,6 +790,17 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
         )),
         SearchReply::Unauthorized { message } => Err(rejected(message)),
     }
+}
+
+/// Reads `bridge.py`'s reply to `post`: a search that found that post, or none.
+fn read_post_reply(reply: &str) -> anyhow::Result<PostOutcome> {
+    Ok(match read_search_reply(reply)?.0 {
+        SearchOutcome::Tweets(tweets) => match tweets.first().and_then(parent::post) {
+            Some(post) => PostOutcome::Post(Box::new(post)),
+            None => PostOutcome::Missing,
+        },
+        SearchOutcome::RateLimited { retry_after } => PostOutcome::RateLimited { retry_after },
+    })
 }
 
 /// What `bridge.py`'s `trends` returns.
@@ -2082,6 +2155,98 @@ async def calls(args):
             })
         );
         script(json!({ "cards": {} })).await;
+
+        // A post by its id, for the preview of a parent post, with what
+        // twscrape leaves out of it: the author's label, X's translation and
+        // the rest of its poll.
+        script(json!({
+            "authors": {"950": 901},
+            "labels": {"901": {"label": {
+                "userLabelType": "BusinessLabel",
+                "description": "Initech",
+                "badge": {"url": "https://pbs.twimg.com/initech_bigger.jpg"}
+            }}},
+            "quotes": {"950": 951},
+            "translations": {"950": {
+                "is_available": true,
+                "data": {"translation": "Which one?", "source_language": "ja", "destination_language": "en"}
+            }},
+            "cards": {"950": {"name": "poll2choice_images", "binding_values": [
+                binding("choice1_label", text("A")),
+                binding("choice1_count", text("1")),
+                binding("choice1_image_original", image("https://pbs.twimg.com/card_img/950/a")),
+                binding("choice2_label", text("B")),
+                binding("choice2_count", text("1")),
+                binding("end_datetime_utc", text("2026-12-23T09:09:45Z"))
+            ]}},
+            "details": {"952": "gone", "953": "no account", "954": "broken"},
+            "accounts": [{ "active": true, "lock_seconds": 240, "queue": "TweetDetail" }]
+        }))
+        .await;
+        let ask_post = async |id: Value| {
+            let request = json!({ "id": id }).to_string();
+            runtime.call(&bridge, "post", request, WAIT).await
+        };
+        let reply = ask_post(json!("950")).await.unwrap();
+        let PostOutcome::Post(post) = read_post_reply(&reply).unwrap() else {
+            panic!("expected a post");
+        };
+        let told = serde_json::to_value(&post).unwrap();
+        assert_eq!(told["body"], "post 950");
+        assert_eq!(told["published_at"], "2026-12-01T10:30:00Z");
+        assert_eq!(told["author"]["handle"], "user901");
+        assert_eq!(told["author"]["badges"][0]["label"], "Initech");
+        assert_eq!(told["translation"]["text"], "Which one?");
+        assert_eq!(told["poll"]["ends_at"], "2026-12-23T09:09:45Z");
+        assert_eq!(
+            told["poll"]["options"][0]["image"]["url"],
+            "https://pbs.twimg.com/card_img/950/a?name=orig"
+        );
+        assert_eq!(told.get("quote"), None);
+        assert_eq!(details().await, [json!(950)]);
+        // It is remembered, for the post around it too, as is one looked up
+        // for such a post.
+        script(json!({ "pages": [[940]], "quotes": {"940": 941, "941": 950} })).await;
+        assert_eq!(ask_post(json!("950")).await.unwrap(), reply);
+        assert_eq!(nested(search(1, None).await), json!({"940": "post 950"}));
+        assert_eq!(details().await, [] as [Value; 0]);
+        ask_post(json!("300")).await.unwrap();
+        assert_eq!(details().await, [] as [Value; 0]);
+        // One X does not show is asked for again.
+        script(json!({ "quotes": {} })).await;
+        for _ in 0..2 {
+            let reply = ask_post(json!("952")).await.unwrap();
+            assert_eq!(read_post_reply(&reply).unwrap(), PostOutcome::Missing);
+        }
+        assert_eq!(details().await, [json!(952), json!(952)]);
+        // What twscrape cannot read is a failure, and X's limit is one that
+        // ends.
+        assert!(ask_post(json!("954")).await.is_err());
+        let reply = ask_post(json!("953")).await.unwrap();
+        let PostOutcome::RateLimited { retry_after } = read_post_reply(&reply).unwrap() else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((230..=240).contains(&wait), "{wait}");
+        // What is no id is not asked about.
+        script(json!({})).await;
+        for odd in [
+            json!("ada"),
+            json!("../1"),
+            json!(""),
+            json!("²"),
+            json!("123456789012345678901"),
+            json!(7),
+        ] {
+            let reply = ask_post(odd).await.unwrap();
+            assert_eq!(read_post_reply(&reply).unwrap(), PostOutcome::Missing);
+        }
+        assert_eq!(calls().await, json!([]));
+        script(json!({
+            "accounts": [], "cards": {}, "translations": {}, "authors": {}, "labels": {},
+            "quotes": {}, "details": {}
+        }))
+        .await;
 
         // X's translation of a post's text is read off the page, where X
         // sent one: of a post, of the post it quotes, and of the post that

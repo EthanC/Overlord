@@ -110,6 +110,34 @@ pub async fn get(db: &PgPool, feed_id: Uuid, external_id: &str) -> sqlx::Result<
     }))
 }
 
+/// An item of any of the user's feeds stored under `external_id`, whose payload
+/// says it is at `url`: the one read last, when several feeds hold it.
+/// `None` without one.
+pub async fn by_url(
+    db: &PgPool,
+    user_id: Uuid,
+    external_id: &str,
+    url: &str,
+) -> sqlx::Result<Option<NewItem>> {
+    let row: Option<(DateTime<Utc>, Value)> = sqlx::query_as(
+        "SELECT i.published_at, i.payload
+         FROM feeds f JOIN feed_items i ON i.feed_id = f.id
+         WHERE f.user_id = $1 AND i.external_id = $2 AND i.payload->>'url' = $3
+         ORDER BY i.updated_at DESC
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(external_id)
+    .bind(url)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(published_at, payload)| NewItem {
+        external_id: external_id.to_owned(),
+        published_at,
+        payload,
+    }))
+}
+
 /// The order of a feed: by `published_at`, then `id`, both descending.
 fn newest_first(a: &FeedItem, b: &FeedItem) -> std::cmp::Ordering {
     b.published_at.cmp(&a.published_at).then(b.id.cmp(&a.id))

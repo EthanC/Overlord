@@ -20,15 +20,15 @@ use common::{call, dashboard_id, eventually, setup, watch_feeds};
 use overlord::{
     models::FeedState,
     sources::{
-        FeedImage, FeedProfile, FeedUser, MAX_CHECK_TEXT, SourceRegistry, StockQuote,
+        FeedImage, FeedPost, FeedProfile, FeedUser, MAX_CHECK_TEXT, SourceRegistry, StockQuote,
         x::{
-            Budget, HomeRequest, HomeTimeline, Pacer, Product, ProfileOutcome, Queue,
+            Budget, HomeRequest, HomeTimeline, Pacer, PostOutcome, Product, ProfileOutcome, Queue,
             SearchOutcome, SearchRequest, States, StatesRequest, StockOutcome, StreamOutcome,
             Trend, TrendCategory, TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource,
-            XProfiles, XSearchSource, XStocks, XStreams, XTrendsSource, post, profile, stock,
-            stream,
+            XPosts, XProfiles, XSearchSource, XStocks, XStreams, XTrendsSource, parent, post,
+            profile, stock, stream,
             trends::{TrendMetadata, TrendUrl},
-            tweet::{Stock, TextLink, Translation, Tweet, User},
+            tweet::{Stock, TextLink, Translation, Tweet, User, UserRef},
         },
     },
     state::AppState,
@@ -60,6 +60,9 @@ struct FakeX {
     /// Who accounts are, by handle; X shows no other.
     profiles: Mutex<HashMap<String, ProfileOutcome>>,
     profile_requests: Mutex<Vec<String>>,
+    /// Posts by their id; X shows no other.
+    posts: Mutex<HashMap<String, PostOutcome>>,
+    post_requests: Mutex<Vec<String>>,
     /// Paces the feeds on auto, without jitter. X's rate limits are told to
     /// it by the test, not by the replies.
     pacer: Pacer,
@@ -158,6 +161,12 @@ impl XApi for FakeX {
             .unwrap_or(ProfileOutcome::Missing))
     }
 
+    async fn post(&self, id: &str) -> anyhow::Result<PostOutcome> {
+        self.post_requests.lock().unwrap().push(id.into());
+        let posts = self.posts.lock().unwrap();
+        Ok(posts.get(id).cloned().unwrap_or(PostOutcome::Missing))
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -171,6 +180,7 @@ fn registry(x: &Arc<FakeX>) -> SourceRegistry {
     registry.register_media(stream::RESOLVER, XStreams::new(x.clone()));
     registry.register_stocks(stock::RESOLVER, XStocks::new(x.clone()));
     registry.register_profiles(profile::RESOLVER, XProfiles::new(x.clone()));
+    registry.register_posts(parent::RESOLVER, XPosts::new(x.clone()));
     registry
 }
 
@@ -1281,6 +1291,120 @@ async fn a_profile_preview_asks_x_who_an_account_is(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_parent_post_is_read_from_the_users_feeds_before_x_is_asked(pool: PgPool) {
+    // A feed that holds a reply and the post it replies to.
+    let mut reply = tweet(101, 1, 0);
+    reply.in_reply_to_tweet_id_str = Some("100".into());
+    reply.in_reply_to_user = Some(UserRef {
+        username: "ada".into(),
+        displayname: "Ada".into(),
+        ..UserRef::default()
+    });
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(vec![reply, tweet(100, 0, 7)]))]);
+    let asked = FeedPost {
+        author: FeedUser::new("Grace").handle("grace"),
+        published_at: Some(Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap()),
+        body: Some("Asked for.".into()),
+        translation: None,
+        media: Vec::new(),
+        poll: None,
+        url: Some("https://x.com/grace/status/90".into()),
+    };
+    *x.posts.lock().unwrap() = HashMap::from([
+        ("90".to_owned(), PostOutcome::Post(Box::new(asked))),
+        (
+            "91".to_owned(),
+            PostOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(90)),
+            },
+        ),
+    ]);
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "rust" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(polled(&x, 1).await);
+    assert!(is_ok(&state, feed_id).await);
+    let path = |url: &str| format!("/api/v1/posts/x?url={}", url.replace(':', "%3A"));
+    let get = async |url: &str| {
+        let request = Request::get(path(url)).body(Body::empty()).unwrap();
+        app.clone().oneshot(request).await.unwrap()
+    };
+
+    // The reply's own link finds it, as it was last read, without its counts.
+    let stored = items(&app, feed_id).await;
+    let link = stored[0]["payload"]["reply"]["url"].as_str().unwrap();
+    assert_eq!(link, "https://x.com/ada/status/100");
+    let response = get(link).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let (_, body) = call(&app, "GET", &path(link), None).await;
+    assert_eq!(body["author"]["handle"], "ada");
+    assert_eq!(body["published_at"], "2026-12-01T12:00:00Z");
+    assert_eq!(body["body"], "post 100");
+    assert_eq!(body["url"], link);
+    assert_eq!(body.get("metrics"), None);
+    assert!(x.post_requests.lock().unwrap().is_empty());
+
+    // X is asked for one that no feed holds.
+    let (status, body) = call(&app, "GET", &path("https://x.com/grace/status/90"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({
+            "author": {"name": "Grace", "handle": "grace"},
+            "published_at": "2026-12-01T09:00:00Z",
+            "body": "Asked for.",
+            "url": "https://x.com/grace/status/90"
+        })
+    );
+
+    // X's rate limit, and a post X does not show.
+    let response = get("https://x.com/grace/status/91").await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "90");
+    let (status, body) = call(&app, "GET", &path("https://x.com/grace/status/92"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    assert_eq!(*x.post_requests.lock().unwrap(), ["90", "91", "92"]);
+
+    // What another user's feeds hold is theirs: X is asked instead.
+    let stranger = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone-else')")
+        .bind(stranger)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE feeds SET user_id = $1 WHERE id = $2")
+        .bind(stranger)
+        .bind(feed_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(get(link).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(x.post_requests.lock().unwrap().last().unwrap(), "100");
+
+    // X is asked nothing about what is no link of a post of X's.
+    let long = format!("https://x.com/{}/status/1", "a".repeat(600));
+    for url in [
+        "https://example.com/ada/status/100",
+        "https://x.com/ada",
+        "http://127.0.0.1:8080/api/v1/health",
+        "",
+        &long,
+    ] {
+        let (status, _) = call(&app, "GET", &path(url), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{url}");
+    }
+    let (status, _) = call(&app, "GET", "/api/v1/posts/nope?url=a", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = call(&app, "GET", "/api/v1/posts/x", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], "bad_request");
+    assert_eq!(x.post_requests.lock().unwrap().len(), 4);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
 async fn a_stock_card_asks_x_what_its_asset_trades_at(pool: PgPool) {
     // A post whose cashtags X knows assets by is stored with the first's card,
     // and with nothing of what it trades at.
@@ -1846,4 +1970,33 @@ async fn x_live_profile() {
     assert_eq!(outcome, ProfileOutcome::Missing);
     let outcome = api.profile("rustlang").await.unwrap();
     assert!(matches!(outcome, ProfileOutcome::Profile(_)), "{outcome:?}");
+}
+
+/// A post by its id, read through the real twscrape with the account in
+/// `X_COOKIES` (see [`x_live_search`]): one request. Run it by hand:
+/// `cargo test --test x x_live_post -- --ignored --nocapture`
+/// (`X_LIVE_POST` sets the post's id).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_post() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    // The first post there is.
+    let id = std::env::var("X_LIVE_POST").unwrap_or_else(|_| "20".to_owned());
+
+    let asked = std::time::Instant::now();
+    let outcome = api.post(&id).await.unwrap();
+    println!("asked X, {} ms", asked.elapsed().as_millis());
+    let PostOutcome::Post(post) = outcome else {
+        panic!("X told of no post {id}: {outcome:?}");
+    };
+    println!("{}", serde_json::to_string_pretty(&post).unwrap());
+    assert!(post.author.handle.is_some() && post.published_at.is_some());
+
+    let asked = std::time::Instant::now();
+    assert_eq!(api.post(&id).await.unwrap(), PostOutcome::Post(post));
+    println!("kept, {} ms", asked.elapsed().as_millis());
 }

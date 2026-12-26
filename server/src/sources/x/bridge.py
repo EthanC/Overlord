@@ -159,6 +159,11 @@ MAX_SYMBOL = 12
 PROFILE_QUEUE = "UserByScreenName"
 # The longest handle asked about.
 MAX_HANDLE = 15
+# X's operation for a post by its id (`tweet_details_raw`), which names its
+# queue: the posts that quoted posts quote are asked for on it, too.
+POST_QUEUE = "TweetDetail"
+# The most digits of a post's id: a 64-bit number.
+MAX_ID_DIGITS = 20
 
 _api = None
 # One request at a time: a second one would find the account busy.
@@ -167,9 +172,9 @@ _lock = None
 # (`_labelled`) where a page told it, or None for an account X would not show),
 # oldest first.
 _profiles = {}
-# Post id -> (monotonic time stored, the post as `_bare` gives it with X's
-# translation of it, its author's label, what is disclosed about it and who
-# is tagged in its media (see `_nested_quotes`), or None for one X would not show or twscrape could not read), oldest first.
+# Post id -> (monotonic time stored, a post asked for by its id as `_look_up`
+# gives it, or None for one X would not show or twscrape could not read),
+# oldest first.
 _quotes = {}
 # Space id -> (monotonic time stored, `(info, host)` as `_space` gives them,
 # or None for one X would not show), oldest first.
@@ -527,6 +532,38 @@ def _known(handle: str):
         if profile and profile["username"].lower() == wanted:
             return profile if time.monotonic() - stored <= PROFILE_TTL else None
     return None
+
+
+async def post(args: str) -> str:
+    """The post `id`, in a reply like `search`'s: `tweets` holds it alone, as
+    `_bare` gives it, or nothing when X shows no such post (deleted, or by an
+    account that is protected, suspended or gone). Beside it are X's
+    `translations`, its author's label (`affiliations`) and what twscrape
+    leaves out of its poll (`polls`). One request, unless it was asked for
+    lately, here or for the post around it (`_nested_quotes`). One remembered
+    as not to be had is asked for again: what failed then may have been the
+    request. The id must be digits."""
+    from twscrape import NoAccountError
+
+    id = json.loads(args)["id"]
+    kept = None
+    plain = isinstance(id, str) and id.isascii() and id.isdigit()
+    if plain and len(id) <= MAX_ID_DIGITS:
+        async with _lock:
+            entry = _quotes.get(id)
+            if entry is None or entry[1] is None or time.monotonic() - entry[0] > QUOTE_TTL:
+                try:
+                    entry = await _look_up(id)
+                except NoAccountError:
+                    return json.dumps(await _unavailable(POST_QUEUE))
+            kept = entry[1]
+    reply = {"status": "ok", "tweets": [], "budget": _budgets.get(POST_QUEUE)}
+    if kept:
+        reply["tweets"].append(kept["post"])
+        reply["translations"] = {id: kept["translation"]} if kept["translation"] else {}
+        reply["affiliations"] = {kept["author"]: kept["label"]} if kept["label"] else {}
+        reply["polls"] = {id: kept["poll"]} if kept["poll"] else {}
+    return json.dumps(reply, default=_json_default)
 
 
 async def trends(args: str) -> str:
@@ -994,7 +1031,6 @@ async def _nested_quotes(
     disclosed about the post, which joins `disclosures` (by post id), and who
     is tagged in its media, which joins `tagged` (by post id)."""
     from twscrape import NoAccountError
-    from twscrape.models import parse_tweet
 
     ids = []
     for tweet in tweets.values():
@@ -1016,40 +1052,61 @@ async def _nested_quotes(
                 continue
             lookups += 1
             try:
-                # `tweet_details` (twscrape 0.21.1), keeping X's reply for
-                # what the model leaves out.
-                reply = await _api.tweet_details_raw(int(id))
-                tweet = parse_tweet(reply, int(id)) if reply else None
-                raw = reply.json() if tweet else None
-                translation = _translations(raw).get(id) if tweet else None
-                author = tweet.user.id_str if tweet and tweet.user else None
-                label = _affiliations(raw).get(author) if author else None
-                disclosure = _disclosures(raw).get(id) if tweet else None
-                people = _tagged(raw).get(id) if tweet else None
+                entry = await _look_up(id)
             except NoAccountError:
                 can_ask = False
                 continue
             except Exception:
-                tweet = None
-            labelled = (author, label) if tweet and label else None
-            kept = (_bare(tweet), translation, labelled, disclosure, people) if tweet else None
-            entry = _keep(_quotes, MAX_QUOTES, id, kept)
-        if entry[1] is not None:
-            found[id], translation, labelled, disclosure, people = entry[1]
-            if translation:
-                translations[id] = translation
-            if labelled:
-                affiliations.setdefault(*labelled)
-            if disclosure:
-                disclosures[id] = disclosure
-            if people:
-                tagged[id] = people
+                entry = _keep(_quotes, MAX_QUOTES, id, None)
+        kept = entry[1]
+        if kept is not None:
+            found[id] = kept["post"]
+            if kept["translation"]:
+                translations[id] = kept["translation"]
+            if kept["label"]:
+                affiliations.setdefault(kept["author"], kept["label"])
+            if kept["disclosure"]:
+                disclosures[id] = kept["disclosure"]
+            if kept["tagged"]:
+                tagged[id] = kept["tagged"]
     return found
+
+
+async def _look_up(id: str):
+    """Asks X for the post `id`, one request, and remembers it (`_quotes`):
+    the entry of what it found, a dict of the `post` as `_bare` gives it, its
+    `author` (a user id) and, each None without one, what twscrape's model
+    leaves out of it: X's `translation`, the author's `label`, the
+    `disclosure`, who is `tagged` in its media and the rest of its `poll`
+    (`_poll`). The entry of None for one X does not show. Raises what
+    twscrape does, and then remembers nothing."""
+    from twscrape.models import parse_tweet
+
+    # `tweet_details` (twscrape 0.21.1), keeping X's reply for what the model
+    # leaves out.
+    reply = await _api.tweet_details_raw(int(id))
+    tweet = parse_tweet(reply, int(id)) if reply else None
+    kept = None
+    if tweet:
+        raw = reply.json()
+        author = tweet.user.id_str if tweet.user else None
+        polls = (_poll(card) for post, card in _cards(raw) if post == id)
+        kept = {
+            "post": _bare(tweet),
+            "author": author,
+            "translation": _translations(raw).get(id),
+            "label": _affiliations(raw).get(author) if author else None,
+            "disclosure": _disclosures(raw).get(id),
+            "tagged": _tagged(raw).get(id),
+            "poll": next((poll for poll in polls if poll), None),
+        }
+    return _keep(_quotes, MAX_QUOTES, id, kept)
 
 
 def _bare(tweet) -> dict:
     """`tweet` as `Tweet.dict()` gives it, without the posts it quotes and
-    reposts: as a post inside a quoted post it shows neither."""
+    reposts: as a post inside a quoted post, or one previewed alone, it shows
+    neither."""
     post = tweet.dict()
     post["quotedTweet"] = post["retweetedTweet"] = None
     return post

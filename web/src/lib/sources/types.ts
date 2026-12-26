@@ -75,6 +75,12 @@ export interface SourceDefinition<P = unknown> {
 	 * their profile (`kit/ProfilePreview.svelte`). No name does without it.
 	 */
 	profiles?: string;
+	/**
+	 * The name of the server's resolver that tells the posts its items reply to
+	 * (`PostResolver` in `server/src/sources/parent.rs`): resting on the "Replying to" line
+	 * above one then previews that post (`kit/PostPreview.svelte`). It previews none without it.
+	 */
+	posts?: string;
 }
 
 /** The `rowHeight` of a source that gives none: a short item of `GenericItem`'s. */

@@ -905,6 +905,45 @@ async fn tells_who_a_demo_author_is(pool: PgPool) {
     }
 }
 
+/// The previews of the posts that demo posts reply to ask the demo's resolver, which makes
+/// one up from its link alone: the same each time.
+#[sqlx::test]
+async fn tells_what_a_demo_post_replies_to(pool: PgPool) {
+    let (_, app) = setup(pool, common::registry()).await;
+    let path = |id: u32| {
+        format!("/api/v1/posts/demo?url=https%3A%2F%2Fexample.com%2F%40graceloop%2Fposts%2F{id}")
+    };
+    let mut told = 0;
+    for id in 1_797_000_000..1_797_000_020 {
+        let (status, post) = call(&app, "GET", &path(id), None).await;
+        assert_eq!(call(&app, "GET", &path(id), None).await.1, post);
+        // Some are not to be had.
+        if status == StatusCode::NOT_FOUND {
+            continue;
+        }
+        assert_eq!(status, StatusCode::OK, "{post}");
+        assert_eq!(post["author"]["handle"], "graceloop");
+        assert_eq!(
+            post["url"],
+            format!("https://example.com/@graceloop/posts/{id}")
+        );
+        assert!(post["published_at"].is_string());
+        told += 1;
+    }
+    assert!((10..20).contains(&told), "{told} of 20");
+
+    for path in [
+        path(7),
+        "/api/v1/posts/demo?url=https%3A%2F%2Fexample.com%2F%40graceloop".into(),
+        "/api/v1/posts/nope?url=https%3A%2F%2Fexample.com%2F%40graceloop%2Fposts%2F1797000000"
+            .into(),
+    ] {
+        let (status, body) = call(&app, "GET", &path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+}
+
 /// Layouts are in the cells of one grid: 24 rows and, from the left, as many columns as
 /// the widest screen shows.
 #[sqlx::test]

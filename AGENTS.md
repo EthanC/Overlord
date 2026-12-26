@@ -134,21 +134,23 @@ server/                      Rust crate `overlord` (lib + bin)
                              handler changes a dashboard or its widgets; media.rs: where media
                              a source resolves on demand plays from now; stocks.rs: what the
                              asset of a stock card trades at now; profiles.rs: who the person
-                             of a profile preview is
+                             of a profile preview is; posts.rs: the post a reply is to
   src/realtime/              Hub and the WS protocol
   src/sources/               Source trait, registry, config schema, supervisor, kit types
                              (rich text, media, translation.rs: a text's translation,
                              list.rs: list items), resolve.rs (media
                              a source resolves when it is played), stock.rs (a traded asset an
                              item names, and who tells its price), profile.rs (the profile of a
-                             person an item names, and who tells it), sources
+                             person an item names, and who tells it), parent.rs (the post an item
+                             replies to, and who tells it), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
                              often a feed on auto is), stream.rs (where a broadcast plays from),
                              image.rs (the size a picture is asked of X at: the original),
                              stock.rs (the asset a cashtag names, and what X says it trades at),
-                             profile.rs (an account as a profile preview shows it), kept.rs (X's
-                             answers to what cards ask, kept for a while)
+                             profile.rs (an account as a profile preview shows it), parent.rs (a
+                             post as a parent post preview shows it), kept.rs (X's answers to what
+                             cards ask, kept for a while)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -1013,6 +1015,22 @@ Rules for source authors:
   `@mention` in a text has a preview when it is a span whose text is `@handle` alone and whose
   `link` ends in that handle (`mentionOf`, `kit/rich-text.ts`), so give a mention a span of its
   own, linked to the profile's page.
+- **The posts that replies are to are told by a `PostResolver`** (`sources/parent.rs`), asked when
+  a reader rests on a "Replying to" line (see "Parent post previews" under
+  [Front-end behaviour](#front-end-behaviour-worth-knowing)). A payload holds only the parent's
+  link (`FeedReply.url`), which the card asks by. Register the resolver in
+  `SourceRegistry::builtin` (`registry.register_posts(name, resolver)`) and name it in the
+  source's web definition (`posts: '<name>'`). Its `external_id(url)` reads the post's
+  `external_id` out of the link, or `None` for a link that is not one of its posts', which is
+  then a 404: the link comes from a URL anyone on the network can type, so it is parsed and
+  never fetched. The route looks for an item of that id and link (`url` in its payload) among
+  the user's own feeds first (`db::items::by_url`) and reads its payload as a `FeedPost`
+  (`FeedPost::stored`: an `author`, `body`, `translation`, `media`, `poll` and `url`, under the
+  names `Post` reads, and the item's `published_at`), so a source whose payload names them so
+  tells its stored posts for nothing. Only else is `post(url)` asked, which answers
+  `Posted::Post(Box<FeedPost>)`, `Posted::Nothing` (404: deleted, or not shown) or
+  `Posted::Busy { retry_after }` (a rate limit: 503); a resolver that asks upstream keeps each
+  answer for a while.
 - **Links to the post and its author are optional.** Put the post's page in a `url` field
   (`http(s)`) and the author's profile in the author's `url` (`FeedUser.url`, or a field of the
   same name in your own author type). The web app drops anything but `http(s)`. With a post
@@ -1071,7 +1089,8 @@ them as `options`. `x_search` has `highlight_matches`; it, `x_home` and the demo
 
 A definition's `profiles` names the resolver that tells the profiles of the people in its
 posts (`x` for `x_search` and `x_home`, `demo` for the demo). It is no option: names have a
-preview in every feed widget showing such a source, and in none without it.
+preview in every feed widget showing such a source, and in none without it. Its `posts` names
+the resolver that tells the posts its items reply to, likewise (the same three sources).
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
@@ -1302,7 +1321,11 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   unless the account is among the profiles kept in memory for a day, and keeps what it learns
   there; or `rate_limited` and `unauthorized`. The handle must be one (letters, digits and
   `_`, 15 at most). `known_profile({handle})` looks among those kept alone: it asks X nothing
-  and does not wait for the lock. One lock serializes searches, home timelines, trends and these, since one account serves one request
+  and does not wait for the lock. `post({id})` returns the post
+  with that id in a reply like `search`'s: `"tweets"` holds it alone, or nothing when X shows
+  none, beside its `"translations"`, its author's `"affiliations"` and its `"polls"`. It is looked up as the posts that
+  quoted posts quote are (`_look_up`, `TweetDetail`) and shares their memory of a day, but one
+  not to be had is asked for again; or `rate_limited` and `unauthorized`. The id must be digits. One lock serializes searches, home timelines, trends and these, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1334,7 +1357,9 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   and for stock cards `stock(symbol) -> StockOutcome` (`Quote(StockQuote)`, `Missing` or
   `RateLimited`; see "Stock cards" below),
   and for profile previews `profile(handle) -> ProfileOutcome` (`Profile(FeedProfile)`, `Missing` or
-  `RateLimited`; see "Profile previews" below).
+  `RateLimited`; see "Profile previews" below),
+  and for parent post previews `post(id) -> PostOutcome` (`Post(Box<FeedPost>)`, `Missing` or
+  `RateLimited`; see "Parent posts" below).
   `TwscrapeApi` is the real one, created once in `SourceRegistry::builtin` and
   shared by every X source; `tests/x.rs` runs the source against a fake, with no Python.
   Its calls take turns (`turn`, a tokio mutex held for each call into `bridge.py`), in the
@@ -1598,12 +1623,21 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   under way), else one `UserByScreenName` request, of which X allows 150 in 15 minutes
   (measured on 2026-12-25), apart from every limit the feeds poll on. So a count may be up to
   a day old. Past the limit the route answers 503 until it resets, for the accounts not known.
+- **Parent posts** (`x/parent.rs`). `GET /api/v1/posts/x?url=https://x.com/<handle>/status/<id>`
+  reaches the `x` post resolver (`XPosts`). `status_id` reads the id out of the link (that
+  form alone, the id digits), which is the `external_id` of X's items, so a parent that is in
+  one of the user's feeds is told from there, its poll's votes as last read. Else
+  `XApi::post` asks the bridge's `post`, one `TweetDetail` request, and `parent::post` maps the
+  answer as a feed's posts are (`x/post.rs`). `TwscrapeApi` keeps it for 15 minutes
+  (`POST_KEPT`, 500 posts at most, "no such post" too). Nested quoted posts are looked up on the
+  same queue, so previews can use up what those need for a window; what the feeds poll on is
+  counted apart. Past the limit the route answers 503 until it resets.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
   `Post` a matcher of the feed's `match_terms` (`highlight`). `x_search` and `x_home` give
   each widget `stock_cards` ("Show stock cards", on by default), passed to `Post` as `stocks`.
-  Both name the `x` profile resolver (`profiles: 'x'`).
+  Both name the `x` profile and post resolvers (`profiles: 'x'`, `posts: 'x'`).
   Both have their threads merged (`threads`): a self-reply's `reply.url` and its parent's
   `url` are the same string, `https://x.com/<handle>/status/<id>` with the author's handle as
   X spells it (twscrape makes the one, `reply` in `x/post.rs` the other; a test there holds
@@ -1757,6 +1791,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `GET /media/{resolver}/{key}` | | 302 to where the media plays from now (`Location`, an `https` address; `no-store`, and no `Referer` goes with it): a video whose address does not last has this path as its URL (see "Media whose address does not last" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver or a key there is none of, or nothing to play; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /stocks/{resolver}/{symbol}` | | `StockQuote {price?, currency?, change_percent?, points?, logo?}`: what the asset of a stock card trades at now (`no-store`), asked by the card when it is shown (see "A traded asset an item names" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a symbol that can be none, or an asset nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /profiles/{resolver}/{handle}` | | `FeedProfile {user, banner?, bio?, location?, joined_at?, following?, followers?}`: the person a profile preview is of (`no-store`), asked by the card as it opens (see "The profiles of the people in posts" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a handle that can be none, or a person nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
+| `GET /posts/{resolver}` | `?url=` (at most 512 bytes) | `FeedPost {author, published_at?, body?, translation?, media?, poll?, url?}`: the post a reply is to, by its link (`no-store`), asked by the card as it opens (see "The posts that replies are to" under [Recipe: add a data source](#recipe-add-a-data-source)); from the user's stored items if one is it, else from the resolver. 404 for a resolver there is none of, a link that is not one of its posts', or a post nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /ws` | | WebSocket upgrade |
 
 - **Grid.** A dashboard has one grid, the same for every screen: 24 rows (`GRID_ROWS`), which
@@ -2406,7 +2441,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   (`ViewableAvatar`, as a post author's does). The line is not an `<a>`, so that link can
   sit in it: with the line's own `url`, a click elsewhere on it opens that (`postLink`, so not
   the post below it; `hover:bg-muted`), and the icon becomes a ghost icon button linking there
-  ("Open parent post", "Open repost"), the keyboard's way to it.
+  ("Open parent post", "Open repost"), the keyboard's way to it. Resting on a reply's line
+  previews the parent post (see "Parent post previews").
 - **Quoted posts.** `sources/kit/QuotedPost.svelte` shows an item's `quote` as a bordered card
   (`rounded-lg border-border`, an `<article>` named "Quoted post by …") inside the item, below
   its text and gallery and above its metrics and note: a 20 px avatar, the author's name and
@@ -2546,9 +2582,12 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     by" line and those tagged in media; in a quoted post and a translation alike. Not an avatar
     (a click opens the picture), a badge (`[data-badges]`, which has its tooltip), a List widget
     or the card itself.
-  - **When.** `kit/profile-preview.svelte.ts` has the rules (`ProfilePreviewState`, one a page:
-    `profilePreview`), and a name has only an attachment with a few listeners,
-    `{@attach preview(() => person)}` (`useProfilePreview`, which reads the resolver
+  - **When.** `kit/hover-preview.svelte.ts` has the rules, for this card and the parent post's
+    (`HoverPreviewState`, one a page: `hoverPreview`, so one card of either kind shows at a
+    time), and `kit/HoverPreviewCard.svelte` is the card both are drawn in. A name has only an
+    attachment with a few listeners,
+    `{@attach preview(() => person)}` (`useProfilePreview` in `kit/profile-preview.svelte.ts`,
+    which reads the resolver
     `FeedWidget` provides with `provideProfiles`; about 4 µs a name). It opens after 500 ms
     (`OPEN_DELAY_MS`) on a `pointermove`, never on `pointerenter`: rows slide in under a still
     pointer all the time, and must open nothing and ask upstream nothing. So Bits UI's own
@@ -2560,9 +2599,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     `IntersectionObserver`) or the page; dismissed, it stays closed until the name is come to
     again. The person is read when the name is pointed at, so a post whose counts are updated
     keeps its card.
-  - **The profile.** `kit/profiles.svelte.ts` (`profiles`) asks
-    `GET /profiles/<resolver>/<handle>` (`api.profile`) as the card opens, keeps up to 200
-    answers and asks again for one older than 5 minutes (`PROFILE_FRESH_MS`), showing the old one
+  - **The profile.** `kit/answers.svelte.ts` (`Answers`, one for each kind of card: `profiles`)
+    asks `GET /profiles/<resolver>/<handle>` (`api.profile`) as the card opens, keeps up to 200
+    answers and asks again for one older than 5 minutes (`FRESH_MS`), showing the old one
     meanwhile. `feedProfile` (`kit/profile.ts`) reads the answer. Until it comes, the card
     shows what the post knows of them (the name, badges and avatar; only the handle of a
     mention) and still `Skeleton`s in the places of the rest. A lookup that fails leaves that
@@ -2576,6 +2615,30 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     lines. It is a `tooltip` to a screen reader (`role`, and the name's `aria-describedby`
     while it is open): it never takes the focus, and holds nothing the profile's own page,
     which the name links to, does not. Its links and the bio's work with the pointer.
+- **Parent post previews.** Resting the pointer on the "Replying to" line above a post opens a
+  card (`sources/kit/PostPreview.svelte`) with the post replied to: the author's avatar, name,
+  badges and handle, the post's age, its text, gallery and poll results, and nothing else (no
+  counts, quoted post, link preview or stock card). It has no setting; which feeds have it is
+  the source's say (`posts` in its definition), and a line without a link has none.
+  - **When.** By the profile preview's rules (`hoverPreview`). The target is the whole line, all
+    that its hover fills (avatars and button too), but for the name in it, which previews the
+    person: an event is the innermost target's that has something to preview. The line carries
+    `{@attach previewPost(() => context)}` (`usePostPreview`, `kit/post-preview.svelte.ts`,
+    which reads the resolver `FeedWidget` provides with `providePosts`), and so does its "Open
+    parent post" button for the keyboard's focus alone (`keyboard`), since focus on the name
+    opens the profile. The card opens beside the line either way (`anchor`).
+  - **The post.** `parentPosts` (`kit/answers.svelte.ts`) asks `GET /posts/<resolver>?url=`
+    (`api.post`, `postPath`) and keeps answers as it does profiles; `feedPost`
+    (`kit/parent-post.ts`) reads one, its text cut at `MAX_QUOTE_TEXT`. Until it comes, the card
+    shows the person the line names and still `Skeleton`s. A lookup that fails leaves that and
+    one `type-report` line: "Post unavailable." (404), "The post could not be loaded." or the
+    rate limit's. A post with nothing the card shows (a link's card alone) says "No text, media
+    or poll."
+  - **The card.** 24rem wide, no taller than the room it has: it opens above the line where
+    there are less than 400 px below and more above, and a taller post scrolls inside it. The
+    gallery and poll are the feed's own (originals, explicit items hidden until clicked), and
+    the text follows the dashboard's "Translate Posts" with no button. A click on the card opens
+    the post (`postLink`); opening the media viewer from it closes the card.
 - **Badges.** `sources/kit/UserBadges.svelte` shows an author's badges after their name, inside
   the profile link (so its accessible name reads "Ada Byte Verified @adabyte"), in posts (16 px)
   and quoted posts (14 px). An icon takes its tone's colour: `check` and `shield` are filled with
@@ -2805,7 +2868,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
 - **Demo media.** About one demo post (and quoted post) in five with a gallery has one to four
   other demo authors tagged in it (`tagged` in `demo.rs`). About one demo post (and quoted post) in six with a gallery says "Made with
   AI", and one in twelve of all "Paid partnership" or "Parody" (`disclosures` in `demo.rs`).
-  About one demo post in eight carries a note (context, a content warning or a dispute), about one in four replies to one to four other demo authors and about one in six
+  About one demo post in eight carries a note (context, a content warning or a dispute), about one in four replies to one to four other demo authors (each such reply links to a made-up post from 5 minutes to 3 days older, told by the `demo` post resolver, `DemoPosts` in `demo.rs`: the same post for the same link, one in five a poll, a third of the rest with a gallery, one in eight unavailable) and about one in six
   was reposted by one to three of them, about one in six goes on the post before it as a
   thread (`goes_on` in `demo.rs`: by the same author, a reply to that very post, never after
   a repost; about one post in eight starts a thread and a thread goes on about every other

@@ -366,6 +366,9 @@ mod tests {
         async fn profile(&self, _: &str) -> anyhow::Result<super::super::ProfileOutcome> {
             unreachable!()
         }
+        async fn post(&self, _: &str) -> anyhow::Result<super::super::PostOutcome> {
+            unreachable!()
+        }
         fn pacer(&self) -> &super::super::Pacer {
             unreachable!()
         }

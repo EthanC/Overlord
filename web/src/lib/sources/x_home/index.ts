@@ -13,5 +13,6 @@ export default defineSource<XPost>({
 	rowHeight: POST_ROW_HEIGHT,
 	options: [STOCK_CARDS],
 	threads: true,
-	profiles: 'x'
+	profiles: 'x',
+	posts: 'x'
 });

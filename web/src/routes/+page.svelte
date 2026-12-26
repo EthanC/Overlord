@@ -1,13 +1,15 @@
 <script lang="ts" module>
+	import { hoverPreview } from '#lib/sources/kit/hover-preview.svelte.ts';
 	import { loadMiniPlayer, miniPlayer } from '#lib/sources/kit/mini-player.svelte.ts';
-	import { loadProfilePreview, profilePreview } from '#lib/sources/kit/profile-preview.svelte.ts';
+	import { loadPostPreview } from '#lib/sources/kit/post-preview.svelte.ts';
+	import { loadProfilePreview } from '#lib/sources/kit/profile-preview.svelte.ts';
 	import { loadMediaViewer, mediaViewer } from '#lib/sources/kit/viewer.svelte.ts';
 	import { loadWidgetSettings } from '#lib/widgets/WidgetHost.svelte';
 
 	// The add-widget menu, the dashboard and widget settings, the media viewer, the mini player
-	// and the profile previews (and the form controls only they use) load on demand, keeping
-	// them out of the code the dashboard needs to first render. They are fetched once the page
-	// is idle.
+	// and the previews of profiles and parent posts (and the form controls only they use) load on
+	// demand, keeping them out of the code the dashboard needs to first render. They are fetched
+	// once the page is idle.
 	const loadAddWidgetMenu = () => import('#lib/components/AddWidgetMenu.svelte');
 	const loadDashboardSettings = () => import('#lib/sidebar/DashboardSettings.svelte');
 
@@ -18,6 +20,7 @@
 		void loadMediaViewer();
 		void loadMiniPlayer();
 		void loadProfilePreview();
+		void loadPostPreview();
 	}
 </script>
 
@@ -294,9 +297,14 @@
 	{/await}
 {/if}
 
-{#if profilePreview.shown}
-	<!-- Opened by a person's name in a post; one card serves the page. -->
+{#if hoverPreview.shown?.kind === 'profile'}
+	<!-- Opened by a person's name in a post, or by the "Replying to" line above one; one card of
+	     either kind serves the page. -->
 	{#await loadProfilePreview() then { default: ProfilePreview }}
 		<ProfilePreview />
+	{/await}
+{:else if hoverPreview.shown?.kind === 'post'}
+	{#await loadPostPreview() then { default: PostPreview }}
+		<PostPreview />
 	{/await}
 {/if}

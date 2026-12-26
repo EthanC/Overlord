@@ -36,7 +36,8 @@
 //! ([`goes_on`]): by the same author, as a reply to that very post, which the
 //! web app shows as one post. About one text in six opens by mentioning other
 //! authors ([`mention`]); who each author is, for the preview of their
-//! profile, [`DemoProfiles`] tells.
+//! profile, [`DemoProfiles`] tells. What a post replies to, for the preview of
+//! it, [`DemoPosts`] makes up.
 
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -51,10 +52,10 @@ use ts_rs::TS;
 use super::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedDisclosure,
     FeedDisclosureKind, FeedImage, FeedLinkPreview, FeedListItem, FeedMedia, FeedNote,
-    FeedNoteTone, FeedPoll, FeedPollOption, FeedProfile, FeedQuote, FeedQuoteKind,
+    FeedNoteTone, FeedPoll, FeedPollOption, FeedPost, FeedProfile, FeedQuote, FeedQuoteKind,
     FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText, FeedTranslation,
-    FeedUser, FeedVideo, MAX_MEDIA, NewItem, ProfileResolver, Profiled, Quoted, Source, SourceMeta,
-    SourceOutput, StockQuote, StockResolver,
+    FeedUser, FeedVideo, MAX_MEDIA, NewItem, PostResolver, Posted, ProfileResolver, Profiled,
+    Quoted, Source, SourceMeta, SourceOutput, StockQuote, StockResolver,
 };
 
 pub struct DemoSource;
@@ -1181,14 +1182,24 @@ fn poll_end(published_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
     }
 }
 
-/// For about one post in eight: a question (the post's text) and its poll's
-/// results, from the demo [`POLLS`]. Most give each option's votes and the
-/// total; some only the options' votes, a few no votes at all. A poll that
-/// pictures its options gives each a generated square picture.
+/// For about one post in eight: a question and its poll's results
+/// ([`poll_results`]), its voting going as [`poll_end`] says.
 fn poll(published_at: DateTime<Utc>) -> Option<(&'static str, FeedPoll)> {
     if fastrand::u8(..8) != 0 {
         return None;
     }
+    let (question, mut poll) = poll_results();
+    if let Some(end) = poll_end(published_at) {
+        poll = poll.ends_at(end);
+    }
+    Some((question, poll))
+}
+
+/// A question (the post's text) and its poll's results, from the demo
+/// [`POLLS`]. Most give each option's votes and the total; some only the
+/// options' votes, a few no votes at all. A poll that pictures its options
+/// gives each a generated square picture. No end time.
+fn poll_results() -> (&'static str, FeedPoll) {
     let (question, choices, pictures) = POLLS[fastrand::usize(..POLLS.len())];
     let counted = fastrand::u8(..10) != 0;
     let pictured = match pictures {
@@ -1217,10 +1228,7 @@ fn poll(published_at: DateTime<Utc>) -> Option<(&'static str, FeedPoll)> {
         let total = poll.options.iter().filter_map(|o| o.votes).sum();
         poll = poll.total_votes(total);
     }
-    if let Some(end) = poll_end(published_at) {
-        poll = poll.ends_at(end);
-    }
-    Some((question, poll))
+    (question, poll)
 }
 
 /// A few more votes on a `poll` that is still open at `now`, kept in its total.
@@ -1336,9 +1344,12 @@ fn other_authors(author: usize, count: usize) -> Vec<FeedUser> {
     others.into_iter().take(count).map(author_user).collect()
 }
 
-/// For about one post in four, by `author` (an index into [`AUTHORS`]): a reply to
-/// one other author, sometimes to two to four.
-fn reply(author: usize) -> Option<FeedReply> {
+/// For about one post in four, by `author` (an index into [`AUTHORS`]) and
+/// published at `published_at`: a reply to one other author, sometimes to two
+/// to four. It links to an earlier post of the first (5 minutes to 3 days
+/// before), which no feed holds: its number is when it was published, in
+/// seconds, which is what [`DemoPosts`] makes it up from.
+fn reply(author: usize, published_at: DateTime<Utc>) -> Option<FeedReply> {
     if fastrand::u8(..4) != 0 {
         return None;
     }
@@ -1347,7 +1358,10 @@ fn reply(author: usize) -> Option<FeedReply> {
         6..=7 => 2,
         _ => fastrand::usize(3..=4),
     };
-    Some(FeedReply::new(other_authors(author, count)))
+    let to = other_authors(author, count);
+    let handle = to.first()?.handle.clone()?;
+    let parent = published_at.timestamp() - fastrand::i64(5 * 60..=3 * 24 * 60 * 60);
+    Some(FeedReply::new(to).url(post_url(&handle, parent)))
 }
 
 /// For about one post in six, by `author`: reposted by one other author,
@@ -1782,6 +1796,97 @@ impl ProfileResolver for DemoProfiles {
     }
 }
 
+/// The name [`DemoPosts`] is registered under.
+pub const POSTS: &str = "demo";
+
+/// The lowest number of a post that tells when it was published ([`reply`]),
+/// in seconds: 1 January 2020. The posts of a feed count up from 1.
+const FIRST_TIME: i64 = 1_577_836_800;
+
+/// The author (an index into [`AUTHORS`]) and the number of the post at `url`,
+/// a link as [`post_url`] makes one.
+fn post_at(url: &str) -> Option<(usize, u32)> {
+    let (handle, id) = url
+        .strip_prefix("https://example.com/@")?
+        .split_once("/posts/")?;
+    let author = AUTHORS.iter().position(|author| author.1 == handle)?;
+    let plain = !id.is_empty() && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit());
+    Some((author, plain.then(|| id.parse().ok())??))
+}
+
+/// The post at `url` that a post replies to: made up from its number, so the
+/// same each time. About one in three has a gallery (one in four of those no
+/// text), one in five asks a poll that was open for a day, and one text in
+/// ten is in another language, translated. About one in eight is not to be
+/// had, nor is one whose number tells no time: a post of a feed that no longer
+/// holds it.
+fn parent_post(url: &str) -> Option<FeedPost> {
+    let (author, id) = post_at(url)?;
+    let published_at = DateTime::from_timestamp(i64::from(id), 0)?;
+    if published_at.timestamp() < FIRST_TIME {
+        return None;
+    }
+    // The helpers above draw from the thread's generator: it is set for this
+    // post, and back again so that nothing else repeats itself.
+    let before = fastrand::get_seed();
+    // Spread out, since seeds next to each other start out alike.
+    let seed = u64::from(id) * AUTHORS.len() as u64 + author as u64;
+    fastrand::seed(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let post = (fastrand::u8(..8) != 0).then(|| {
+        let mut post = FeedPost {
+            author: author_user(author),
+            published_at: Some(published_at),
+            body: None,
+            translation: None,
+            media: Vec::new(),
+            poll: None,
+            url: Some(url.to_owned()),
+        };
+        if fastrand::u8(..5) == 0 {
+            let (question, poll) = poll_results();
+            post.body = Some(question.into());
+            post.poll = Some(poll.ends_at(published_at + chrono::Duration::days(1)));
+            return post;
+        }
+        if fastrand::u8(..3) == 0 {
+            post.media = gallery();
+        }
+        if post.media.is_empty() || fastrand::u8(..4) != 0 {
+            (post.body, post.translation) = match foreign() {
+                Some((text, translation)) => (Some(text), Some(translation)),
+                None => (Some(mention(author, body())), None),
+            };
+        }
+        post
+    });
+    fastrand::seed(before);
+    post
+}
+
+/// Tells the posts that the demo's posts reply to ([`parent_post`]). One that
+/// another of a thread goes on is in the feed itself, and never asked for here
+/// while it is.
+pub struct DemoPosts;
+
+#[async_trait]
+impl PostResolver for DemoPosts {
+    fn external_id(&self, url: &str) -> Option<String> {
+        post_at(url).map(|(_, id)| external_id(id))
+    }
+
+    async fn post(&self, url: &str) -> anyhow::Result<Posted> {
+        Ok(match parent_post(url) {
+            Some(post) => Posted::Post(Box::new(post)),
+            None => Posted::Nothing,
+        })
+    }
+}
+
+/// What a feed stores post `n` under.
+fn external_id(n: impl std::fmt::Display) -> String {
+    format!("demo-{n}")
+}
+
 /// The post that the one after `last` goes on as a thread, if it does: about
 /// one post in eight starts a thread, and a thread goes on about every other
 /// time, up to [`MAX_THREAD`] posts. So about one post in six goes on another.
@@ -1815,7 +1920,7 @@ fn generate_after(
             None,
             Some(FeedReply::new([author_user(author)]).url(post_url(handle, parent.n))),
         ),
-        None => (repost(author), reply(author)),
+        None => (repost(author), reply(author, published_at)),
     };
     let next = repost.is_none().then_some(Last {
         author,
@@ -1895,7 +2000,7 @@ fn generate_after(
         },
     };
     let item = NewItem {
-        external_id: format!("demo-{n}"),
+        external_id: external_id(n),
         published_at,
         payload: serde_json::to_value(&post).expect("DemoPost serializes"),
     };
@@ -2244,7 +2349,93 @@ mod tests {
 
     #[test]
     fn some_posts_reply_to_other_authors() {
-        check_named_authors(|author| reply(author).map(|reply| reply.to), 300..700, 4);
+        let now = Utc::now();
+        check_named_authors(
+            |author| reply(author, now).map(|reply| reply.to),
+            300..700,
+            4,
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reply_links_to_a_post_made_up_the_same_each_time() {
+        let now = Utc::now();
+        let replies = (0..4000).filter_map(|n| reply(n % AUTHORS.len(), now));
+        let (mut posts, mut missing) = (Vec::new(), 0);
+        for reply in replies {
+            let url = reply.url.unwrap();
+            let id = DemoPosts.external_id(&url).unwrap();
+            assert!(url.ends_with(&id.replace("demo-", "/posts/")), "{url}");
+            let post = match DemoPosts.post(&url).await.unwrap() {
+                Posted::Post(post) => post,
+                Posted::Nothing => {
+                    missing += 1;
+                    continue;
+                }
+                busy => panic!("{busy:?}"),
+            };
+            assert_eq!(parent_post(&url).as_ref(), Some(&*post));
+            // It is by the first it replies to, and came before the reply.
+            assert_eq!(post.author, reply.to[0]);
+            assert_eq!(post.url, Some(url));
+            let age = now - post.published_at.unwrap();
+            assert!((300..=3 * 86_400).contains(&age.num_seconds()), "{age}");
+            assert!(post.body.is_some() || !post.media.is_empty());
+            posts.push(post);
+        }
+        let total = posts.len() + missing;
+        let share = |count: usize| count * 100 / total;
+        assert!((8..18).contains(&share(missing)), "{missing} of {total}");
+        let count = |test: fn(&FeedPost) -> bool| posts.iter().filter(|post| test(post)).count();
+        assert!((10..26).contains(&share(count(|post| post.poll.is_some()))));
+        assert!((14..34).contains(&share(count(|post| !post.media.is_empty()))));
+        assert!(count(|post| post.body.is_none()) > 0);
+        assert!(count(|post| post.translation.is_some()) > 0);
+
+        // Making one up leaves the generator as it was.
+        fastrand::seed(7);
+        let next = fastrand::u64(..);
+        fastrand::seed(7);
+        parent_post(posts[0].url.as_deref().unwrap());
+        assert_eq!(fastrand::u64(..), next);
+    }
+
+    #[test]
+    fn only_the_link_of_a_demo_post_is_one() {
+        let handle = AUTHORS[1].1;
+        assert_eq!(post_at(&post_url(handle, 7)), Some((1, 7)));
+        // A feed's own post that it no longer holds is gone.
+        assert_eq!(parent_post(&post_url(handle, 7)), None);
+        for url in [
+            String::new(),
+            profile_url(handle),
+            post_url("nobody", 7),
+            post_url(handle, ""),
+            post_url(handle, "07"),
+            post_url(handle, "-7"),
+            post_url(handle, "7/x"),
+            post_url(handle, "99999999999"),
+            post_url(handle, 7).replace("example.com", "example.org"),
+        ] {
+            assert_eq!(post_at(&url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_stored_post_reads_as_one_by_itself() {
+        for n in 1..200 {
+            let (item, post) = generate(n, Utc::now());
+            let at = item.published_at;
+            let told = FeedPost::stored(item).unwrap();
+            assert_eq!(told.author.name, post.author.name);
+            assert_eq!(told.author.badges, post.author.badges);
+            assert_eq!(told.published_at, Some(at));
+            assert_eq!(told.body, post.body);
+            assert_eq!(told.translation, post.translation);
+            assert_eq!(told.media, post.media);
+            assert_eq!(told.poll, post.poll);
+            assert_eq!(told.url, post.url);
+        }
     }
 
     #[test]
@@ -2267,12 +2458,13 @@ mod tests {
         for pair in posts.windows(2) {
             let (older, newer) = (&pair[0], &pair[1]);
             let parent = newer.reply.as_ref().and_then(|reply| reply.url.as_ref());
-            if parent.is_none() {
+            // Any other reply is to a post that is not in the feed.
+            if parent.is_none() || parent != older.url.as_ref() {
+                assert!(parent.is_none_or(|url| posts.iter().all(|p| p.url.as_ref() != Some(url))));
                 lengths.push(length);
                 length = 1;
                 continue;
             }
-            assert_eq!(parent, older.url.as_ref());
             assert_eq!(newer.author.handle, older.author.handle);
             assert!(newer.repost.is_none() && older.repost.is_none());
             // It replies to its own author alone.

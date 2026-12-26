@@ -5,7 +5,9 @@
      previews it (`profile-preview.svelte.ts`); an avatar picture opens in the
      media viewer (`ViewableAvatar`). With the line's own link, a
      click elsewhere on the line opens it (`postLink`), and the icon becomes a button that does,
-     the keyboard's way there. -->
+     the keyboard's way there. Resting anywhere on a reply's line but the name previews
+     the post it is to (`post-preview.svelte.ts`), all of the line that a hover fills; so does
+     the button once it has the keyboard's focus. -->
 <script lang="ts">
 	import CornerLeftUp from '@lucide/svelte/icons/corner-left-up';
 	import Repeat2 from '@lucide/svelte/icons/repeat-2';
@@ -24,6 +26,7 @@
 		MAX_CONTEXT_AVATARS,
 		type ShownPostContext
 	} from './post-context';
+	import { usePostPreview } from './post-preview.svelte.ts';
 	import { useProfilePreview } from './profile-preview.svelte.ts';
 	import ViewableAvatar from './ViewableAvatar.svelte';
 
@@ -35,6 +38,9 @@
 	let { context, class: className }: Props = $props();
 
 	const preview = useProfilePreview();
+	const previewPost = usePostPreview();
+	/** The whole line, which the card of the post replied to opens beside. */
+	let line = $state<HTMLElement | null>(null);
 
 	/** The parent post's icon for a reply; the same as the repost metric's for a repost. */
 	const ICONS = { reply: CornerLeftUp, repost: Repeat2 };
@@ -47,8 +53,11 @@
 
 <!-- Borderless; the negative margin lines it up with the post while a linked line's hover
      background keeps its padding. Like a post (`Post.svelte`): a 36px avatar column,
-     `gap-3`. Not an <a>, since the person named can be a link of their own. -->
+     `gap-3`. Not an <a>, since the person named can be a link of their own. What the hover fills
+     is what previews the parent post; the name in it opens its own card (`hoverPreview` gives
+     an event to the innermost). -->
 <Item.Root
+	bind:ref={line}
 	size="xs"
 	class={cn(
 		'-mx-2.5 w-auto flex-nowrap gap-3 border-0 py-1.5',
@@ -56,6 +65,7 @@
 		className
 	)}
 	{@attach postLink(context.url)}
+	{@attach previewPost(() => context)}
 >
 	<!-- Centred under the post's avatar: three 16px avatars overlapping by 6px fill its 36px. A
 	     picture opens in the media viewer, as the post author's does (initials are decorative). -->
@@ -105,6 +115,7 @@
 						size="icon-xs"
 						class="-my-1 -mr-1 text-muted-foreground"
 						aria-label={linkLabel}
+						{@attach previewPost(() => context, { anchor: () => line, keyboard: true })}
 					>
 						<Icon aria-hidden="true" />
 					</Button>

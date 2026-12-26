@@ -23,5 +23,6 @@ export default defineSource<XPost>({
 		STOCK_CARDS
 	],
 	threads: true,
-	profiles: 'x'
+	profiles: 'x',
+	posts: 'x'
 });

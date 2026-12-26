@@ -36,7 +36,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** What the server takes for a handle (`profile_handle` in `server/src/sources/profile.rs`). */
 const HANDLE = new RegExp(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,${MAX_HANDLE - 1}}$`);
 /** A resolver's name, as the server registers them. */
-const RESOLVER = /^[a-z][a-z0-9_-]{0,63}$/;
+export const RESOLVER = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /**
  * The path the server tells `handle`'s profile at (`/profiles/<resolver>/<handle>`), or

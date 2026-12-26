@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.18 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.19 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -698,6 +698,31 @@ Resting the pointer on a person's name in a post opens a small card with their p
 | Failing *(proposed)* | What the post says stays, over one mono line: "Profile unavailable.", "The profile could not be loaded.", "Encountered a rate-limit. Expected to reset at 6:24:32 PM CST." |
 | Motion | The `popover`'s own ([Existing motion](#existing-motion)) |
 
+### Parent post previews
+
+Resting the pointer on the "Replying to" line above a post opens a card with the post it
+replies to. **Decided** in kind, 2026-12-25, in the maker's words:
+
+- "Add a hover card, similar to the profile one, which shows the parent post when hovering the
+  'Replying to ...' text above posts within the feed widget. This card should show the post
+  body, media, and user display name, username, and avatar. Leave out extras such as
+  engagements."
+- On the plan for it: "Name should still open the profile preview", and "Show age, badges, and
+  polls".
+- On the build: "The hover target needs to apply at the whole part that gets highlighted, not
+  just the text."
+
+| | Rule |
+|---|---|
+| Where | The whole "Replying to" line, all that lights under the pointer, but for the name in it, which has its [profile preview](#profile-previews). Not a "Reposted by" line: the post under it is the one reposted |
+| What shows | The author's avatar, name with its badges and handle, the post's age, its text, its media and its poll's results. No counts, quoted post, link preview or stock card |
+| The switch | None |
+| When it opens | As a profile preview does. One card of either kind shows at a time. The keyboard's way is the line's "Open parent post" button. A click on the line, or on the card, opens the post itself |
+| Its drawing *(proposed)* | A `popover`, 384 px wide, beside the line and level with its start; above it where there is no room below, and scrolling inside itself when the post is taller than the room. The author's line as a profile preview's, the text in `body` cut as a quoted post's is, the media and the poll as they are in a post |
+| Loading *(proposed)* | Whom the line names shows at once. Still blocks of `muted` hold the rest; they do not pulse |
+| Failing *(proposed)* | The author stays, over one mono line: "Post unavailable.", "The post could not be loaded.", or the rate limit's. A post with none of what the card shows: "No text, media or poll." |
+| Motion | The `popover`'s own ([Existing motion](#existing-motion)) |
+
 ### The frame devices
 
 Every widget wears all of them, the same way: "a widget that styles itself differently breaks
@@ -834,7 +859,7 @@ shadcn's overlays, as they ship:
 
 | Overlay | Motion | Length |
 |---|---|---|
-| Menus and their submenus (`dropdown-menu`, `context-menu`), `popover`, `hover-card` (a [profile preview](#profile-previews), since 0.18), `select` | A fade, a zoom from 95% and an 8 px slide from the side it opens on; the reverse fade and zoom on closing | 100 ms |
+| Menus and their submenus (`dropdown-menu`, `context-menu`), `popover`, `hover-card` (a [profile preview](#profile-previews), since 0.18; a [parent post's](#parent-post-previews), since 0.19), `select` | A fade, a zoom from 95% and an 8 px slide from the side it opens on; the reverse fade and zoom on closing | 100 ms |
 | `tooltip` | The same | The animation's default |
 | `dialog` (the media viewer) | A fade and a zoom from 95%; its backdrop fades | 100 ms |
 | `sheet` (the phone's sidebar) | A 40 px slide from its edge with a fade, `ease-in-out`; its backdrop fades | 200 ms; the backdrop 100 ms |
@@ -1178,6 +1203,10 @@ Where this guide had to pick, or could not.
       banner's edge, the plain band without one, the counts as figures, placeholders that do
       not pulse, and the three lines for a lookup that fails. All of it is the maker's to
       confirm or change.
+- [ ] **How a parent post preview is drawn.** The maker asked for the card, what it shows and
+      what opens it (2026-12-25). The build chose the rest: its width, its place beside the
+      line, when it opens above it, the scrolling, and the words for a post that cannot be
+      shown or has nothing to show. All of it is the maker's to confirm or change.
 
 ## Not verified
 
@@ -1238,5 +1267,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.16 | 2026-12-25 | A link in a post's text or a list row's description is told by colour instead of an underline (**decided**: "Instead of underlining links within posts within the feed widget, let's instead color them", then "Update list widget as well"). The hue, `info`, and the underline while pointed at are *proposed*. |
 | 0.17 | 2026-12-25 | A count in a post's metrics row rolls when it is updated, while the dashboard's "Animate New Items" is on (**decided** in kind: "animate these numbers whenever they update"). The roll's drawing is *proposed*. |
 | 0.18 | 2026-12-25 | Resting on a person's name or an `@mention` in a post previews their profile in a card (**decided** in kind: "Add a profile preview upon hovering user @mentions and user names in posts within a feed widget", "Include banner", "No switch"). It is a `popover` over the post, so no device and no label goes inside one. The drawing is *proposed*. |
+| 0.19 | 2026-12-25 | Resting on the "Replying to" line above a post previews the post it replies to in a card (**decided** in kind: the maker's words are under "Parent post previews"). It is a `popover` like the profile's, by the same rules. The drawing is *proposed*. |
 
 **Sign-off:** none yet.

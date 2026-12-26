@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.21 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.22 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -700,11 +700,14 @@ Resting the pointer on a person's name in a post opens a small card with their p
 - "Add a profile preview upon hovering user @mentions and user names in posts within a feed
   widget."
 - On the plan for it: "Include banner", and "No switch".
+- On the build: "Make the avatar and banner images here clickable to open them in the media
+  viewer."
 
 | | Rule |
 |---|---|
 | Which names | An `@mention` in a post's text, the author's name and handle, the one named in "Replying to" and "Reposted by", and the people tagged in media; the same in a quoted post. Not an avatar, which opens the picture, nor a badge, which has its tooltip. Not in a list widget |
 | What shows | The banner, the avatar, the name with its badges, the handle, the bio, the location, the month the account was made, and how many it follows and is followed by. All of it is the source's |
+| Its pictures | A click on the banner or the avatar opens it in the media viewer (**decided**, 2026-12-25), and the card closes. The pointer says so (`zoom-in`), as over a post's avatar, and nothing else does |
 | The switch | None |
 | When it opens *(proposed)* | After half a second on the name, and only once the pointer has moved there: a post that slides in under a still pointer opens nothing. The keyboard's focus opens it too. It closes when the pointer leaves both the name and the card, on Escape, and when the name scrolls out of its widget. A name stays a link: a click opens the profile itself, and so does a tap, since a touch screen has no card |
 | Its drawing *(proposed)* | A `popover`, 320 px wide, over the post and outside it. The banner across the top at its own 3:1, uncropped but for an odd one; the avatar over its lower edge, set off by a ring of the card's own colour. The name in `body` semibold, the handle and the location in `meta`, the bio in `body`, at most six lines. What is measured is a `figure`: the month and the two counts, the counts `foreground` |
@@ -733,6 +736,7 @@ replies to. **Decided** in kind, 2026-12-25, in the maker's words:
 | What shows | The author's avatar, name with its badges and handle, the post's age, its text, its media and its poll's results. A text in another language shows as in a feed, with the [translate button](#translations) at the end of the author's line (**decided**, 2026-12-25: "The parent post should be translated when applicable, with the same rules as other posts"; what was switched lasts as long as the card). No counts, quoted post, link preview or stock card |
 | The switch | None |
 | When it opens | As a profile preview does. One card of either kind shows at a time. The keyboard's way is the line's "Open parent post" button. A click on the line, or on the card, opens the post itself |
+| Its pictures | A click on the avatar opens it in the media viewer, as in a profile preview (**decided**, 2026-12-25: "Do the same for the profile picture in the 'Replying to ...' popout"), and the card closes |
 | Its drawing *(proposed)* | A `popover`, 384 px wide, beside the line and level with its start; above it where there is no room below, and scrolling inside itself when the post is taller than the room. The author's line as a profile preview's, the text in `body` cut as a quoted post's is, the media and the poll as they are in a post |
 | Loading *(proposed)* | Whom the line names shows at once. Still blocks of `muted` hold the rest; they do not pulse |
 | Failing *(proposed)* | The author stays, over one mono line: "Post unavailable.", "The post could not be loaded.", or the rate limit's. A post with none of what the card shows: "No text, media or poll." |
@@ -1285,5 +1289,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.19 | 2026-12-25 | Resting on the "Replying to" line above a post previews the post it replies to in a card (**decided** in kind: the maker's words are under "Parent post previews"). It is a `popover` like the profile's, by the same rules. The drawing is *proposed*. |
 | 0.20 | 2026-12-25 | A post from X that was edited has a pencil at the end of its author line, drawn as the icon of a "Replying to" line is (**decided**: the maker's words are under "Edited posts"). It opens the post's edit history, and its tooltip says "Edited". |
 | 0.21 | 2026-12-25 | A parent post preview shows translations as a feed does, with the translate button (**decided**), and a translation X did not send with a post is asked of X (**decided**: "Ask X, feeds too", which reverses 0.10's "do not make extra translation requests"). With "Translate Posts" off there is no button and nothing is asked (**decided**). |
+| 0.22 | 2026-12-25 | The banner and the avatar in a profile preview, and the avatar in a parent post preview, open in the media viewer (**decided**: the maker's words are under each). |
 
 **Sign-off:** none yet.

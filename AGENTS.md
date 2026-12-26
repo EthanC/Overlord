@@ -2644,9 +2644,11 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   - **The card.** `+page.svelte` mounts it only while it shows, loaded on demand and preloaded
     when idle. It is 20rem wide, its banner a 3:1 band (`bg-muted` without one, so the height
     does not change for it) with the 56 px avatar over its lower edge, the bio at most six
-    lines. It is a `tooltip` to a screen reader (`role`, and the name's `aria-describedby`
+    lines. A click on the banner or on the avatar picture (`ViewableAvatar`) opens it alone in the
+    media viewer, which closes the card (`HoverPreviewCard` closes either kind as it opens). It is a `tooltip` to a screen reader (`role`, and the name's `aria-describedby`
     while it is open): it never takes the focus, and holds nothing the profile's own page,
-    which the name links to, does not. Its links and the bio's work with the pointer.
+    which the name links to, does not. Its links, its pictures and the bio's links work with the
+    pointer.
 - **Parent post previews.** Resting the pointer on the "Replying to" line above a post opens a
   card (`sources/kit/PostPreview.svelte`) with the post replied to: the author's avatar, name,
   badges and handle, the post's age, its text, gallery and poll results, and nothing else (no
@@ -2672,7 +2674,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     a text that came with a translation shows it while the dashboard's "Translate Posts" is on (only
     then does the card ask with `translate=true`), with the button that switches it (`TranslateButton`) at the end of its author line, as in a feed;
     what was switched is forgotten when the card closes. A click on the card opens
-    the post (`postLink`); opening the media viewer from it closes the card.
+    the post (`postLink`), and one on the avatar picture (`ViewableAvatar`) the picture alone in
+    the media viewer; opening the viewer from it closes the card.
 - **Badges.** `sources/kit/UserBadges.svelte` shows an author's badges after their name, inside
   the profile link (so its accessible name reads "Ada Byte Verified @adabyte"), in posts (16 px)
   and quoted posts (14 px). An icon takes its tone's colour: `check` and `shield` are filled with

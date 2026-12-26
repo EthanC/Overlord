@@ -5,7 +5,8 @@
 
      What the post says of the person shows at once, and still skeletons hold the rest. A lookup
      that fails leaves that much, with one line saying why. The banner's place is always held at
-     3:1, a plain band for an account without one. -->
+     3:1, a plain band for an account without one. A click on the banner or the avatar opens
+     it in the media viewer, which closes the card. -->
 <script lang="ts">
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import MapPin from '@lucide/svelte/icons/map-pin';
@@ -14,7 +15,6 @@
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import { formatCount, formatMonth } from '#lib/time.svelte.ts';
 	import { troubleLine } from './answers.svelte.ts';
-	import Avatar from './Avatar.svelte';
 	import { hoverPreview } from './hover-preview.svelte.ts';
 	import HoverPreviewCard from './HoverPreviewCard.svelte';
 	import { isNamed } from './profile';
@@ -22,6 +22,8 @@
 	import RichSpans from './RichSpans.svelte';
 	import RichText from './RichText.svelte';
 	import UserBadges from './UserBadges.svelte';
+	import ViewableAvatar from './ViewableAvatar.svelte';
+	import { mediaViewer } from './viewer.svelte.ts';
 
 	const uid = $props.id();
 	/** What of the card describes the name: all of it but the name and the handle. */
@@ -52,16 +54,25 @@
 		<div class="aspect-3/1 bg-muted">
 			{#if profile?.banner && profile.banner !== failedBanner}
 				{const banner = $derived(profile.banner)}
-				<!-- Decorative: it says nothing the card does not. -->
-				<img
-					src={banner}
-					alt=""
-					decoding="async"
-					referrerpolicy="no-referrer"
-					draggable="false"
-					class="size-full object-cover"
-					onerror={() => (failedBanner = banner)}
-				/>
+				<button
+					type="button"
+					aria-label="View {user.name}'s banner"
+					class="block size-full cursor-zoom-in"
+					onclick={() =>
+						mediaViewer.show([{ type: 'image', url: banner, alt: `${user.name}'s banner` }])
+					}
+				>
+					<!-- Decorative: the button is named. -->
+					<img
+						src={banner}
+						alt=""
+						decoding="async"
+						referrerpolicy="no-referrer"
+						draggable="false"
+						class="size-full object-cover"
+						onerror={() => (failedBanner = banner)}
+					/>
+				</button>
 			{/if}
 		</div>
 		<div class="flex flex-col gap-2 px-4 pb-4">
@@ -71,7 +82,7 @@
 					{#if pending && !user.avatar}
 						<Skeleton class="size-full animate-none rounded-full" />
 					{:else}
-						<Avatar name={user.name} src={user.avatar} hue={user.hue} size={56} />
+						<ViewableAvatar name={user.name} src={user.avatar} hue={user.hue} size={56} />
 					{/if}
 				</div>
 				{#if named}

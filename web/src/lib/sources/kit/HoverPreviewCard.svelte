@@ -3,13 +3,15 @@
      opens and closes is `hoverPreview`'s to say (`hover-preview.svelte.ts`). The pointer may go
      into it and use its links; none of it is needed, since what it previews can be opened from
      what was rested on, so for the keyboard and screen readers it describes that and takes no
-     focus. It closes once that is out of sight (scrolled out of its widget, which clips it). -->
+     focus. It closes once that is out of sight (scrolled out of its widget, which clips it), and
+     when the media viewer opens, as a click on a picture in the card has it do. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
 	import * as HoverCard from '#lib/components/ui/hover-card/index.ts';
 	import { cn } from '#lib/utils.ts';
 	import { hoverPreview } from './hover-preview.svelte.ts';
+	import { mediaViewer } from './viewer.svelte.ts';
 
 	interface Props {
 		/** Ids of what in the card describes what was rested on, a space apart. */
@@ -22,6 +24,11 @@
 	let { describedBy, side = 'bottom', class: className, children }: Props = $props();
 
 	const shown = $derived(hoverPreview.shown);
+
+	// The viewer goes over the page, and shows what was picked in the card.
+	$effect(() => {
+		if (mediaViewer.open) hoverPreview.close();
+	});
 
 	$effect(() => {
 		if (!shown || !hoverPreview.open) return;

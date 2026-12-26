@@ -98,10 +98,13 @@
 	/** URLs of the images that failed to load. */
 	let imageFailed = $state<string | null>(null);
 	const failed = $derived(player ? player.failed : !!item && imageFailed === item.url);
+	/** An animated image's player, once it has one. */
+	const animation = $derived(miniPlayer.animation);
 	/** Whether it is at rest: paused, ended, or an animation that is still. */
-	const stopped = $derived(player ? player.paused : !miniPlayer.animating);
-	const playLabel = $derived(player?.ended ? 'Replay' : stopped ? 'Play' : 'Pause');
-	const PlayIcon = $derived(player?.ended ? RotateCcw : stopped ? Play : Pause);
+	const stopped = $derived((player ?? animation)?.paused ?? !miniPlayer.animating);
+	const ended = $derived(!!(player ?? animation)?.ended);
+	const playLabel = $derived(ended ? 'Replay' : stopped ? 'Play' : 'Pause');
+	const PlayIcon = $derived(ended ? RotateCcw : stopped ? Play : Pause);
 
 	// Blurred while it plays, it pauses: nobody watches a blur.
 	$effect(() => {
@@ -116,7 +119,7 @@
 			miniPlayer.animating = true;
 			player?.play();
 		} else if (player) player.toggle();
-		else miniPlayer.animating = !miniPlayer.animating;
+		else miniPlayer.toggleAnimation();
 	}
 
 	/** Hands the item back to the viewer, which goes on from where it is here (`mediaViewer.show`). */
@@ -429,6 +432,7 @@
 						if (width > 0 && height > 0) loaded = { url: item.url, width, height };
 					}}
 					onerror={() => (imageFailed = item.url)}
+					onplayer={(player) => miniPlayer.adopt(player)}
 				/>
 			{/if}
 

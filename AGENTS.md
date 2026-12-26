@@ -2680,20 +2680,39 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   so `kit/AnimatedImage.svelte` covers a paused one with a still frame drawn on a canvas
   (`drawStill` in `kit/animation.svelte.ts`; drawing works across origins, it only taints the
   canvas). A canvas only ever gets an `<img>`'s first frame, so once an image passed as
-  `animated` (galleries and the viewer) has played, an `AnimationPlayer` fetches it, decodes
-  it with WebCodecs' `ImageDecoder` and plays its frames on a canvas over the `<img>` (each
-  for its own duration, at least 10 ms or else 100 ms, as browsers show them; looping as the
-  file says): a pause keeps the frame shown and playing goes on from it. Where it cannot (no
-  `ImageDecoder`, as in Safari; a host without CORS; a type the browser cannot decode), the
-  `<img>` plays and a pause shows the first frame. A gallery tile shows a badge ("GIF", "APNG", "WEBP", "AVIF") that plays and pauses
+  `animated` (galleries and the viewer) has played, an `AnimationPlayer`
+  (`kit/animation.svelte.ts`) fetches it, decodes it and plays its frames on a canvas over the
+  `<img>` (each for its own duration, over 10 ms or else 100 ms, as browsers show them; looping
+  as the file says, then `ended`): a pause keeps the frame shown and playing goes on from it.
+  Where it cannot, the `<img>` plays and a pause shows the first frame. A gallery tile shows a badge ("GIF", "APNG", "WEBP", "AVIF") that plays and pauses
   it; the "+N" tile stays still. Gallery animations play on their own only when the dashboard
   setting "Autoplay Animated Images" (`dashboards.autoplay_animations`, off by default, read
   through `hasDashboard()`/`getDashboard()`) is on and the system does not ask for reduced
   motion; otherwise they show a still frame until played. They also pause while the viewer is
-  open. The viewer plays the animation it opens (unless reduced motion); its panel has a
-  play/pause button and the badge, Space or K toggles, and thumbnails stay still.
+  open. The viewer plays the animation it opens (unless reduced motion) and has a video's
+  controls for it (see "Media viewer"); thumbnails stay still.
   `AnimationPlayback` holds the choices, per gallery and per viewer. Like the other dashboard
   settings, the switch applies at once and is reverted if the save fails.
+  - **The player.** `frameIndex`, `frameCount`, `paused`, `ended` and `rate` are for controls to
+    read; `seek`, `stepFrame`, `setRate`, `hold` and `release` (a seek bar being dragged:
+    playback waits, though it still counts as playing) move it. One frame is decoded at a time,
+    and of the frames asked for meanwhile only the newest is next, so the picture follows a drag
+    as fast as it can be decoded. Whoever controls an animation (the viewer, the mini player)
+    passes `AnimatedImage` an `onplayer`: the player is then opened once the image has loaded,
+    played or not, and handed over before it shows a frame (`null` when it cannot have one).
+  - **Decoding.** `openFrames` (`kit/frame-decoder.ts`) gives any frame of a file, whole, with
+    WebCodecs' `ImageDecoder`. Where the browser has none (Safari; any browser on plain HTTP at
+    a LAN address, which is no secure context) a library does, for whoever passes `onplayer`
+    alone: a feed's galleries never decode on the main thread. `kit/frame-libraries.ts` has
+    them, each a download of its own made when an image first needs it: gifuct-js (GIF) and
+    apng-js (APNG), whose patches `LayeredFrames` puts together (keeping up to 64 MB of what it
+    made to go back from), and wasm-webp (WebP: 482 KB of WebAssembly, 153 KB as sent), which
+    decodes every frame at once, so a file over 256 MB decoded (`MAX_WEBP_BYTES`) is left
+    alone. Their frames, times and repetitions were the same as `ImageDecoder`'s for every
+    disposal and blend mode when compared on 2026-12-25. What is left with play and pause: an
+    animated AVIF without `ImageDecoder` (no library was found for it), a host without CORS and
+    a file with a single frame. The build warns that wasm-webp's "module" was externalized: its
+    code for Node, which never runs.
 - **Inline videos.** A video tile is a player (`kit/GalleryVideo.svelte`). Before it has
   started, it shows a play button and the length, and a click (or Enter/Space) plays it. Once
   it has started, a click on the tile opens the media viewer at the video instead, and pointing
@@ -2756,8 +2775,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   unmutes; pointing at it (or keyboard focus on it) shows a flyout above it with the volume
   and a vertical slider (`kit/VolumeMenu.svelte`, part of the panel, so Tab reaches the
   slider). The speed menu (`kit/SpeedMenu.svelte`, 0.25x to 2x, rendered inside the viewer so
-  it also shows in full screen) sets `mediaViewer.rate`, which carries from one video to the
-  next and resets to 1x when the viewer opens. Keys: Space or K play/pause, J/L skip 5 s,
+  it also shows in full screen) sets `mediaViewer.rate`, which carries from one video or
+  animated image to the next and resets to 1x when the viewer opens. Keys: Space or K play/pause, J/L skip 5 s,
   `,`/`.` pause and step one frame back and on (`VideoPlayer.stepFrame`: the frame's length is
   measured from the frames presented, `requestVideoFrameCallback`, else 30 fps is assumed; a
   held key's repeats wait for the frame being sought, so it steps through every frame no faster
@@ -2774,8 +2793,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   item's own size (a video's through `saveFrame`, drawn on a canvas, named
   `<video>-01m23.456s.png`; an animated image's through `ZoomableImage`'s and
   `AnimatedImage`'s `capture`: its `AnimationPlayer` decodes the frame shown again
-  (`AnimationPlayer.capture`), named `<image>-frame-12.png`; without a player, as before it has
-  played, the first frame, `imageFrame`, read again with CORS when needed), Copy link copies the link
+  (`AnimationPlayer.capture`), named `<image>-frame-12.png`; without a player, the first frame, `imageFrame`, read again with CORS when needed), Copy link copies the link
   to the post the gallery belongs to (`copyText`; a check mark for 2 s, announced; shown only
   when the post has a link: `Gallery`'s `postUrl`, passed to `mediaViewer.show`, the item's own
   `url` or a quoted post's; an avatar opens without one) and Close closes. The viewer's video
@@ -2785,8 +2803,17 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   CORS fails, with a toast. Pop out (`picture-in-picture-2`, after Save frame; or P) hands a
   video or an animated image that shows (not one blurred, nor one that failed) to the mini
   player, which goes on from the same position, at the same speed, playing or paused as it
-  was, and closes the viewer (see "Mini player"). For an animated image, the panel's
-  play/pause button and badge are centred. A floating panel at the bottom centre holds a video's controls,
+  was, and closes the viewer (see "Mini player"). An animated image has a row of controls too
+  (`kit/AnimationControls.svelte`, the panel then as wide as a video's): play/pause (Replay once
+  it has ended), previous and next frame (each pauses it, round the ends), a seek slider with a
+  position a frame, the frame shown of how many ("12 / 40": no times, and the number Save frame
+  names the file by), the speed menu and the format's badge. Dragging the slider shows each
+  frame it passes, playback held until it is let go. Its keys are Space or K, `,`/`.` (a held
+  key's repeats wait for the frame being decoded, so none is skipped), `<`/`>` and P, and the
+  arrow keys on the slider step a frame. While its player is being opened only play/pause works
+  and the count is "– / –"; one that has none gets play/pause and the badge, centred. In a panel
+  narrower than 28rem (a container query) the slider takes a line of its own over the rest, and
+  under 18rem the badge gives way. A floating panel at the bottom centre holds these controls,
   the description (alt text) and the thumbnails (videos marked with a play glyph). While a
   picture or video is zoomed in, the panel, previous/next, Download, Save frame and Copy link fade out (only Close stays; the
   viewer keeps the focus a hidden control had), and they return once it is zoomed all the way
@@ -2821,7 +2848,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   preloaded when idle, like the viewer. It holds one item at a time, plays until it is closed
   and is gone after a reload.
   - **Getting there.** The viewer's Pop out (or P; see "Media viewer") hands over the item it
-    shows: `miniPlayer.show(media, index, { time, paused, rate, postUrl, revealed, focus })`.
+    shows: `miniPlayer.show(media, index, { time, frame, paused, rate, postUrl, revealed, focus })`
+    (`time` is a video's position, `frame` an animated image's, whose player the mini player
+    takes from its picture: `adopt`).
     Each hand-over makes a new `<video>`, so a broadcast buffers again for a second or two; a
     live one starts at its live edge (`VideoPlayer.resumeTime` is 0 for it). A Space's row
     starts it there itself (see "Inline videos"). "Open in viewer" (not on a bar, which has a
@@ -2840,7 +2869,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     video tile's, fading over 120 ms, and while they are out of sight a progress line shows
     along its foot. A bar shows its controls always: a grip (where to hold it), play/pause,
     the time, the seek slider (from 18rem), "Open post" and Close. An animated image has
-    play/pause and its badge ("GIF"), and plays or is still as it was in the viewer. An item
+    play/pause and its badge ("GIF"), and goes on from the frame it was on in the viewer, at
+    the same speed, or is still as it was there. An item
     that fails says so in a `type-report` line, with Close. An explicit item that is blurred
     again (the dashboard's blur was turned on meanwhile) pauses under "Explicit" until it is
     clicked.

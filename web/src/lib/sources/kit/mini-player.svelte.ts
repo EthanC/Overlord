@@ -5,11 +5,14 @@
 // from (rows far from the viewport unmount, and a feed trims its oldest).
 //
 // It owns the video's `VideoPlayer`: whoever shows the same item elsewhere (a Space's row) reads
-// that, and the viewer takes the position from it when it takes the item back (`take`).
+// that, and the viewer takes the position from it when it takes the item back (`take`). An
+// animated image's `AnimationPlayer` is its picture's (`AnimatedImage`), which hands it over
+// once it has one (`adopt`).
 
 import { browser } from '$app/env';
 
 import type { FeedMedia } from '#lib/api/types.ts';
+import type { AnimationPlayer } from './animation.svelte.ts';
 import { RevealedMedia } from './explicit.svelte.ts';
 import { animationBadge } from './gallery';
 import { DEFAULT_BOX, type MiniBox, readBox } from './mini-geometry';
@@ -25,9 +28,11 @@ export const canPopOut = (item: FeedMedia): boolean =>
 export interface Handover {
 	/** A video's position, in seconds. */
 	time: number;
+	/** An animated image's frame (its index, from 0). */
+	frame: number;
 	/** Whether it was paused. */
 	paused: boolean;
-	/** A video's playback speed. */
+	/** The playback speed; 1 is normal. */
 	rate: number;
 }
 
@@ -54,6 +59,10 @@ class MiniPlayerState {
 	player = $state.raw<VideoPlayer | null>(null);
 	/** Whether the animated image played plays. */
 	animating = $state(true);
+	/** Its player, once it has one: none where nothing can decode it, or for a video. */
+	animation = $state.raw<AnimationPlayer | null>(null);
+	/** The frame and speed the animated image goes on at, for its player to take. */
+	#start = { frame: 0, rate: 1 };
 	/** Whether it is to take the keyboard focus, which it does once (`ShowOptions.focus`). */
 	summoned = $state(false);
 	/** Where the player sits and how large it is, kept in `localStorage`. */
@@ -76,13 +85,22 @@ class MiniPlayerState {
 	}
 
 	/**
-	 * Plays item `index` of `media`, in place of what it played. A video goes on from `time` at
-	 * `rate`, and plays unless it was `paused`. Does nothing for a still image.
+	 * Plays item `index` of `media`, in place of what it played. A video goes on from `time`, an
+	 * animated image from `frame`, at `rate`, and it plays unless it was `paused`. Does nothing
+	 * for a still image.
 	 */
 	show(
 		media: FeedMedia[],
 		index = 0,
-		{ time = 0, paused = false, rate = 1, postUrl, revealed, focus = false }: ShowOptions = {}
+		{
+			time = 0,
+			frame = 0,
+			paused = false,
+			rate = 1,
+			postUrl,
+			revealed,
+			focus = false
+		}: ShowOptions = {}
 	) {
 		const at = Math.max(0, Math.min(index, media.length - 1));
 		const item = media[at];
@@ -107,14 +125,32 @@ class MiniPlayerState {
 					})
 				: null;
 		this.animating = !paused;
+		this.animation = null;
+		this.#start = { frame, rate };
 		this.summoned = focus;
 		this.open = true;
+	}
+
+	/** Takes the animated image's player from its picture, or lets go of it, and has it go on from where the image was. */
+	adopt(animation: AnimationPlayer | null | undefined) {
+		this.animation = animation ?? null;
+		if (!animation) return;
+		animation.setRate(this.#start.rate);
+		animation.seek(this.#start.frame);
+	}
+
+	/** Plays the animated image, or pauses it; once it has ended, plays it from the start. */
+	toggleAnimation() {
+		this.animating = this.animation ? this.animation.paused : !this.animating;
+		if (this.animating) this.animation?.play();
+		else this.animation?.pause();
 	}
 
 	close() {
 		this.player?.pause();
 		this.open = false;
 		this.player = null;
+		this.animation = null;
 		this.media = [];
 		this.index = 0;
 	}
@@ -135,10 +171,15 @@ class MiniPlayerState {
 
 	/** Closes it and says where its item was, for whoever shows the item next (the viewer). */
 	take(): Handover {
-		const player = this.player;
+		const { player, animation } = this;
 		const handover = player
-			? { time: player.resumeTime, paused: player.paused, rate: player.rate }
-			: { time: 0, paused: !this.animating, rate: 1 };
+			? { time: player.resumeTime, frame: 0, paused: player.paused, rate: player.rate }
+			: {
+					time: 0,
+					frame: animation?.frameIndex ?? this.#start.frame,
+					paused: !this.animating || !!animation?.ended,
+					rate: animation?.rate ?? this.#start.rate
+				};
 		this.close();
 		return handover;
 	}

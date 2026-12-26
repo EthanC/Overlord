@@ -84,8 +84,8 @@
 			audio: video.audio,
 			loop: video.loop,
 			// Revealed, it is played by whoever revealed it; handed over paused, by whoever plays it.
-			autoplay: !concealed && !start.paused,
-			startTime: start.time,
+			autoplay: !concealed && !start?.paused,
+			startTime: start?.time,
 			rate: mediaViewer.rate,
 			trackFrames: true
 		});

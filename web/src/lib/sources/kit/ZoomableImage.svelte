@@ -3,8 +3,9 @@
 	A click zooms in at the pointer (to the picture's own pixels, at least 2x), and the wheel
 	zooms in and out at the pointer; dragging then pans, and a click zooms back out.
 	Unzoomed, a horizontal swipe asks for the next or previous image. Moves only change
-	`transform`. An animated image plays while `playing` (`AnimatedImage`); `capture` gives the
-	frame shown. Key it by URL: zoom state is per image.
+	`transform`. An animated image plays while `playing` (`AnimatedImage`), and `onplayer` hands
+	its player over for the viewer's controls; `capture` gives the frame shown. Key it by URL:
+	zoom state is per image.
 
 	An explicit image not yet revealed (`concealed`) is blurred under the word "Explicit": a
 	click asks for it to be revealed (`onreveal`) instead of zooming, the wheel does nothing, and
@@ -17,6 +18,7 @@
 	import type { FeedImage } from '#lib/api/types.ts';
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import AnimatedImage from './AnimatedImage.svelte';
+	import type { AnimationPlayer } from './animation.svelte.ts';
 	import { veilRadius } from './explicit.svelte.ts';
 	import ExplicitLabel from './ExplicitLabel.svelte';
 	import {
@@ -47,6 +49,11 @@
 		failed?: boolean;
 		/** The image is to be revealed. */
 		onreveal?: () => void;
+		/**
+		 * Receives an animated image's player, for the controls: `null` when it cannot have one,
+		 * `undefined` while it has none (yet).
+		 */
+		onplayer?: (player: AnimationPlayer | null | undefined) => void;
 		/** A swipe asked for the next (1) or previous (-1) image. */
 		onswipe?: (direction: 1 | -1) => void;
 	}
@@ -61,6 +68,7 @@
 		concealed = false,
 		failed = $bindable(false),
 		onreveal,
+		onplayer,
 		onswipe
 	}: Props = $props();
 
@@ -242,6 +250,7 @@
 			class={['size-full max-w-none', concealed && 'explicit-veil']}
 			{onload}
 			onerror={() => (failed = true)}
+			onplayer={concealed ? undefined : onplayer}
 		/>
 	</div>
 	{#if concealed && loaded && base}

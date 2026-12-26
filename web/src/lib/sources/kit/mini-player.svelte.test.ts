@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FeedMedia } from '#lib/api/types.ts';
+import type { AnimationPlayer } from './animation.svelte.ts';
 import { RevealedMedia } from './explicit.svelte.ts';
 import { DEFAULT_BOX } from './mini-geometry';
 import { canPopOut, miniPlayer } from './mini-player.svelte.ts';
@@ -72,6 +73,45 @@ describe('miniPlayer', () => {
 		expect(miniPlayer.animating).toBe(false);
 	});
 
+	it('has an animated image go on from its frame, and says where it was', () => {
+		const animation = {
+			frameIndex: 0,
+			rate: 1,
+			paused: true,
+			ended: false,
+			seek: (index: number) => (animation.frameIndex = index),
+			setRate: (rate: number) => (animation.rate = rate),
+			play: () => (animation.paused = false),
+			pause: () => (animation.paused = true)
+		};
+		const adopt = () => miniPlayer.adopt(animation as unknown as AnimationPlayer);
+
+		miniPlayer.show(media, 1, { frame: 7, rate: 0.5 });
+		adopt();
+		expect(animation).toMatchObject({ frameIndex: 7, rate: 0.5 });
+		// Its picture plays it, as it is told to.
+		animation.play();
+		miniPlayer.toggleAnimation();
+		expect(miniPlayer.animating).toBe(false);
+		expect(animation.paused).toBe(true);
+		animation.frameIndex = 9;
+		expect(miniPlayer.take()).toEqual({ time: 0, frame: 9, paused: true, rate: 0.5 });
+		expect(miniPlayer.animation).toBeNull();
+
+		// Given up before it had its player, it is where it came from.
+		miniPlayer.show(media, 1, { frame: 7, rate: 0.5 });
+		expect(miniPlayer.take()).toEqual({ time: 0, frame: 7, paused: false, rate: 0.5 });
+
+		// One that has ended waits to be played, and then plays.
+		miniPlayer.show(media, 1);
+		adopt();
+		Object.assign(animation, { ended: true, paused: true });
+		miniPlayer.toggleAnimation();
+		expect(miniPlayer.animating).toBe(true);
+		expect(animation.paused).toBe(false);
+		expect(miniPlayer.take().paused).toBe(true);
+	});
+
 	it('holds an item of a post: not the same file of another, nor as another kind', () => {
 		miniPlayer.show([space], 0, { postUrl: POST });
 		expect(miniPlayer.holds(space, POST)).toBe(true);
@@ -87,13 +127,13 @@ describe('miniPlayer', () => {
 	it('says where its item was as it gives it up', () => {
 		miniPlayer.show(media, 2, { time: 12, rate: 2, paused: true });
 		miniPlayer.player!.seek(30);
-		expect(miniPlayer.take()).toEqual({ time: 30, paused: true, rate: 2 });
+		expect(miniPlayer.take()).toEqual({ time: 30, frame: 0, paused: true, rate: 2 });
 		expect(miniPlayer.open).toBe(false);
 		expect(miniPlayer.player).toBeNull();
 
 		miniPlayer.show(media, 1);
 		miniPlayer.animating = false;
-		expect(miniPlayer.take()).toEqual({ time: 0, paused: true, rate: 1 });
+		expect(miniPlayer.take()).toEqual({ time: 0, frame: 0, paused: true, rate: 1 });
 
 		// A broadcast goes on where it is by then, not where this player was.
 		miniPlayer.show([space], 0);

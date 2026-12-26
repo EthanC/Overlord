@@ -5,16 +5,19 @@
 	image has played here, an `AnimationPlayer` decodes it and plays it on a canvas over the
 	`<img>` instead: a pause keeps the frame it stopped on, and playing goes on from it. Where it
 	cannot (no `ImageDecoder`, or a host without CORS), the `<img>` plays and a pause shows the
-	first frame. Still images need neither `playing` nor `animated`. The canvas takes the image's
-	classes and `absolute inset-0`, so the parent must be positioned and the image fill it.
-	`capture` gives the frame shown as a PNG.
+	first frame. Whoever controls the animation (the media viewer, the mini player) takes the
+	player with `onplayer`: it is then opened as soon as the image has loaded, played or not, and
+	by a library where the browser has no decoder. Still images need neither `playing` nor
+	`animated`. The canvas takes the image's classes and `absolute inset-0`, so the parent must be
+	positioned and the image fill it. `capture` gives the frame shown as a PNG.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { HTMLImgAttributes } from 'svelte/elements';
 
-	import { AnimationPlayer, canDecodeImages, drawStill } from './animation.svelte.ts';
+	import { AnimationPlayer, drawStill } from './animation.svelte.ts';
 	import { imageFrame } from './download';
+	import { canDecodeImages } from './frame-decoder';
 
 	interface Props extends Omit<HTMLImgAttributes, 'src'> {
 		src: string;
@@ -24,6 +27,11 @@
 		animated?: boolean;
 		/** Longest side of the still frame, in pixels: enough for the size it is shown at. */
 		stillSide?: number;
+		/**
+		 * Receives the animation's player, before it shows a frame, for whoever controls it: `null`
+		 * when the image cannot have one, `undefined` while it has none yet or no longer.
+		 */
+		onplayer?: (player: AnimationPlayer | null | undefined) => void;
 	}
 
 	let {
@@ -31,6 +39,7 @@
 		playing = true,
 		animated = false,
 		stillSide = 1024,
+		onplayer,
 		class: className,
 		onload,
 		...rest
@@ -53,22 +62,35 @@
 		if (animated && loaded && playing) playedSrc = src;
 	});
 
-	// Opens the player when the animation first plays; it lives until `src` changes.
+	/** Whether someone controls the animation, and not only plays and pauses it. */
+	const controlled = $derived(!!onplayer);
+	/** Whether the image is to have a player: once played, or at once for whoever controls it. */
+	const wanted = $derived(controlled ? animated && loaded : playedSrc === src && canDecodeImages());
+
+	// Opens the player once it is wanted; it lives until `src` changes.
 	$effect(() => {
-		if (playedSrc !== src || !canDecodeImages()) return;
+		if (!wanted) return;
 		const controller = new AbortController();
 		let opened: AnimationPlayer | null = null;
 		void AnimationPlayer.open(src, {
 			maxSide: stillSide,
+			libraries: controlled,
 			signal: controller.signal
 		}).then((next) => {
-			if (controller.signal.aborted) next?.close();
-			else player = opened = next;
+			if (controller.signal.aborted) {
+				next?.close();
+				return;
+			}
+			onplayer?.(next);
+			player = opened = next;
 		});
 		return () => {
 			controller.abort();
 			opened?.close();
-			if (untrack(() => player) === opened) player = null;
+			untrack(() => {
+				if (player === opened) player = null;
+				onplayer?.(undefined);
+			});
 		};
 	});
 

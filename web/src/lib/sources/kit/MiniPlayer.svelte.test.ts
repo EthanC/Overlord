@@ -211,7 +211,7 @@ describe('MiniPlayer', () => {
 		expect(mediaViewer.postUrl).toBe(POST);
 		expect(mediaViewer.revealed).toBe(revealed);
 		expect(mediaViewer.rate).toBe(1.5);
-		expect(mediaViewer.takeStart(1)).toEqual({ time: 30, paused: true });
+		expect(mediaViewer.takeStart(1)).toMatchObject({ time: 30, paused: true });
 	});
 
 	it('takes the keyboard when the viewer hands it an item, and not otherwise', async () => {

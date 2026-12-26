@@ -6,12 +6,17 @@ import type { FeedMedia } from '#lib/api/types.ts';
 import { RevealedMedia } from './explicit.svelte.ts';
 import { miniPlayer } from './mini-player.svelte.ts';
 
-/** Where a video opened in the viewer starts: where its inline player, or the mini player, was. */
-export interface VideoStart {
-	/** Index of the video in the gallery. */
+/**
+ * Where a video or an animated image opened in the viewer starts: where its inline player, or
+ * the mini player, was.
+ */
+export interface PlaybackStart {
+	/** Index of the item in the gallery. */
 	index: number;
-	/** Playback position, in seconds. */
+	/** A video's position, in seconds. */
 	time: number;
+	/** An animated image's frame (its index, from 0). */
+	frame: number;
 	/** Whether it was paused there: it then waits to be played. */
 	paused: boolean;
 }
@@ -22,9 +27,12 @@ class MediaViewerState {
 	/** Index of the item shown. */
 	index = $state(0);
 	open = $state(false);
-	/** Where the video opened at starts, if it was playing elsewhere; taken once by the viewer. */
-	start = $state.raw<VideoStart | null>(null);
-	/** Playback speed of the viewer's videos: it carries from one to the next until closed. */
+	/** Where the item opened at starts, if it was playing elsewhere; taken once by the viewer. */
+	start = $state.raw<PlaybackStart | null>(null);
+	/**
+	 * Playback speed of the viewer's videos and animated images: it carries from one to the next
+	 * until closed.
+	 */
 	rate = $state(1);
 	/** Link to the post the gallery belongs to (`http(s)`), for the viewer's "Copy link" button. */
 	postUrl = $state<string | undefined>();
@@ -53,10 +61,10 @@ class MediaViewerState {
 		this.media = media;
 		this.index = at;
 		this.start = held
-			? { index: at, time: held.time, paused: held.paused }
+			? { index: at, time: held.time, frame: held.frame, paused: held.paused }
 			: time === undefined
 				? null
-				: { index: at, time, paused: false };
+				: { index: at, time, frame: 0, paused: false };
 		this.postUrl = postUrl;
 		this.revealed = revealed ?? new RevealedMedia();
 		this.rate = held?.rate ?? 1;
@@ -69,15 +77,13 @@ class MediaViewerState {
 	}
 
 	/**
-	 * Where video `index` starts, in seconds, and whether it waits there paused: from the start,
-	 * playing, unless it was handed over. Forgets it.
+	 * Where item `index` starts, and whether it waits there paused: `null`, from the start, unless
+	 * it was handed over. Forgets it.
 	 */
-	takeStart(index: number): { time: number; paused: boolean } {
+	takeStart(index: number): PlaybackStart | null {
 		const start = this.start;
 		this.start = null;
-		return start && start.index === index
-			? { time: start.time, paused: start.paused }
-			: { time: 0, paused: false };
+		return start?.index === index ? start : null;
 	}
 
 	/** Shows item `index`. */

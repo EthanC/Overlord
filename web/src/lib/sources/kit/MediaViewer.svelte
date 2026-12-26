@@ -2,16 +2,18 @@
 	The media viewer (lightbox) for `mediaViewer`'s gallery, over the whole screen: the picture or
 	video as large as the screen allows (pictures: click or wheel to zoom, drag to pan,
 	`ZoomableImage`; videos: click to play and pause, `ViewerVideo`; animated images play, paused
-	under reduced motion, with a play/pause button in the panel), previous and next at the
-	screen's sides, and a floating panel at the bottom centre with a video's playback controls,
-	the item's description and the gallery's thumbnails, and Download, Copy link (to the post the
+	under reduced motion), previous and next at the screen's sides, and a floating panel at the
+	bottom centre with a video's or an animated image's playback controls (`VideoControls`,
+	`AnimationControls`; play/pause alone where nothing can decode the animation), the item's
+	description and the gallery's thumbnails, and Download, Copy link (to the post the
 	gallery belongs to, when it has one) and Close at the top right, plus, for a video or an
 	animated image, Save frame (the frame shown, as a PNG) and Pop out (or P), which hands it over
 	to the mini player (`mini-player.svelte.ts`) where it is and closes the viewer.
 	Arrow keys, Home/End and swipes change the item; Escape or a click beside it closes the viewer.
-	For a video or an animated image, Space or K plays and pauses; for a video, J and L skip back and on, < and > change the speed
-	(`SpeedMenu`, kept from one video to the next), M mutes (unless it has no sound) and F toggles full screen, and while it
-	plays the controls fade out until the pointer moves. The panel shows only while the mouse is
+	For a video or an animated image, Space or K plays and pauses, comma and full stop step a frame
+	back and on, and < and > change the speed (`SpeedMenu`, kept from one item to the next); for a
+	video, J and L skip back and on, M mutes (unless it has no sound) and F toggles full screen,
+	and while it plays the controls fade out until the pointer moves. The panel shows only while the mouse is
 	on the item or on the panel itself (`viewer-hover.ts`): on the space beside the item, on a
 	button there or out of the window, it fades out, so the picture shows whole. Mounted by the
 	page while open; loaded on demand.
@@ -34,6 +36,7 @@
 	import PictureInPicture2 from '@lucide/svelte/icons/picture-in-picture-2';
 	import Play from '@lucide/svelte/icons/play';
 	import X from '@lucide/svelte/icons/x';
+	import { untrack } from 'svelte';
 	import { on } from 'svelte/events';
 
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
@@ -45,8 +48,9 @@
 	import { getDashboard, hasDashboard } from '#lib/dashboard/store.svelte.ts';
 	import type { IconComponent } from '#lib/widgets/types.ts';
 	import AnimatedImage from './AnimatedImage.svelte';
+	import { AnimationPlayback, type AnimationPlayer } from './animation.svelte.ts';
+	import AnimationControls from './AnimationControls.svelte';
 	import { copyText } from './clipboard';
-	import { AnimationPlayback } from './animation.svelte.ts';
 	import { downloadMedia, imageFrameName, saveBlob, saveFrame } from './download';
 	import { concealed } from './explicit.svelte.ts';
 	import { animationBadge, isAudio, tileLabel } from './gallery';
@@ -96,10 +100,52 @@
 
 	/** Which animated images play, while the viewer is open. */
 	const animations = new AnimationPlayback();
-	const animationPlaying = $derived(!!item && !!badge && !hidden && animations.playing(item.url));
+	const animationWanted = $derived(!!item && !!badge && !hidden && animations.playing(item.url));
 
+	/** Where the animated image the mini player handed over goes on, until its player has it. */
+	let handedFrame = untrack(() => {
+		if (item?.type !== 'image') return null;
+		const start = mediaViewer.takeStart(index);
+		if (start) animations.set(item.url, !start.paused);
+		return start && { url: item.url, frame: start.frame };
+	});
+
+	/**
+	 * The shown animated image's player: `undefined` while it is being opened, `null` when it
+	 * cannot have one, and only plays and pauses.
+	 */
+	let shownAnimation = $state.raw<{
+		url: string;
+		player: AnimationPlayer | null | undefined;
+	} | null>(null);
+	const animation = $derived(
+		badge && !hidden && shownAnimation?.url === item?.url ? shownAnimation?.player : undefined
+	);
+	/** Whether the animation plays: its player knows of one that has ended. */
+	const animationPlaying = $derived(animation ? !animation.paused : animationWanted);
+
+	/** Takes the player of the animated image at `url`, or learns that it has none (yet). */
+	function adoptAnimation(url: string, next: AnimationPlayer | null | undefined) {
+		if (next) {
+			next.setRate(mediaViewer.rate);
+			if (handedFrame?.url === url) next.seek(handedFrame.frame);
+			handedFrame = null;
+		}
+		shownAnimation = { url, player: next };
+	}
+
+	/** Plays or pauses the animated image; once it has ended, plays it from the start. */
 	function toggleAnimation() {
-		if (item && badge && !hidden) animations.toggle(item.url);
+		if (!item || !badge || hidden) return;
+		animations.set(item.url, !animationPlaying);
+		animation?.toggle();
+	}
+
+	/** Pauses the animated image on its next (1) or previous (-1) frame. */
+	function stepAnimation(direction: 1 | -1, repeat = false) {
+		if (!item || !animation) return;
+		animations.set(item.url, false);
+		animation.stepFrame(direction, repeat);
 	}
 
 	let innerWidth = $state(0);
@@ -130,6 +176,11 @@
 		revealed.reveal(item.url);
 		shownVideo?.play();
 	}
+
+	/** Whether the panel has a row of playback controls: it then takes the width it may. */
+	const controlled = $derived(
+		!hidden && (item?.type === 'video' || (!!badge && animation !== null))
+	);
 
 	/** Whether the picture or video is zoomed in. */
 	let zoomed = $state(false);
@@ -231,10 +282,11 @@
 		else void content.requestFullscreen().catch(() => {});
 	}
 
-	/** Sets the speed of the video shown, and of the ones shown after it. */
+	/** Sets the speed of the video or animated image shown, and of the ones shown after it. */
 	function setRate(rate: number) {
 		mediaViewer.rate = rate;
 		player?.setRate(rate);
+		animation?.setRate(rate);
 	}
 
 	/** Whether `target` handles Space itself (a button, a slider, a field). */
@@ -259,7 +311,20 @@
 			badge && !hidden
 				? {
 						k: toggleAnimation,
-						...(handlesSpace(event.target) ? {} : { ' ': toggleAnimation })
+						...(handlesSpace(event.target) ? {} : { ' ': toggleAnimation }),
+						...(animation
+							? {
+									',': () => stepAnimation(-1, event.repeat),
+									'.': () => stepAnimation(1, event.repeat)
+								}
+							: {})
+					}
+				: {};
+		const rateKeys: Record<string, () => void> =
+			player || animation
+				? {
+						'<': () => setRate(stepRate(mediaViewer.rate, -1)),
+						'>': () => setRate(stepRate(mediaViewer.rate, 1))
 					}
 				: {};
 		const videoKeys: Record<string, () => void> = player
@@ -271,8 +336,6 @@
 					'.': () => player.stepFrame(1, event.repeat),
 					m: () => player.toggleMuted(),
 					f: toggleFullscreen,
-					'<': () => setRate(stepRate(mediaViewer.rate, -1)),
-					'>': () => setRate(stepRate(mediaViewer.rate, 1)),
 					...(handlesSpace(event.target) ? {} : { ' ': () => player.toggle() })
 				}
 			: {};
@@ -288,8 +351,8 @@
 		const popKeys: Record<string, () => void> = canPopOut ? { p: popOut } : {};
 		const action =
 			videoKeys[event.key.toLowerCase()] ??
-			videoKeys[event.key] ??
 			animationKeys[event.key.toLowerCase()] ??
+			rateKeys[event.key] ??
 			popKeys[event.key.toLowerCase()] ??
 			moves[event.key];
 		if (!action) return;
@@ -363,6 +426,7 @@
 			revealed,
 			focus: true,
 			time: shownVideo?.resumeTime ?? 0,
+			frame: animation?.frameIndex ?? 0,
 			paused: item.type === 'video' ? (shownVideo?.paused ?? false) : !animationPlaying,
 			rate: mediaViewer.rate
 		});
@@ -487,10 +551,11 @@
 					bind:zoomed
 					bind:failed={imageFailed}
 					image={item}
-					playing={!badge || animationPlaying}
+					playing={!badge || animationWanted}
 					animated={!!badge}
 					concealed={hidden}
 					onreveal={revealItem}
+					onplayer={(player) => adoptAnimation(item.url, player)}
 					{area}
 					{viewport}
 					onswipe={(direction) => mediaViewer.step(direction)}
@@ -542,7 +607,7 @@
 			<div
 				class={cn(
 					'absolute bottom-4 left-1/2 flex max-w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2 rounded-xl bg-popover/90 p-2 text-popover-foreground shadow-lg ring-1 ring-foreground/10 supports-backdrop-filter:backdrop-blur-md',
-					item.type === 'video' && !hidden ? 'w-[min(42rem,calc(100%-2rem))]' : 'w-max',
+					controlled ? 'w-[min(42rem,calc(100%-2rem))]' : 'w-max',
 					chromeHidden,
 					panelAway
 				)}
@@ -573,6 +638,16 @@
 							</SimpleTooltip>
 						{/if}
 					</VideoControls>
+				{:else if badge && controlled}
+					<AnimationControls
+						player={animation ?? undefined}
+						playing={animationPlaying}
+						{badge}
+						ontoggle={toggleAnimation}
+						onstep={stepAnimation}
+					>
+						<SpeedMenu rate={mediaViewer.rate} onchange={setRate} container={content} />
+					</AnimationControls>
 				{:else if badge && !hidden}
 					{@const label = animationPlaying ? 'Pause' : 'Play'}
 					<div class="flex items-center justify-center gap-2">

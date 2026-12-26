@@ -49,14 +49,13 @@ describe('mediaViewer', () => {
 	});
 
 	it('hands a video over once, at the index it was opened at', () => {
-		const fresh = { time: 0, paused: false };
 		mediaViewer.show(images, 1, { time: 4.5 });
-		expect(mediaViewer.takeStart(0)).toEqual(fresh);
+		expect(mediaViewer.takeStart(0)).toBeNull();
 		mediaViewer.show(images, 1, { time: 4.5 });
-		expect(mediaViewer.takeStart(1)).toEqual({ time: 4.5, paused: false });
-		expect(mediaViewer.takeStart(1)).toEqual(fresh);
+		expect(mediaViewer.takeStart(1)).toMatchObject({ time: 4.5, paused: false });
+		expect(mediaViewer.takeStart(1)).toBeNull();
 		mediaViewer.show(images, 1);
-		expect(mediaViewer.takeStart(1)).toEqual(fresh);
+		expect(mediaViewer.takeStart(1)).toBeNull();
 	});
 
 	describe('with the mini player', () => {
@@ -74,7 +73,19 @@ describe('mediaViewer', () => {
 			// The mini player's position, not the inline player's older one; and it is gone.
 			expect(miniPlayer.open).toBe(false);
 			expect(mediaViewer.rate).toBe(1.5);
-			expect(mediaViewer.takeStart(1)).toEqual({ time: 12, paused: true });
+			expect(mediaViewer.takeStart(1)).toMatchObject({ time: 12, paused: true });
+		});
+
+		it('takes back an animated image on its frame', () => {
+			const gif = [{ type: 'image' as const, url: 'https://example.com/b.gif' }];
+			miniPlayer.show(gif, 0, { postUrl: POST, frame: 7, rate: 0.5, paused: true });
+			mediaViewer.show(gif, 0, { postUrl: POST });
+			expect(miniPlayer.open).toBe(false);
+			expect(mediaViewer.rate).toBe(0.5);
+			expect(mediaViewer.takeStart(0)).toMatchObject({ frame: 7, paused: true });
+			// Opened from its post, it starts by itself.
+			mediaViewer.show(gif, 0, { postUrl: POST });
+			expect(mediaViewer.takeStart(0)).toBeNull();
 		});
 
 		it('leaves it playing under another item, or the same file of another post', () => {
@@ -83,7 +94,7 @@ describe('mediaViewer', () => {
 			expect(miniPlayer.open).toBe(true);
 			mediaViewer.show(media, 1, { postUrl: 'https://example.com/posts/2', time: 3 });
 			expect(miniPlayer.open).toBe(true);
-			expect(mediaViewer.takeStart(1)).toEqual({ time: 3, paused: false });
+			expect(mediaViewer.takeStart(1)).toMatchObject({ time: 3, paused: false });
 		});
 	});
 

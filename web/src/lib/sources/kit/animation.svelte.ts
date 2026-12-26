@@ -1,14 +1,24 @@
 // Playing and pausing animated images (GIF, APNG, animated WebP and AVIF). Browsers cannot
 // pause an `<img>`, so a paused one is covered by a still frame drawn on a canvas
 // (`AnimatedImage.svelte`): drawing works for images of any origin, it only taints the canvas.
-// But a canvas only ever gets an `<img>`'s first frame, so once an animation has played,
-// `AnimationPlayer` decodes it (WebCodecs' `ImageDecoder`) and plays its frames on a canvas
-// itself: a pause then keeps the frame it stopped on.
+// But a canvas only ever gets an `<img>`'s first frame, so once an animation has played, or is to
+// be controlled (the media viewer), `AnimationPlayer` decodes it (`frame-decoder.ts`) and plays
+// its frames on a canvas itself: a pause then keeps the frame it stopped on, and it can be moved
+// to any other.
 
+import { untrack } from 'svelte';
 import { prefersReducedMotion } from 'svelte/motion';
 import { SvelteMap } from 'svelte/reactivity';
 
 import { encodePng } from './download';
+import {
+	canDecodeImages,
+	type DecodedFrame,
+	type FrameDecoder,
+	imageType,
+	openFrames,
+	SHORT_FRAME_MS
+} from './frame-decoder';
 
 export interface StillSize {
 	width: number;
@@ -69,99 +79,78 @@ export class AnimationPlayback {
 		return this.#choices.get(url) ?? this.#autoplay();
 	}
 
+	/** Plays the animation at `url`, or pauses it. */
+	set(url: string, playing: boolean) {
+		this.#choices.set(url, playing);
+	}
+
 	/** Pauses the animation at `url` if it plays, else plays it. */
 	toggle(url: string) {
-		this.#choices.set(url, !this.playing(url));
+		this.set(url, !this.playing(url));
 	}
 }
 
-/** A frame shorter than this, in milliseconds, lasts `SHORT_FRAME_MS`, as browsers show it. */
-const MIN_FRAME_MS = 10;
-const SHORT_FRAME_MS = 100;
-
-/** How long a frame lasts, in milliseconds, from its `duration` (in microseconds, if known). */
-export function frameMs(duration: number | null | undefined): number {
-	const ms = (duration ?? 0) / 1000;
-	return ms > MIN_FRAME_MS ? ms : SHORT_FRAME_MS;
+export interface AnimationOptions {
+	/** Longest side of the canvas, in pixels: enough for the size it is shown at. */
+	maxSide: number;
+	/** Whether a library may decode it where the browser cannot (`frame-decoder.ts`). */
+	libraries?: boolean;
+	signal?: AbortSignal;
 }
-
-const EXTENSION_TYPES: Record<string, string> = {
-	gif: 'image/gif',
-	png: 'image/png',
-	apng: 'image/apng',
-	webp: 'image/webp',
-	avif: 'image/avif'
-};
-
-/** The image type of a file: its response's, else its URL's extension. */
-export function imageType(contentType: string | null, url: string): string | undefined {
-	const type = contentType?.split(';')[0]?.trim().toLowerCase();
-	if (type?.startsWith('image/')) return type;
-	if (/^data:/i.test(url)) return undefined;
-	try {
-		const extension = /\.([a-z0-9]+)$/i.exec(new URL(url, 'http://localhost').pathname)?.[1];
-		return extension ? EXTENSION_TYPES[extension.toLowerCase()] : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** Whether this browser can decode images itself (WebCodecs). */
-export const canDecodeImages = () => typeof ImageDecoder !== 'undefined';
 
 /**
- * Plays an animated image's frames on a canvas, so that it can pause on any frame and go on
- * from it. Open one with `AnimationPlayer.open`; attach it to its canvas with
- * `{@attach player.attach}`; `close` it when done.
+ * Plays an animated image's frames on a canvas, so that it can pause on any frame, go on from it,
+ * move to another and play at another speed. Open one with `AnimationPlayer.open`; attach it to
+ * its canvas with `{@attach player.attach}`; `close` it when done.
  */
 export class AnimationPlayer {
 	readonly src: string;
+	readonly frameCount: number;
 	/** Whether a frame is on the canvas. */
 	ready = $state(false);
+	/** Index (from 0) of the frame shown, or being fetched to be. */
+	frameIndex = $state(0);
+	paused = $state(true);
+	/** Whether it stopped by itself, having played as often as its file asks. */
+	ended = $state(false);
+	/** Playback speed; 1 is normal. */
+	rate = $state(1);
 
-	#decoder: ImageDecoder;
-	#frameCount: number;
-	/** How many times the animation repeats after the first: `Infinity` for ever. */
-	#repetitions: number;
+	#decoder: FrameDecoder;
 	#maxSide: number;
 	#canvas: HTMLCanvasElement | null = null;
-	/** The frame to show, the one shown and how long that one lasts. */
-	#index = 0;
+	/** The frame on the canvas (-1 for none) and how long it lasts, in milliseconds. */
 	#shown = -1;
 	#duration = SHORT_FRAME_MS;
+	/** How often it has started over. */
 	#loops = 0;
-	/** Bumped by every pause and play: a loop of an older generation stops. */
+	/** Whether it waits, playing, for `release`. */
+	#held = false;
+	/** The frames being drawn, if any: one at a time, the newest asked for next. */
+	#drawing: Promise<void> | null = null;
+	/** Bumped whenever playing stops or moves: a loop of an older generation ends. */
 	#generation = 0;
-	#playing = false;
 	#closed = false;
-	#wake: (() => void) | null = null;
+	/** The frame's wait for its time to pass: since when, and what ends it. */
+	#wait: { since: number; done: () => void } | null = null;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
-	private constructor(
-		src: string,
-		decoder: ImageDecoder,
-		frameCount: number,
-		repetitions: number,
-		maxSide: number
-	) {
+	private constructor(src: string, decoder: FrameDecoder, maxSide: number) {
 		this.src = src;
+		this.frameCount = decoder.frameCount;
 		this.#decoder = decoder;
-		this.#frameCount = frameCount;
-		this.#repetitions = repetitions;
 		this.#maxSide = maxSide;
 	}
 
 	/**
-	 * Fetches and opens the image at `src`. `null` when it cannot: the browser has no
-	 * `ImageDecoder` or cannot decode its type, its host does not allow CORS, or it has a
-	 * single frame.
+	 * Fetches and opens the image at `src`. `null` when it cannot: nothing here decodes its type
+	 * (`openFrames`), its host does not allow CORS, or it has a single frame.
 	 */
 	static async open(
 		src: string,
-		{ maxSide, signal }: { maxSide: number; signal?: AbortSignal }
+		{ maxSide, libraries = false, signal }: AnimationOptions
 	): Promise<AnimationPlayer | null> {
-		if (!canDecodeImages()) return null;
-		let decoder: ImageDecoder | undefined;
+		if (!libraries && !canDecodeImages()) return null;
 		try {
 			const response = await fetch(src, {
 				signal,
@@ -170,143 +159,222 @@ export class AnimationPlayer {
 			});
 			if (!response.ok) return null;
 			const type = imageType(response.headers.get('content-type'), src);
-			if (!type || !(await ImageDecoder.isTypeSupported(type))) return null;
+			if (!type) return null;
 			const data = await response.arrayBuffer();
 			if (signal?.aborted) return null;
-			decoder = new ImageDecoder({ data, type });
-			// The tracks are known once parsed, the frame count once all the data is in.
-			await decoder.tracks.ready;
-			await decoder.completed;
-			const track = decoder.tracks.selectedTrack;
-			if (signal?.aborted || !track || track.frameCount < 2) {
-				decoder.close();
-				return null;
-			}
-			return new AnimationPlayer(src, decoder, track.frameCount, track.repetitionCount, maxSide);
+			const decoder = await openFrames(data, type, { libraries });
+			if (!signal?.aborted) return decoder && new AnimationPlayer(src, decoder, maxSide);
+			decoder?.close();
+			return null;
 		} catch {
 			// Not fetched (no CORS, offline, aborted) or not decoded: the `<img>` plays instead.
-			decoder?.close();
 			return null;
 		}
 	}
 
-	/** Index (from 0) of the frame shown; the first before any is. */
-	get frameIndex(): number {
-		return Math.max(0, this.#shown);
-	}
-
 	/** The frame shown, at the image's own size, as a PNG. */
 	async capture(): Promise<Blob> {
-		const { image } = await this.#decoder.decode({ frameIndex: this.frameIndex });
+		const frame = await this.#decoder.decode(untrack(() => this.frameIndex));
 		try {
-			return await encodePng(image, image.displayWidth, image.displayHeight);
+			return await encodePng(frame.image, frame.width, frame.height);
 		} finally {
-			image.close();
+			frame.close();
 		}
 	}
 
 	/** Draws on `canvas` (an attachment); playing goes on where it was. */
-	attach = (canvas: HTMLCanvasElement) => {
-		this.#canvas = canvas;
-		this.#shown = -1;
-		void this.#draw(this.#index, this.#generation);
-		return () => {
-			if (this.#canvas === canvas) this.#canvas = null;
-			this.ready = false;
-		};
-	};
+	attach = (canvas: HTMLCanvasElement) =>
+		untrack(() => {
+			this.#canvas = canvas;
+			this.#shown = -1;
+			void this.#draw();
+			return () => {
+				if (this.#canvas === canvas) this.#canvas = null;
+				this.ready = false;
+			};
+		});
 
+	/** Plays on from the frame shown; once it has ended, from the start. */
 	play() {
-		if (this.#closed || this.#playing) return;
-		this.#playing = true;
-		// Played again after it ended: start over.
-		if (this.#finished) {
-			this.#index = 0;
-			this.#loops = 0;
-		}
-		void this.#run(++this.#generation);
+		untrack(() => {
+			if (this.#closed || !this.paused) return;
+			if (this.ended) {
+				this.ended = false;
+				this.frameIndex = 0;
+				this.#loops = 0;
+			}
+			this.paused = false;
+			this.#restart();
+		});
 	}
 
 	/** Stops on the frame shown. */
 	pause() {
-		if (!this.#playing) return;
-		this.#playing = false;
-		this.#stop();
+		untrack(() => {
+			this.#held = false;
+			if (this.paused) return;
+			this.paused = true;
+			this.#restart();
+		});
+	}
+
+	/** Plays or pauses; once it has ended, plays from the start. */
+	toggle() {
+		if (untrack(() => this.paused)) this.play();
+		else this.pause();
+	}
+
+	/** Moves to frame `index`, kept within the animation, and plays on from there if it plays. */
+	seek(index: number) {
+		untrack(() => {
+			if (this.#closed || !Number.isFinite(index)) return;
+			this.frameIndex = Math.max(0, Math.min(this.frameCount - 1, Math.round(index)));
+			this.ended = false;
+			this.#restart();
+			void this.#draw();
+		});
+	}
+
+	/**
+	 * Pauses and shows the next frame (`1`) or the previous one (`-1`), round the ends. A `repeat`
+	 * (a key held down) does nothing while the last one is still being drawn, so a held key shows
+	 * every frame, no faster than they can be decoded, instead of skipping ahead.
+	 */
+	stepFrame(direction: 1 | -1, repeat = false) {
+		untrack(() => {
+			if (repeat && this.#drawing) return;
+			this.pause();
+			this.seek((this.frameIndex + direction + this.frameCount) % this.frameCount);
+		});
+	}
+
+	/**
+	 * Holds playback on the frame shown while the seek bar is dragged, until `release`. It still
+	 * counts as playing.
+	 */
+	hold() {
+		untrack(() => {
+			if (this.paused || this.#held) return;
+			this.#held = true;
+			this.#restart();
+		});
+	}
+
+	/** Plays on after `hold`, unless it was paused meanwhile. */
+	release() {
+		untrack(() => {
+			if (!this.#held) return;
+			this.#held = false;
+			this.#restart();
+		});
+	}
+
+	/** Sets the playback speed (1 is normal), the frame shown included. */
+	setRate(rate: number) {
+		if (!(rate > 0 && Number.isFinite(rate))) return;
+		this.rate = rate;
+		if (this.#wait) this.#time();
 	}
 
 	close() {
 		if (this.#closed) return;
 		this.#closed = true;
-		this.#playing = false;
-		this.#stop();
+		this.#restart();
 		this.#decoder.close();
 	}
 
-	get #finished() {
-		return (
-			this.#index === this.#frameCount - 1 &&
-			this.#repetitions !== Infinity &&
-			this.#loops >= this.#repetitions
-		);
-	}
-
-	#stop() {
-		this.#generation++;
+	/** Ends the loop under way, if any, and starts one if it plays. */
+	#restart() {
+		const generation = ++this.#generation;
 		clearTimeout(this.#timer);
-		this.#wake?.();
-		this.#wake = null;
+		this.#wait?.done();
+		this.#wait = null;
+		if (!this.#closed && !this.#held && !untrack(() => this.paused)) void this.#run(generation);
 	}
 
 	async #run(generation: number) {
-		while (generation === this.#generation) {
-			if (this.#shown !== this.#index) {
-				await this.#draw(this.#index, generation);
-				if (generation !== this.#generation) return;
-			}
-			// The frame stays for its duration (again in full after a pause).
-			await new Promise<void>((resolve) => {
-				this.#wake = resolve;
-				this.#timer = setTimeout(resolve, this.#duration);
-			});
-			this.#wake = null;
+		/** When the frame shown was due: what decoding it took is not added to its time. */
+		let due: number | undefined;
+		for (;;) {
+			await this.#draw();
 			if (generation !== this.#generation) return;
-			if (this.#finished) {
-				this.#playing = false;
-				return;
-			}
-			if (this.#index + 1 < this.#frameCount) this.#index++;
-			else {
-				this.#index = 0;
+			const now = performance.now();
+			// Too late for the frame's whole time: from now on, or it would race to catch up.
+			if (due === undefined || now - due >= this.#duration / this.rate) due = now;
+			// The frame stays for its duration (again in full after a pause).
+			const since = due;
+			await new Promise<void>((done) => {
+				this.#wait = { since, done };
+				this.#time();
+			});
+			if (generation !== this.#generation) return;
+			this.#wait = null;
+			due = since + this.#duration / this.rate;
+			if (this.frameIndex + 1 < this.frameCount) this.frameIndex++;
+			else if (this.#loops < this.#decoder.repetitions) {
+				this.frameIndex = 0;
 				this.#loops++;
+			} else {
+				this.paused = true;
+				this.ended = true;
+				return;
 			}
 		}
 	}
 
-	/** Decodes frame `index` and draws it, unless a pause or play came meanwhile. */
-	async #draw(index: number, generation: number) {
-		let frame: VideoFrame | undefined;
+	/** Has the frame's wait end once it has been shown its time, at the speed now set. */
+	#time() {
+		const wait = this.#wait;
+		if (!wait) return;
+		clearTimeout(this.#timer);
+		const until = wait.since + this.#duration / untrack(() => this.rate);
+		this.#timer = setTimeout(wait.done, Math.max(0, until - performance.now()));
+	}
+
+	/**
+	 * Draws the frame asked for. One is decoded at a time: those asked for meanwhile (a seek bar
+	 * being dragged) replace each other, so the canvas follows as fast as frames can be decoded.
+	 */
+	#draw(): Promise<void> {
+		this.#drawing ??= this.#drawFrames();
+		return this.#drawing;
+	}
+
+	async #drawFrames() {
+		// Once `#drawing` holds this: there may be nothing to draw.
+		await Promise.resolve();
 		try {
-			frame = (await this.#decoder.decode({ frameIndex: index })).image;
-		} catch {
-			// Closed, or a broken frame: keep the one shown.
-			return;
+			while (!this.#closed && this.#canvas) {
+				const index = this.frameIndex;
+				if (index === this.#shown) return;
+				let frame: DecodedFrame;
+				try {
+					frame = await this.#decoder.decode(index);
+				} catch {
+					// Closed, or a broken frame: keep the one shown.
+					if (index === this.frameIndex) return;
+					continue;
+				}
+				this.#paint(frame, index);
+				frame.close();
+			}
+		} finally {
+			this.#drawing = null;
 		}
+	}
+
+	#paint(frame: DecodedFrame, index: number) {
 		const canvas = this.#canvas;
 		const context = canvas?.getContext('2d');
-		// A pause during the decode keeps the frame shown, unless none is yet.
-		const current = generation === this.#generation || this.#shown < 0;
-		if (!this.#closed && canvas && context && current) {
-			const size = stillSize(frame.displayWidth, frame.displayHeight, this.#maxSide);
-			if (size) {
-				if (canvas.width !== size.width) canvas.width = size.width;
-				if (canvas.height !== size.height) canvas.height = size.height;
-				context.drawImage(frame, 0, 0, size.width, size.height);
-				this.#shown = index;
-				this.#index = index;
-				this.#duration = frameMs(frame.duration);
-				this.ready = true;
-			}
-		}
-		frame.close();
+		const size = stillSize(frame.width, frame.height, this.#maxSide);
+		if (this.#closed || !canvas || !context || !size) return;
+		if (canvas.width !== size.width) canvas.width = size.width;
+		if (canvas.height !== size.height) canvas.height = size.height;
+		// The last frame would show through this one's transparent parts.
+		context.clearRect(0, 0, size.width, size.height);
+		context.drawImage(frame.image, 0, 0, size.width, size.height);
+		this.#shown = index;
+		this.#duration = frame.duration;
+		this.ready = true;
 	}
 }

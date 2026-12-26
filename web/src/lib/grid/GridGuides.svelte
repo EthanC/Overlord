@@ -72,8 +72,7 @@
 {/snippet}
 
 <div
-	class="guides"
-	class:active
+	class={['guides', { active }]}
 	bind:clientWidth={width}
 	bind:clientHeight={height}
 	aria-hidden="true"

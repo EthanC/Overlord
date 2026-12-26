@@ -25,7 +25,7 @@
 	class={cn('flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground', className)}
 >
 	{#each disclosures as disclosure (disclosure.label)}
-		{@const Icon = ICONS[disclosure.kind]}
+		{const Icon = $derived(ICONS[disclosure.kind])}
 		<li class="flex min-w-0 items-start gap-1">
 			<Icon class="mt-0.5 size-3 shrink-0" aria-hidden="true" />
 			<span class="min-w-0 break-words"><EmojiText text={disclosure.label} /></span>

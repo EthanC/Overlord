@@ -53,7 +53,7 @@
 
 {#snippet headerAction()}
 	{#if definition?.headerAction}
-		{@const Action = definition.headerAction}
+		{const Action = $derived(definition.headerAction)}
 		<Action
 			{widget}
 			{settings}
@@ -90,7 +90,7 @@
 	onicon={(icon) => onupdate(widget, { icon })}
 >
 	{#if definition}
-		{@const Component = definition.component}
+		{const Component = $derived(definition.component)}
 		{#key widget.feed?.id}
 			<Component {widget} {settings} {source} />
 		{/key}

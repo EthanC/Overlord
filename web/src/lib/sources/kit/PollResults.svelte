@@ -34,8 +34,9 @@
 <section aria-label="Poll results" class={cn('@container flex flex-col gap-1.5', className)}>
 	<ul class="flex flex-col gap-1">
 		{#each poll.options as option, index (index)}
-			{@const image =
-				option.imageIndex === undefined ? undefined : poll.images?.[option.imageIndex]}
+			{const image = $derived(
+				option.imageIndex === undefined ? undefined : poll.images?.[option.imageIndex]
+			)}
 			<li class="flex gap-1.5">
 				{#if image}
 					<PollPicture
@@ -63,14 +64,19 @@
 						></div>
 					{/if}
 					<span class={['relative min-w-12 flex-1 break-words', option.leading && 'font-semibold']}>
-						{#if option.emoji}<EmojiText
-								text={option.emoji}
-							/>{/if}{#if option.emoji && option.label}&nbsp;{/if}{#if option.label}<EmojiText
-								text={option.label}
-							/>{/if}{#if option.leading && timing?.ended}&nbsp;<CircleCheck
-								class="inline size-3.5 align-[-0.125em]"
-								aria-hidden="true"
-							/><span class="sr-only">, most votes</span>{/if}
+						{#if option.emoji}<EmojiText text={option.emoji} />{/if}{#if
+							option.emoji && option.label
+						}
+							&nbsp;
+						{/if}{#if option.label}<EmojiText text={option.label} />{/if}{#if
+							option.leading && timing?.ended
+						}
+							&nbsp;<CircleCheck class="inline size-3.5 align-[-0.125em]" aria-hidden="true" /><span
+								class="sr-only"
+							>
+								, most votes
+							</span>
+						{/if}
 					</span>
 					{#if option.votes !== undefined}
 						<span

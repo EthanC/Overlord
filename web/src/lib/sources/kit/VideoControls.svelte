@@ -75,9 +75,11 @@
 				step={1}
 				disabled={player.duration <= 0}
 				aria-label="Seek"
-				aria-valuetext={player.live
-					? 'Live'
-					: `${spokenTime(player.currentTime)} of ${spokenTime(player.duration)}`}
+				aria-valuetext={
+					player.live
+						? 'Live'
+						: `${spokenTime(player.currentTime)} of ${spokenTime(player.duration)}`
+				}
 				class="min-w-0 flex-1 py-1 not-data-disabled:cursor-pointer @md:py-0"
 				bind:value={
 					() => Math.round(player.progress * SEEK_STEPS),

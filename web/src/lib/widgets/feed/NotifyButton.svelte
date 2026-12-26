@@ -109,7 +109,7 @@
 		</DropdownMenu.Label>
 		<DropdownMenu.RadioGroup value={mode} onValueChange={(value) => void choose(value)}>
 			{#each NOTIFY_MODES as option (option)}
-				{@const OptionIcon = ICONS[option]}
+				{const OptionIcon = $derived(ICONS[option])}
 				<DropdownMenu.RadioItem
 					value={option}
 					closeOnSelect

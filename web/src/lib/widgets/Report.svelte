@@ -46,11 +46,11 @@
 >
 	{#if tone === 'error'}
 		<p class="type-label text-destructive">
-			Error{#if time !== null && !Number.isNaN(time)}{' · '}<time
-					datetime={new Date(time).toISOString()}
-				>
+			Error{#if time !== null && !Number.isNaN(time)}
+				{' · '}<time datetime={new Date(time).toISOString()}>
 					{formatZonedTime(time)}
-				</time>{/if}
+				</time>
+			{/if}
 		</p>
 	{/if}
 	<p class="max-w-full min-w-0 break-words type-report">{@render children()}</p>

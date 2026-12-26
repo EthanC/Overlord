@@ -635,7 +635,7 @@
 						{/if}
 						<SpeedMenu rate={player.rate} onchange={setRate} container={content} />
 						{#if canFullscreen}
-							{@const label = fullscreen ? 'Exit full screen' : 'Full screen'}
+							{const label = $derived(fullscreen ? 'Exit full screen' : 'Full screen')}
 							<SimpleTooltip content={label} onclick={toggleFullscreen}>
 								{#snippet child({ props })}
 									<Button
@@ -667,7 +667,7 @@
 						<SpeedMenu rate={mediaViewer.rate} onchange={setRate} container={content} />
 					</AnimationControls>
 				{:else if badge && !hidden}
-					{@const label = animationPlaying ? 'Pause' : 'Play'}
+					{const label = $derived(animationPlaying ? 'Pause' : 'Play')}
 					<div class="flex items-center justify-center gap-2">
 						<SimpleTooltip content="{label} animation" onclick={toggleAnimation}>
 							{#snippet child({ props })}
@@ -706,10 +706,12 @@
 						aria-label="Gallery"
 					>
 						{#each media as thumb, i (i)}
-							{@const selected = i === index}
-							{@const still = thumb.type === 'video' ? thumb.poster : thumb.url}
-							{@const thumbBadge = thumb.type === 'image' ? animationBadge(thumb) : undefined}
-							{@const thumbHidden = concealed(thumb, blur, revealed)}
+							{const selected = $derived(i === index)}
+							{const still = $derived(thumb.type === 'video' ? thumb.poster : thumb.url)}
+							{const thumbBadge = $derived(
+								thumb.type === 'image' ? animationBadge(thumb) : undefined
+							)}
+							{const thumbHidden = $derived(concealed(thumb, blur, revealed))}
 							<button
 								type="button"
 								class={cn(

@@ -563,7 +563,7 @@
 			{@attach container}
 		>
 			{#each widgets as widget (widget.id)}
-				{@const minSize = widgetMinSize(widget.kind)}
+				{const minSize = $derived(widgetMinSize(widget.kind))}
 				<div
 					class="grid-stack-item"
 					gs-id={widget.id}
@@ -595,7 +595,7 @@
 			/>
 		{/if}
 		{#if adding && addMenu && !locked}
-			{@const request = adding}
+			{const request = $derived(adding)}
 			<!-- The cells the add menu is open for. -->
 			<div
 				bind:this={addingAnchor}

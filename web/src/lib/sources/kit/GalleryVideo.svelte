@@ -292,9 +292,11 @@
 								<PlayIcon class="size-4" />
 							{/if}
 						</span>
-						{@const time = player.started
-							? `${formatTime(player.currentTime)} / ${formatTime(player.duration)}`
-							: formatTime(player.duration)}
+						{const time = $derived(
+							player.started
+								? `${formatTime(player.currentTime)} / ${formatTime(player.duration)}`
+								: formatTime(player.duration)
+						)}
 						{#if figure(time)}
 							<span class="shrink-0 text-foreground type-figure">{figure(time)}</span>
 						{/if}
@@ -325,7 +327,9 @@
 	{#if active && !player.failed}
 		<!-- The controls: two pieces afloat over the video, one at each end of its foot. Only the
 		     button takes the pointer, so a click between them, or on the time, is the tile's. -->
-		{@const time = figure(`${formatTime(player.currentTime)} / ${formatTime(player.duration)}`)}
+		{const time = $derived(
+			figure(`${formatTime(player.currentTime)} / ${formatTime(player.duration)}`)
+		)}
 		<div
 			bind:this={controls}
 			class="pointer-events-none absolute inset-x-1 bottom-1 flex items-center justify-between gap-1 text-popover-foreground"
@@ -353,13 +357,17 @@
 				</span>
 			{/if}
 		</div>
-	{:else if !video.audio && player.paused && (player.live || player.duration > 0 || (count && !player.started))}
+	{:else if
+		!video.audio &&
+		player.paused &&
+		(player.live || player.duration > 0 || (count && !player.started))
+	}
 		<!-- At rest: "Live" or the length (what is left of it, once it has played), then, before it
 		     has played and where there is room, how many watched, in a badge of its own. -->
-		{@const length = figure(
-			formatTime(player.started ? player.duration - player.currentTime : player.duration)
+		{const length = $derived(
+			figure(formatTime(player.started ? player.duration - player.currentTime : player.duration))
 		)}
-		{@const badge = 'rounded-sm bg-popover/85 px-1.5 py-0.5 type-figure'}
+		{const badge = $derived('rounded-sm bg-popover/85 px-1.5 py-0.5 type-figure')}
 		<span
 			class="pointer-events-none absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] gap-1"
 		>
@@ -385,7 +393,9 @@
 			class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-foreground/20"
 			aria-hidden="true"
 		>
-			<span class="block h-full origin-left bg-primary" style:transform="scaleX({player.progress})"
+			<span
+				class="block h-full origin-left bg-primary"
+				style:transform="scaleX({player.progress})"
 			></span>
 		</span>
 	{/if}

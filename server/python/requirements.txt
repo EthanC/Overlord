@@ -212,9 +212,9 @@ soupsieve==4.1.6 ; python_full_version >= '3.11.5' \
     --hash=sha256:7bf8e1f92ffd3fffa5ed6e6bea5522ffebb7ea54e1d50e53552f3f5973bd6290 \
     --hash=sha256:85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808
     # via beautifulsoup4
-twscrape==0.21.1 \
-    --hash=sha256:6830b4e25cb33cd1365cb3e5bccd1161842e605b4fd0de2205a3e45f53d2e9e3 \
-    --hash=sha256:96d21dd4378ca699072a4bcb58ea1edab37477958f895acbc8b59847b21e267b
+twscrape==0.22.0 \
+    --hash=sha256:39e83b02e5594a99100c38c1cc7b38d48619598668e2e2c2a7ae3c3354ee5d0a \
+    --hash=sha256:ae825ed99162f284c650fa1584e3752413b9d5f468992dee422803ae461606ca
     # via -r python/requirements.in
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \

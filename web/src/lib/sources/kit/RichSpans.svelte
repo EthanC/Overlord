@@ -6,8 +6,8 @@
      date and time in a tooltip, as a post's timestamp does; it looks like the text around
      it. A link that is an `@mention` (`mention`) previews the profile of whom it names when it is
      rested on (`profile-preview.svelte.ts`). Text only, never HTML. The
-     template is kept on few lines on purpose: whitespace between tags would show between
-     spans. -->
+     template has whitespace only at the edges of tags and blocks, where Svelte drops it: between two it would show
+     between spans. -->
 <script lang="ts">
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
@@ -52,29 +52,46 @@
 	}
 </script>
 
-{#snippet text(span: ShownSpan)}{#if span.code}{span.text}{:else if span.match}<Mark
-			text={span.text}
-		/>{:else}<EmojiText text={span.text} />{/if}{/snippet}
+{#snippet text(span: ShownSpan)}
+	{#if span.code}
+		{span.text}
+	{:else if span.match}
+		<Mark text={span.text} />
+	{:else}
+		<EmojiText text={span.text} />
+	{/if}
+{/snippet}
 
-{#snippet marked(span: ShownSpan)}{@const element = tag(span)}{#if element}<svelte:element
-			this={element}
-			class={classes(span)}
-		>
+{#snippet marked(span: ShownSpan)}
+	{const element = $derived(tag(span))}
+	{#if element}
+		<svelte:element this={element} class={classes(span)}>
 			{@render text(span)}
-		</svelte:element>{:else}{@render text(span)}{/if}{/snippet}
+		</svelte:element>
+	{:else}
+		{@render text(span)}
+	{/if}
+{/snippet}
 
 <!-- No tab stop: the text already reads the time (as a post's timestamp without a link).
      `type` is meant for a <button> trigger; a <time> has none. -->
-{#snippet timed(span: ShownSpan)}{#if span.time}<SimpleTooltip
-			content={formatDateTime(span.time)}
-			tabindex={-1}
-		>
-			{#snippet child({ props: { type: _button, ...props } })}<time {...props} datetime={span.time}>
+{#snippet timed(span: ShownSpan)}
+	{#if span.time}
+		<SimpleTooltip content={formatDateTime(span.time)} tabindex={-1}>
+			{#snippet child({ props: { type: _button, ...props } })}
+				<time {...props} datetime={span.time}>
 					{@render marked(span)}
-				</time>{/snippet}
-		</SimpleTooltip>{:else}{@render marked(span)}{/if}{/snippet}
+				</time>
+			{/snippet}
+		</SimpleTooltip>
+	{:else}
+		{@render marked(span)}
+	{/if}
+{/snippet}
 
-{#each spans as span, index (index)}{#if span.link}<a
+{#each spans as span, index (index)}
+	{#if span.link}
+		<a
 			href={span.link}
 			target="_blank"
 			rel="noopener noreferrer"
@@ -82,4 +99,8 @@
 			{@attach preview(() => mentionedUser(span))}
 		>
 			{@render timed(span)}
-		</a>{:else}{@render timed(span)}{/if}{/each}
+		</a>
+	{:else}
+		{@render timed(span)}
+	{/if}
+{/each}

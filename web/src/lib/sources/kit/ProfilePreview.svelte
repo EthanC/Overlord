@@ -50,7 +50,7 @@
 	<HoverPreviewCard describedBy={detailsId} class="w-80 overflow-hidden">
 		<div class="aspect-3/1 bg-muted">
 			{#if profile?.banner && profile.banner !== failedBanner}
-				{@const banner = profile.banner}
+				{const banner = $derived(profile.banner)}
 				<!-- Decorative: it says nothing the card does not. -->
 				<img
 					src={banner}

@@ -273,7 +273,7 @@ async def search(args: str) -> str:
     from twscrape.api import OP_SearchTimeline
 
     options = json.loads(args)
-    # `search_raw` (twscrape 0.21.1) with ARTICLE_TOGGLES: the same request.
+    # `search_raw` (twscrape 0.22.0) with ARTICLE_TOGGLES: the same request.
     variables = {
         "rawQuery": options["query"],
         "count": 20,
@@ -1082,7 +1082,7 @@ async def _look_up(id: str):
     twscrape does, and then remembers nothing."""
     from twscrape.models import parse_tweet
 
-    # `tweet_details` (twscrape 0.21.1), keeping X's reply for what the model
+    # `tweet_details` (twscrape 0.22.0), keeping X's reply for what the model
     # leaves out.
     reply = await _api.tweet_details_raw(int(id))
     tweet = parse_tweet(reply, int(id)) if reply else None
@@ -1145,8 +1145,9 @@ def _keep(store: dict, limit: int, id: str, value):
 
 
 async def _unavailable(queue: str) -> dict:
-    """Why no account can serve `queue`: the session was rejected, or X's rate
-    limit."""
+    """Why no account can serve `queue`: the session was rejected, X suspended
+    the account (twscrape keeps it active but `restricted`: X refuses it
+    searches, with no lock that ends), or X's rate limit."""
     accounts = await _api.pool.get_all()
     active = [account for account in accounts if account.active]
     if not active:
@@ -1159,6 +1160,8 @@ async def _unavailable(queue: str) -> dict:
         for account in active
         if queue in account.locks
     ]
+    if all(account.restricted for account in active) and all(wait <= 0 for wait in waits):
+        return {"status": "unauthorized", "message": "X suspended the account"}
     return {"status": "rate_limited", "retry_after": max(0, round(min(waits))) if waits else None}
 
 

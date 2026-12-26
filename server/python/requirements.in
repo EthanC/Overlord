@@ -1,4 +1,4 @@
 # Python packages the server embeds (see "Python runtime" in AGENTS.md).
 # After a change, regenerate requirements.txt in server/:
 #   uv pip compile --universal --generate-hashes --python-version 3.10 python/requirements.in -o python/requirements.txt
-twscrape==0.21.1
+twscrape==0.22.0

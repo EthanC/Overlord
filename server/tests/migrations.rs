@@ -447,7 +447,7 @@ async fn stored_searches_hold_each_term_once(pool: PgPool) {
     let mut feeds = Vec::new();
     for (before, after) in &searches {
         let before = stored(before.clone());
-        let after = after.clone().map_or_else(|| before.clone(), &stored);
+        let after = after.clone().map_or_else(|| before.clone(), stored);
         // What the migration makes of it is what the server does.
         assert_eq!(
             registry.normalize_config("x_search", &before).unwrap(),

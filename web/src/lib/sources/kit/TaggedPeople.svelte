@@ -36,9 +36,12 @@
 						{@attach preview(() => person)}
 					>
 						<EmojiText text={contextTarget(person)} />
-					</a>{:else}<span {@attach preview(() => person)}>
+					</a>
+				{:else}
+					<span {@attach preview(() => person)}>
 						<EmojiText text={contextTarget(person)} />
-					</span>{/if}{index < people.length - 1 ? ', ' : ''}
+					</span>
+				{/if}{index < people.length - 1 ? ', ' : ''}
 			</li>
 		{/each}
 	</ul>

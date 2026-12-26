@@ -388,7 +388,7 @@
 					<ol {...props} class="outline-none">
 						<!-- `|global` plays the intro when the list itself is created, too: the first page. -->
 						{#each rows.items as item, index (item.id)}
-							{@const place = rows.places.get(item.id)}
+							{const place = $derived(rows.places.get(item.id))}
 							<!-- A rule under every row but the last, and none inside a thread. -->
 							<li
 								class={[

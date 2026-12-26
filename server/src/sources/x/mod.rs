@@ -1587,8 +1587,9 @@ def parse_tweet(reply, twid):
     return None if reply.outcome == "gone" else Tweet(twid)
 
 class Account:
-    def __init__(self, active=True, lock_seconds=None, error_msg=None, queue="SearchTimeline"):
+    def __init__(self, active=True, lock_seconds=None, error_msg=None, queue="SearchTimeline", restricted=False):
         self.active = active
+        self.restricted = restricted
         self.error_msg = error_msg
         self.locks = {}
         if lock_seconds is not None:
@@ -2465,6 +2466,26 @@ async def calls(args):
             err.to_string().contains("(32) Could not authenticate you"),
             "{err}"
         );
+
+        // X suspended the account: twscrape keeps it active, but not for
+        // searches. That is no rate limit, which would end.
+        script(json!({
+            "pages": ["no account"],
+            "accounts": [{ "active": true, "restricted": true }]
+        }))
+        .await;
+        let err = search(3, None).await.unwrap_err();
+        assert!(err.to_string().contains("X suspended the account"), "{err}");
+        // What it may still ask for has X's rate limits as before.
+        script(json!({
+            "pages": ["no account"],
+            "accounts": [{ "active": true, "restricted": true, "lock_seconds": 600 }]
+        }))
+        .await;
+        assert!(matches!(
+            search(3, None).await.unwrap(),
+            SearchOutcome::RateLimited { .. }
+        ));
 
         let trends_at = async |category: TrendCategory, place: Option<u32>| {
             let request = TrendsRequest { category, place };

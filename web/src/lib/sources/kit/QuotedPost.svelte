@@ -71,13 +71,13 @@
 	{#if quote.kind === 'unavailable'}
 		<UnavailableQuote {quote} class={className} />
 	{:else}
-		{@const author = quote.author}
-		{@const nouns = quoteNouns(quote)}
+		{const author = $derived(quote.author)}
+		{const nouns = $derived(quoteNouns(quote))}
 		<!-- An article by the author of the post around it, which already names them. -->
-		{@const ownArticle = !!quote.title && sameUser(author, around)}
+		{const ownArticle = $derived(!!quote.title && sameUser(author, around))}
 		<!-- Clipped across its blocks, so the last line shown ends with an ellipsis: a nested
 		     post's text to three lines, an article's to six, any other not at all. -->
-		{@const clip = nested ? 'line-clamp-3' : quote.title ? 'line-clamp-6' : undefined}
+		{const clip = $derived(nested ? 'line-clamp-3' : quote.title ? 'line-clamp-6' : undefined)}
 
 		<!-- With a link, a click on the post outside its links and controls opens it (not the post
 		     around it); the button at the top right (or an own article's title) is the keyboard's
@@ -139,7 +139,7 @@
 						<Timestamp iso={quote.publishedAt} />
 					{/if}
 					{#if quote.url}
-						{@const label = nouns.open}
+						{const label = $derived(nouns.open)}
 						<SimpleTooltip content={label}>
 							{#snippet child({ props: { type: _button, ...props } })}
 								<!-- `type` is meant for a <button> trigger; this one is a link. -->

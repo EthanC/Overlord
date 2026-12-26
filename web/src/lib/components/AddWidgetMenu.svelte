@@ -79,9 +79,9 @@
 	>
 		<DropdownMenu.Label>Add widget</DropdownMenu.Label>
 		{#each widgetDefinitions as definition (definition.kind)}
-			{@const source = startingSource(definition, dashboard.sources)}
-			{@const unavailable = definition.usesFeed && !source}
-			{@const Icon = definition.icon}
+			{const source = $derived(startingSource(definition, dashboard.sources))}
+			{const unavailable = $derived(definition.usesFeed && !source)}
+			{const Icon = $derived(definition.icon)}
 			<DropdownMenu.Item
 				class="cursor-pointer"
 				disabled={unavailable}

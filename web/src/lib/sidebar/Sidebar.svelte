@@ -198,7 +198,7 @@
 					</Sidebar.MenuItem>
 				{/if}
 				{#if locked !== undefined && onlock}
-					{@const label = locked ? 'Unlock dashboard' : 'Lock dashboard'}
+					{const label = $derived(locked ? 'Unlock dashboard' : 'Lock dashboard')}
 					<Sidebar.MenuItem>
 						<Sidebar.MenuButton
 							tooltipContent={label}
@@ -211,7 +211,7 @@
 					</Sidebar.MenuItem>
 				{/if}
 				{#if !sidebar.isMobile}
-					{@const label = sidebar.open ? 'Collapse sidebar' : 'Expand sidebar'}
+					{const label = $derived(sidebar.open ? 'Collapse sidebar' : 'Expand sidebar')}
 					<Sidebar.MenuItem>
 						<Sidebar.MenuButton
 							tooltipContent={label}

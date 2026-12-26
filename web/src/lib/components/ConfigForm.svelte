@@ -77,14 +77,16 @@
 </script>
 
 {#snippet control(field: ConfigField, sub = false)}
-	{@const id = `${idPrefix}-${field.key}`}
+	{const id = $derived(`${idPrefix}-${field.key}`)}
 	{#if field.input.type === 'boolean'}
 		<div class="flex items-start justify-between gap-4">
 			<div class="flex flex-col gap-0.5">
 				<Label for={id}>{field.label}</Label>
-				{#if field.help}<p id="{id}-help" class="text-xs text-muted-foreground">
+				{#if field.help}
+					<p id="{id}-help" class="text-xs text-muted-foreground">
 						{field.help}
-					</p>{/if}
+					</p>
+				{/if}
 			</div>
 			<Switch
 				{id}
@@ -93,11 +95,14 @@
 			/>
 		</div>
 	{:else if field.input.type === 'number' && field.input.slider}
-		{@const input = field.input}
-		{@const scale = sliderScale(input)}
-		{@const fallback = typeof field.default === 'number' ? field.default : (input.min ?? 0)}
-		{@const current =
-			typeof values[field.key] === 'number' ? (values[field.key] as number) : fallback}
+		{const input = $derived(field.input)}
+		{const scale = $derived(sliderScale(input))}
+		{const fallback = $derived(
+			typeof field.default === 'number' ? field.default : (input.min ?? 0)
+		)}
+		{const current = $derived(
+			typeof values[field.key] === 'number' ? (values[field.key] as number) : fallback
+		)}
 		<Field {id} label={field.label} help={field.help} required={field.required} {sub} group>
 			<div class="flex items-center gap-3">
 				<Slider
@@ -127,9 +132,11 @@
 				<Input
 					{id}
 					type="number"
-					class={sub
-						? '[appearance:textfield] px-2 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
-						: undefined}
+					class={
+						sub
+							? '[appearance:textfield] px-2 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none'
+							: undefined
+					}
 					min={field.input.min ?? undefined}
 					max={field.input.max ?? undefined}
 					step={field.input.step ?? 'any'}
@@ -182,7 +189,11 @@
 {/snippet}
 
 {#snippet rangeMessages(fields: ConfigField[])}
-	{#each problems.filter( (problem) => fields.some((field) => field.key === problem.key) ) as problem (problem.key)}
+	{#each
+		problems.filter((problem) =>
+			fields.some((field) => field.key === problem.key)
+		) as problem (problem.key)
+	}
 		<p id={problemId(problem.key)} role="alert" class="text-xs text-destructive">
 			{problem.local}
 		</p>
@@ -198,7 +209,7 @@
 				{@render rangeMessages([field])}
 			{/each}
 		{:else}
-			{@const rowId = `${idPrefix}-${line.fields[0]?.key}-row`}
+			{const rowId = $derived(`${idPrefix}-${line.fields[0]?.key}-row`)}
 			<div role="group" aria-labelledby={rowId} class="flex flex-col gap-2">
 				<span id={rowId} class="text-sm leading-none font-medium">{line.row}</span>
 				<div class="grid auto-cols-fr grid-flow-col gap-2">
@@ -217,8 +228,8 @@
 		{#if section.group === null}
 			{@render lines(section.fields)}
 		{:else}
-			{@const group = section.group}
-			{@const count = setCount(section.fields)}
+			{const group = $derived(section.group)}
+			{const count = $derived(setCount(section.fields))}
 			<Collapsible.Root
 				class="rounded-md border border-border"
 				bind:open={() => open[group] === true, (v) => (open[group] = v)}
@@ -237,7 +248,7 @@
 					<span class="min-w-0 flex-1 truncate">{group}</span>
 					{#if count > 0}
 						<span class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-							{count}<span class="sr-only"> set</span>
+							{count}<span class="sr-only">set</span>
 						</span>
 					{/if}
 				</Collapsible.Trigger>

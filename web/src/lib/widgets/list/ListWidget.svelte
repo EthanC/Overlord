@@ -70,7 +70,7 @@
 		<ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
 			<Item.Group class="@container p-3" aria-label={widget.title || source?.name || 'List'}>
 				{#each rows as row (row.id)}
-					{@const picture = rowPicture(row)}
+					{const picture = $derived(rowPicture(row))}
 					<div
 						role="listitem"
 						class="[contain-intrinsic-size:auto_3.5rem] [content-visibility:auto]"

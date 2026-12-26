@@ -137,11 +137,9 @@
 	{#if media.length > 0}
 		<Gallery {media} postUrl={safeUrl} class="mt-1" />
 	{:else if body.length === 0 && !title && !note && !quote && !linkPreview && !poll && !stock}
-		<pre class="overflow-hidden text-xs text-muted-foreground">{JSON.stringify(
-				payload,
-				null,
-				2
-			).slice(0, 400)}</pre>
+		<pre class="overflow-hidden text-xs text-muted-foreground">{
+			JSON.stringify(payload, null, 2).slice(0, 400)
+		}</pre>
 	{/if}
 	{#if tagged.length > 0}
 		<TaggedPeople people={tagged} class="mt-0.5" />

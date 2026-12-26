@@ -227,7 +227,7 @@
 	<ScrollArea class="min-h-0 flex-1">
 		<div class="flex flex-col gap-6 p-4">
 			{#if definition?.settingsComponent}
-				{@const SettingsComponent = definition.settingsComponent}
+				{const SettingsComponent = $derived(definition.settingsComponent)}
 				<section class="flex flex-col gap-4">
 					<SettingsComponent bind:settings />
 				</section>
@@ -264,7 +264,7 @@
 				<section class="flex flex-col gap-4 border-t pt-5">
 					<h3 class="type-title">Display</h3>
 					{#each displayOptions as option (option.key)}
-						{@const id = `${uid}-option-${option.key}`}
+						{const id = $derived(`${uid}-option-${option.key}`)}
 						<div class="flex items-start justify-between gap-4">
 							<div class="flex flex-col gap-0.5">
 								<Label for={id}>{option.label}</Label>

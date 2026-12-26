@@ -82,7 +82,8 @@
 		tabindex="0"
 		role="region"
 		aria-label={language ? `${language} code` : 'Code'}
-		class="max-h-80 overflow-auto px-3 py-2 font-mono text-[0.8125em] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"><code
+		class="max-h-80 overflow-auto px-3 py-2 font-mono text-[0.8125em] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+	><code
 			>{#if tokens}{#each tokens as token, index (index)}{#if token.class}<span class={token.class}
 							>{token.text}</span
 						>{:else}{token.text}{/if}{/each}{:else}{text}{/if}</code

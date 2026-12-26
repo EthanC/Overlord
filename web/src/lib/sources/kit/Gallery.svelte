@@ -99,20 +99,21 @@
 		style:width="min(100%, {GALLERY_MAX_HEIGHT_REM * aspect}rem)"
 	>
 		{#each tiles as { item, ...tile } (tile.index)}
-			{@const more = tile.index === tiles.length - 1 ? layout.hidden : 0}
-			{@const tooltip = tileTooltip(item.alt, more > 0 ? hidden : [])}
-			{@const kind = isAudio(item) ? 'audio' : item.type}
-			{@const label = tileLabel(tile.index, media.length, kind, item.alt, more)}
-			{@const column = `${tile.column} / span ${tile.columnSpan}`}
-			{@const row = `${tile.row} / span ${tile.rowSpan}`}
-			{@const still = item.type === 'video' ? item.poster : item.url}
-			{@const badge = item.type === 'image' ? animationBadge(item) : undefined}
-			{@const broken = failed.has(item.url) || (!!still && failed.has(still))}
+			{const more = $derived(tile.index === tiles.length - 1 ? layout.hidden : 0)}
+			{const tooltip = $derived(tileTooltip(item.alt, more > 0 ? hidden : []))}
+			{const kind = $derived(isAudio(item) ? 'audio' : item.type)}
+			{const label = $derived(tileLabel(tile.index, media.length, kind, item.alt, more))}
+			{const column = $derived(`${tile.column} / span ${tile.columnSpan}`)}
+			{const row = $derived(`${tile.row} / span ${tile.rowSpan}`)}
+			{const still = $derived(item.type === 'video' ? item.poster : item.url)}
+			{const badge = $derived(item.type === 'image' ? animationBadge(item) : undefined)}
+			{const broken = $derived(failed.has(item.url) || (!!still && failed.has(still)))}
 			<!-- Explicit and not revealed yet: blurred. -->
-			{@const hide = concealed(item, blur, revealed)}
+			{const hide = $derived(concealed(item, blur, revealed))}
 			<!-- The "+N" tile stays still, as what is blurred does; the viewer takes over while it is open. -->
-			{@const playing =
-				!!badge && more === 0 && !hide && playback.playing(item.url) && !mediaViewer.open}
+			{const playing = $derived(
+				!!badge && more === 0 && !hide && playback.playing(item.url) && !mediaViewer.open
+			)}
 			{#if item.type === 'video' && more === 0}
 				{#key item.url}
 					<GalleryVideo
@@ -130,7 +131,7 @@
 				{/key}
 			{:else}
 				<!-- A blurred tile is revealed by its first click; the "+N" tile opens the rest whatever it shows. -->
-				{@const reveals = hide && more === 0}
+				{const reveals = $derived(hide && more === 0)}
 				<!-- The description on hover ("N more images" on the "+N" tile); none without one, nor while blurred. -->
 				<SimpleTooltip
 					content={tooltip}
@@ -138,7 +139,8 @@
 					onclick={() =>
 						reveals
 							? revealed.reveal(item.url)
-							: mediaViewer.show(media, tile.index, { postUrl, revealed })}
+							: mediaViewer.show(media, tile.index, { postUrl, revealed })
+					}
 				>
 					{#snippet child({ props })}
 						<button
@@ -209,7 +211,7 @@
 				</SimpleTooltip>
 				{#if badge && more === 0 && !broken && !hide}
 					<!-- Over the tile, in its grid area: the badge pauses and plays the animation. -->
-					{@const action = playback.playing(item.url) ? 'Pause' : 'Play'}
+					{const action = $derived(playback.playing(item.url) ? 'Pause' : 'Play')}
 					<SimpleTooltip content="{action} animation" onclick={() => playback.toggle(item.url)}>
 						{#snippet child({ props })}
 							<button

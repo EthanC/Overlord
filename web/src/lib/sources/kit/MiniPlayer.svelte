@@ -381,7 +381,8 @@
 		onpointerenter={(event) => event.pointerType === 'mouse' && (hovered = true)}
 		onpointerleave={(event) => event.pointerType === 'mouse' && (hovered = false)}
 		onfocusin={(event) =>
-			(focused = event.target instanceof Element && event.target.matches(':focus-visible'))}
+			(focused = event.target instanceof Element && event.target.matches(':focus-visible'))
+		}
 		{onfocusout}
 		{onkeydowncapture}
 		{onkeydown}
@@ -406,9 +407,11 @@
 						playsinline
 						disablepictureinpicture
 						aria-label={item.alt ?? (audio ? 'Audio' : 'Video')}
-						class={audio || failed
-							? 'hidden'
-							: ['size-full object-contain', hidden && 'scale-140 explicit-veil']}
+						class={
+							audio || failed
+								? 'hidden'
+								: ['size-full object-contain', hidden && 'scale-140 explicit-veil']
+						}
 						onloadedmetadata={(event) => {
 							const { videoWidth: width, videoHeight: height } = event.currentTarget;
 							if (width > 0 && height > 0) loaded = { url: item.url, width, height };

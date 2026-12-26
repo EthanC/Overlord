@@ -2414,8 +2414,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   description alike. A span that states a time (`time`)
   is a `<time datetime>` in a `SimpleTooltip` that tells the date and time (`formatDateTime`,
   as a post's timestamp does); it looks like the text around it and is no tab stop, and a
-  link goes around it. Its template has no whitespace
-  between tags on purpose, since it would show between spans. `feedText` (`kit/rich-text.ts`)
+  link goes around it. Its template has whitespace
+  only at the edges of blocks and tags, which Svelte drops: between two it would show between spans. `feedText` (`kit/rich-text.ts`)
   reads a string or spans as one paragraph and an array whose entries have a `type` as blocks;
   it drops empty spans and blocks, unknown block types, marks that are not `true`,
   non-`http(s)` links, a `time` that is no date and lists and block quotes nested deeper than `MAX_NESTING` (4, counted

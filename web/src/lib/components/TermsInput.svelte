@@ -266,7 +266,7 @@
 			aria-describedby="{id}-keys"
 		>
 			{#each items as item, index (item.key)}
-				{@const dragging = drag?.index === index}
+				{const dragging = $derived(drag?.index === index)}
 				<li
 					role="none"
 					class="flex max-w-full min-w-0 items-center gap-1.5"

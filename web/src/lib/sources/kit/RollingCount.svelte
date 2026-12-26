@@ -68,7 +68,9 @@
 	No whitespace between the parts: it would show. The clip is of the line's height alone: a
 	longer text that leaves may reach past a shorter one's end.
 -->
-{#if roll}{#key roll}{roll.start}<span class="relative inline-block [clip-path:inset(0_-4ch)]">
+{#if roll}
+	{#key roll}
+		{roll.start}<span class="relative inline-block [clip-path:inset(0_-4ch)]">
 			<span class="inline-block" {@attach rollIn}>{roll.after}</span><span
 				class="absolute start-0 top-0 select-none"
 				aria-hidden="true"
@@ -76,4 +78,8 @@
 			>
 				{roll.before}
 			</span>
-		</span>{roll.end}{/key}{:else}{text}{/if}
+		</span>{roll.end}
+	{/key}
+{:else}
+	{text}
+{/if}

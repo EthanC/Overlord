@@ -81,10 +81,10 @@
 	{#each badges as badge, index (badge.label)}
 		<SimpleTooltip content={badge.label} tabindex={-1}>
 			{#snippet child({ props: { type: _button, ...props } })}
-				{@const narrow = index > 0 && 'hidden @2xs:inline-flex'}
+				{const narrow = $derived(index > 0 && 'hidden @2xs:inline-flex')}
 				<!-- `type` is meant for a <button> trigger; these elements have none. -->
 				{#if badge.image && !failed.has(badge.image)}
-					{@const image = badge.image}
+					{const image = $derived(badge.image)}
 					<img
 						{...props}
 						src={image}
@@ -95,7 +95,7 @@
 						onerror={() => failed.add(image)}
 					/>
 				{:else if badge.icon}
-					{@const Icon = ICONS[badge.icon]}
+					{const Icon = $derived(ICONS[badge.icon])}
 					<span
 						{...props}
 						role="img"

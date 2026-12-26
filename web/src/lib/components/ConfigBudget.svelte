@@ -65,7 +65,8 @@
 			value={draft ?? budget.text}
 			oninput={(event) => onedit?.(event.currentTarget.value)}
 			onblur={() => ondone?.()}
-			onkeydown={keydown}></textarea>
+			onkeydown={keydown}
+		></textarea>
 	{:else if budget.text}
 		<code class="block rounded-md bg-background px-2.5 py-2 font-mono text-xs wrap-anywhere">
 			{budget.text}

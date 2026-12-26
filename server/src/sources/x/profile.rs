@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::{
     ProfileOutcome, XApi,
     post::{http, user},
-    text::{TextContext, feed_text},
+    text::{TextContext, feed_text, with_emails},
     tweet::{Affiliation, TextLink, User, lenient, nullable},
 };
 use crate::sources::{FeedImage, FeedProfile, ProfileResolver, Profiled};
@@ -89,7 +89,7 @@ pub(super) fn profile(told: Value) -> Option<FeedProfile> {
             // smaller ones on request (`/600x200`).
             .map(FeedImage::new),
         bio,
-        location: (!location.is_empty()).then(|| location.to_owned()),
+        location: (!location.is_empty()).then(|| with_emails(location)),
         joined_at: account.created.filter(|at| at.year() >= FIRST_YEAR),
         following: account.friends_count,
         followers: account.followers_count,
@@ -194,6 +194,25 @@ mod tests {
                 "following": 329,
                 "followers": 2_600_000
             })
+        );
+    }
+
+    #[test]
+    fn links_the_email_addresses_of_the_bio_and_the_location() {
+        let mut account = told();
+        account["rawDescription"] = json!("Ads: ads@example.com");
+        account["location"] = json!("ada@example.com");
+        let shown = serde_json::to_value(profile(account).unwrap()).unwrap();
+        assert_eq!(
+            shown["bio"],
+            json!([
+                {"text": "Ads: "},
+                {"text": "ads@example.com", "link": "mailto:ads@example.com"}
+            ])
+        );
+        assert_eq!(
+            shown["location"],
+            json!([{"text": "ada@example.com", "link": "mailto:ada@example.com"}])
         );
     }
 

@@ -53,6 +53,19 @@ describe('feedText', () => {
 		).toEqual(para({ text: 'ac' }, { text: 'd', link: 'http://example.com/d' }));
 	});
 
+	it('links email addresses, and nothing else by mailto', () => {
+		const mail = { text: 'me@example.com', link: 'mailto:me@example.com' };
+		expect(feedText([{ text: 'Write ' }, mail])).toEqual(para({ text: 'Write ' }, mail));
+		for (const link of [
+			'mailto:',
+			'mailto:me',
+			'mailto:me@example.com?bcc=you@example.com',
+			'mailto:me@example.com,you@example.com'
+		]) {
+			expect(feedText([{ text: 'me', link }])).toEqual(para({ text: 'me' }));
+		}
+	});
+
 	it('tells whom a linked @handle mentions', () => {
 		expect(mentions({ text: '@NASA', link: 'https://x.com/nasa' })).toEqual(['NASA']);
 		expect(mentions({ text: '@a.b-c', link: 'https://example.com/@a.b-c/' })).toEqual(['a.b-c']);

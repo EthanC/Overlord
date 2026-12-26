@@ -8,7 +8,8 @@
 //!   it and leads to the real page;
 //! - the `t.co` links in `hidden` are dropped;
 //! - leading `@handles` covered by the post's display range are dropped;
-//! - `@handles`, `#hashtags` and `$CASHTAGS` link to X.
+//! - `@handles`, `#hashtags` and `$CASHTAGS` link to X;
+//! - email addresses, which X leaves as text, become `mailto:` links.
 //!
 //! twscrape gives entities without their positions, so the text is scanned.
 
@@ -29,7 +30,8 @@ pub struct TextContext<'a> {
 
 /// The text to show, or `None` when nothing is left of it.
 pub fn feed_text(raw: &str, context: TextContext<'_>) -> Option<FeedText> {
-    let mut rest = strip_reply_handles(raw, context.display_start);
+    let shown = strip_reply_handles(raw, context.display_start);
+    let mut rest = shown;
     let mut out = Builder::default();
     // The character before `rest`; entities start only after a non-word one.
     let mut previous: Option<char> = None;
@@ -57,6 +59,13 @@ pub fn feed_text(raw: &str, context: TextContext<'_>) -> Option<FeedText> {
                 previous = Some('/');
                 continue;
             }
+        }
+
+        if let Some(address) = email(&shown[..shown.len() - rest.len()], rest) {
+            out.mail(address);
+            previous = address.chars().next_back();
+            rest = &rest[address.len()..];
+            continue;
         }
 
         if previous.is_none_or(|p| !is_word(p)) {
@@ -92,6 +101,48 @@ pub fn feed_text(raw: &str, context: TextContext<'_>) -> Option<FeedText> {
     out.finish()
 }
 
+/// `text` as it is, but for the email addresses in it, which become links: for
+/// text X sends unescaped and without entities.
+pub(super) fn with_emails(text: &str) -> FeedText {
+    let mut spans = Vec::new();
+    let mut end = 0;
+    for (start, address) in emails(text) {
+        if start > end {
+            spans.push(FeedSpan::new(&text[end..start]));
+        }
+        spans.push(FeedSpan::new(address).link(mailto(address)));
+        end = start + address.len();
+    }
+    if spans.is_empty() {
+        return text.into();
+    }
+    if end < text.len() {
+        spans.push(FeedSpan::new(&text[end..]));
+    }
+    FeedText::Rich(spans)
+}
+
+/// The email addresses in `text`, each with the byte it starts at.
+pub(super) fn emails(text: &str) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    let mut end = 0;
+    for (index, _) in text.char_indices() {
+        if index >= end
+            && let Some(address) = email(&text[..index], &text[index..])
+        {
+            found.push((index, address));
+            end = index + address.len();
+        }
+    }
+    found
+}
+
+/// The link that writes to `address` (one [`email`] read: none of its
+/// characters needs encoding).
+pub(super) fn mailto(address: &str) -> String {
+    format!("mailto:{address}")
+}
+
 /// Collects spans; plain text gathers in `plain` until a link interrupts it.
 #[derive(Default)]
 struct Builder {
@@ -119,6 +170,13 @@ impl Builder {
         } else {
             self.plain.push_str(text);
         }
+    }
+
+    /// An email address, as a link that writes to it.
+    fn mail(&mut self, address: &str) {
+        self.flush();
+        self.spans
+            .push(FeedSpan::new(address).link(mailto(address)));
     }
 
     /// Leaves a link out, along with the space that set it off.
@@ -195,6 +253,68 @@ fn url_prefix(text: &str, url: &str) -> Option<usize> {
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+/// Longest name and domain of an email address (RFC 5321).
+const MAX_EMAIL_NAME: usize = 64;
+const MAX_EMAIL_DOMAIN: usize = 255;
+
+/// The email address `text` starts with, where `before` is the text up to
+/// there: an ASCII name (letters, digits, `.`, `_`, `+` and `-`), `@` and
+/// a domain of two labels or more whose last is letters. Not one that starts
+/// in the middle of a word, a handle on another network (`@ada@example.social`)
+/// or a repository (`git@example.com:ada/notes`).
+fn email<'a>(before: &str, text: &'a str) -> Option<&'a str> {
+    // Writing without spaces and without cases (Japanese, say) may touch an
+    // address on either side.
+    let joins = |c: char| c == '_' || c.is_numeric() || c.is_lowercase() || c.is_uppercase();
+    let goes_on = |c: char| c == '@' || joins(c);
+    let mut before = before.chars().rev();
+    let inside = match before.next() {
+        // One of these after a word is of the word; an ellipsis is not.
+        Some('.' | '+' | '-') => before.next().is_some_and(goes_on),
+        Some(previous) => goes_on(previous),
+        None => false,
+    };
+    if inside {
+        return None;
+    }
+    let in_name = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-');
+    let at = text.bytes().position(|b| !in_name(b))?;
+    let (name, domain) = (&text[..at], text[at..].strip_prefix('@')?);
+    let starts = name
+        .bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !starts || name.ends_with('.') || name.contains("..") || name.len() > MAX_EMAIL_NAME {
+        return None;
+    }
+
+    let len = domain
+        .bytes()
+        .position(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')))
+        .unwrap_or(domain.len());
+    // A full stop or an ellipsis after the address is not of it.
+    let domain = &domain[..len];
+    let domain = domain.split("..").next().unwrap_or(domain);
+    let domain = domain.trim_end_matches(['.', '-']);
+    let labels = domain
+        .split('.')
+        .all(|label| !label.is_empty() && !label.starts_with('-') && !label.ends_with('-'));
+    let ends_in_letters = domain
+        .rsplit_once('.')
+        .is_some_and(|(_, last)| last.len() >= 2 && last.bytes().all(|b| b.is_ascii_alphabetic()));
+    if !labels || !ends_in_letters || domain.len() > MAX_EMAIL_DOMAIN {
+        return None;
+    }
+
+    let address = &text[..at + 1 + domain.len()];
+    let mut after = text[address.len()..].chars();
+    match after.next() {
+        Some(next) if goes_on(next) => None,
+        Some(':') if after.next().is_some_and(|c| c.is_ascii_alphanumeric()) => None,
+        _ => Some(address),
+    }
 }
 
 /// The handle `text` starts with: 1 to 15 ASCII letters, digits or `_`.
@@ -352,7 +472,7 @@ mod tests {
     #[test]
     fn leaves_look_alikes_alone() {
         for text in [
-            "mail me@example.com",
+            "me@example, me@example.c and me@10.0.0.1",
             "issue #123 costs $5 or $100",
             "a#b c$d e@f",
             "@ # $ alone",
@@ -364,6 +484,97 @@ mod tests {
                 panic!("{text:?} should stay plain, got {:?}", plain(text));
             };
         }
+    }
+
+    /// The addresses `raw` links to, having checked that each link writes to
+    /// the address it shows.
+    fn mailed(raw: &str) -> Vec<String> {
+        let Some(FeedText::Rich(spans)) = plain(raw) else {
+            return Vec::new();
+        };
+        spans
+            .into_iter()
+            .filter(|span| {
+                let link = span.link.as_deref().unwrap_or_default();
+                let mail = link.strip_prefix("mailto:");
+                assert!(mail.is_none_or(|to| to == span.text), "{span:?}");
+                mail.is_some()
+            })
+            .map(|span| span.text)
+            .collect()
+    }
+
+    #[test]
+    fn links_email_addresses() {
+        assert_eq!(
+            plain("Tips &amp; ads: Ads@Example.co.uk. Thanks @ada_b"),
+            Some(FeedText::rich([
+                "Tips & ads: ".into(),
+                FeedSpan::new("Ads@Example.co.uk").link("mailto:Ads@Example.co.uk"),
+                ". Thanks ".into(),
+                FeedSpan::new("@ada_b").link("https://x.com/ada_b"),
+            ]))
+        );
+        for (raw, addresses) in [
+            ("me@example.com", vec!["me@example.com"]),
+            (
+                "(a.b+c_d-e@mail.example.com)",
+                vec!["a.b+c_d-e@mail.example.com"],
+            ),
+            (
+                "a@example.com,b@example.org",
+                vec!["a@example.com", "b@example.org"],
+            ),
+            ("Email:me@example.com...", vec!["me@example.com"]),
+            (
+                "PR/ads@example.com|me@example.com-",
+                vec!["ads@example.com", "me@example.com"],
+            ),
+            (
+                "&lt;me@example.com&gt; &amp;you@example.com",
+                vec!["me@example.com", "you@example.com"],
+            ),
+            ("Write...me@example.com: thanks", vec!["me@example.com"]),
+            ("連絡先me@example.comまで", vec!["me@example.com"]),
+            ("📧me@example.com", vec!["me@example.com"]),
+        ] {
+            assert_eq!(mailed(raw), addresses, "{raw}");
+        }
+    }
+
+    #[test]
+    fn leaves_what_is_no_email_address_alone() {
+        for raw in [
+            "@ada@example.social",
+            "@ada.b@example.social",
+            "git@example.com:ada/notes",
+            "me@example.com@example.org",
+            "éme@example.com",
+            "me@example.comé",
+            "me@example.com_x",
+            "a..@example.com",
+            "me@-example.com",
+            "me@ example.com",
+            "me@example..com",
+            "me@example.com2",
+        ] {
+            assert_eq!(mailed(raw), Vec::<String>::new(), "{raw}");
+        }
+        let long = format!("{}@example.com", "a".repeat(65));
+        assert_eq!(mailed(&long), Vec::<String>::new());
+    }
+
+    #[test]
+    fn links_only_the_email_addresses_of_unescaped_text() {
+        assert_eq!(with_emails("London &amp; @ada"), "London &amp; @ada".into());
+        assert_eq!(
+            with_emails("📍 me@example.com, UK"),
+            FeedText::rich([
+                "📍 ".into(),
+                FeedSpan::new("me@example.com").link("mailto:me@example.com"),
+                ", UK".into(),
+            ])
+        );
     }
 
     #[test]

@@ -5,7 +5,8 @@
      (`Mark`). A span that states a time (`time`: "6 hours ago") is a `<time>` that tells the
      date and time in a tooltip, as a post's timestamp does; it looks like the text around
      it. A link that is an `@mention` (`mention`) previews the profile of whom it names when it is
-     rested on (`profile-preview.svelte.ts`). Text only, never HTML. The
+     rested on (`profile-preview.svelte.ts`). A link to an email address (`mailto:`) is left to the
+     browser, in a new tab like any other, so that webmail does not take the dashboard's. Text only, never HTML. The
      template has whitespace only at the edges of tags and blocks, where Svelte drops it: between two it would show
      between spans. -->
 <script lang="ts">

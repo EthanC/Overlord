@@ -19,6 +19,7 @@
 	import HoverPreviewCard from './HoverPreviewCard.svelte';
 	import { isNamed } from './profile';
 	import ProfileLink from './ProfileLink.svelte';
+	import RichSpans from './RichSpans.svelte';
 	import RichText from './RichText.svelte';
 	import UserBadges from './UserBadges.svelte';
 
@@ -122,7 +123,7 @@
 							{#if profile.location}
 								<span class="flex min-w-0 items-center gap-1">
 									<MapPin class="size-3 shrink-0" aria-hidden="true" />
-									<span class="truncate"><EmojiText text={profile.location} /></span>
+									<span class="truncate"><RichSpans spans={profile.location} /></span>
 								</span>
 							{/if}
 							{#if profile.joinedAt}

@@ -3,9 +3,8 @@
 
 import type { FeedProfile, JsonValue } from '#lib/api/types.ts';
 import { isSafeImageUrl } from './gallery';
-import { clamp } from './note';
 import { feedUser, hueFor, type ShownUser } from './post-context';
-import { feedText, type ShownBlock, type ShownSpan } from './rich-text';
+import { feedLine, feedText, type ShownBlock, type ShownSpan } from './rich-text';
 
 /** Longest handle asked about. Mirrors `MAX_HANDLE` in `server/src/sources/profile.rs`. */
 export const MAX_HANDLE = 64;
@@ -23,7 +22,8 @@ export interface ShownProfile {
 	banner?: string;
 	/** What the person says of themselves (`feedText`); empty when nothing. */
 	bio: ShownBlock[];
-	location?: string;
+	/** Where they say they are: one line (`feedLine`). */
+	location?: ShownSpan[];
 	/** When the account was made: a date the browser can read. */
 	joinedAt?: string;
 	following?: number;
@@ -74,10 +74,7 @@ export function feedProfile(value: JsonValue | FeedProfile | undefined): ShownPr
 	const banner =
 		isRecord(value.banner) && typeof value.banner.url === 'string' ? value.banner.url.trim() : '';
 	if (banner && isSafeImageUrl(banner)) profile.banner = banner;
-	const location =
-		typeof value.location === 'string'
-			? clamp(value.location.replace(/\s+/g, ' '), MAX_LOCATION)
-			: undefined;
+	const location = feedLine(value.location as JsonValue, MAX_LOCATION);
 	if (location) profile.location = location;
 	if (typeof value.joined_at === 'string' && Number.isFinite(Date.parse(value.joined_at))) {
 		profile.joinedAt = value.joined_at;

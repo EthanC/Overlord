@@ -10,8 +10,8 @@ export const MARKS = ['bold', 'italic', 'underline', 'strike', 'code'] as const;
 export type Mark = (typeof MARKS)[number];
 
 /**
- * A span ready to show: text that is not empty, the marks that are on, an `http(s)` link and
- * the moment its text states (`time`, a date the browser can read: "6 hours ago" then tells
+ * A span ready to show: text that is not empty, the marks that are on, a link
+ * (`isSpanLink`) and the moment its text states (`time`, a date the browser can read: "6 hours ago" then tells
  * its date and time in a tooltip).
  * The other two are no part of a payload. `match`: `markMatches` (`match.ts`) sets it on the
  * pieces of a text that its feed's search found, and `RichSpans` shows them marked. `mention`:
@@ -48,6 +48,12 @@ export type ShownBlock =
 	| { type: 'blockquote'; blocks: ShownBlock[] }
 	| { type: 'code'; text: string; language?: string };
 
+/** An email address's link: the address alone, with no headers (`?subject=`) after it. */
+const MAILTO = /^mailto:[a-z0-9._+-]+@[a-z0-9.-]+$/i;
+
+/** Whether a span may link to `url`: `http(s)`, or an email address (`mailto:`). */
+const isSpanLink = (url: string) => isHttp(url) || MAILTO.test(url);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -65,7 +71,7 @@ function rawSpans(value: unknown): ShownSpan[] {
 		const span: ShownSpan = { text: entry.text };
 		for (const mark of MARKS) if (entry[mark] === true) span[mark] = true;
 		const link = typeof entry.link === 'string' ? entry.link.trim() : '';
-		if (link && isHttp(link)) span.link = link;
+		if (link && isSpanLink(link)) span.link = link;
 		const time = typeof entry.time === 'string' ? entry.time.trim() : '';
 		if (time && Number.isFinite(Date.parse(time))) span.time = time;
 		spans.push(span);
@@ -271,8 +277,8 @@ function fitBlocks(blocks: ShownBlock[], budget: Budget): { blocks: ShownBlock[]
  * The blocks of a `FeedText` to show; empty when there is no text. Accepts anything:
  *
  * - A string, or an array of spans, is one paragraph. In spans, entries without text are
- *   dropped, marks other than `true` are off, a link that is not `http(s)` is none and so is
- *   a time that is no date.
+ *   dropped, marks other than `true` are off, a link that is neither `http(s)` nor an
+ *   email address (`mailto:`) is none and so is a time that is no date.
  * - An array whose entries have a `type` is blocks. Unknown types are dropped, and so are
  *   paragraphs and headings without text, lists without items, block quotes without blocks,
  *   lists and block quotes nested deeper than `MAX_NESTING` and code without text. A heading level is rounded into 1 to 6.
@@ -294,6 +300,33 @@ export function feedText(
 	}
 	if (textLength(blocks) <= max) return blocks;
 	return fitBlocks(blocks, { left: Math.max(0, max - 1) }).blocks;
+}
+
+/**
+ * A `FeedText` as one line of spans, cut to `max` characters: a paragraph's or heading's spans,
+ * or the plain text of several blocks; runs of whitespace as one space. `undefined` without
+ * text.
+ */
+export function feedLine(
+	value: JsonValue | FeedText | undefined,
+	max: number
+): ShownSpan[] | undefined {
+	const blocks = feedText(value, max);
+	const [first] = blocks;
+	if (!first) return undefined;
+	const spans =
+		blocks.length === 1 && (first.type === 'paragraph' || first.type === 'heading')
+			? first.spans
+			: [{ text: plainText(blocks) }];
+	const line = spans
+		.map((span, index) => {
+			let text = span.text.replace(/\s+/g, ' ');
+			if (index === 0) text = text.trimStart();
+			if (index === spans.length - 1) text = text.trimEnd();
+			return { ...span, text };
+		})
+		.filter((span) => span.text);
+	return line.length > 0 ? line : undefined;
 }
 
 /** The text of `spans` without its formatting. */

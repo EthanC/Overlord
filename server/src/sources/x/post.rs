@@ -10,7 +10,7 @@ use super::{
     article::article_text,
     image::original,
     stock, stream,
-    text::{TextContext, feed_text},
+    text::{TextContext, feed_text, with_emails},
     tweet::{
         Affiliation, Card, Media, Photo, Playing, PlayingKind, PlayingState, PollCard, SummaryCard,
         TextLink, Tweet, User, UserRef,
@@ -568,7 +568,7 @@ fn article(tweet: &Tweet) -> Option<FeedQuote> {
         .content_state
         .as_ref()
         .and_then(|state| article_text(state, MAX_QUOTE_TEXT))
-        .or_else(|| filled(&article.preview_text).map(FeedText::from));
+        .or_else(|| filled(&article.preview_text).map(with_emails));
     let cover = article.cover_media.as_ref().and_then(|cover| {
         let info = &cover.media_info;
         let image = FeedImage::new(original(&http(&info.original_img_url)?));

@@ -17,8 +17,9 @@ strike?: boolean,
  */
 code?: boolean, 
 /**
- * Makes the span a link (`http(s)`), opened in a new tab. The web app
- * shows a span with another link as plain text.
+ * Makes the span a link, opened in a new tab: `http(s)`, or `mailto:` and
+ * an email address with nothing after it. The web app shows a span with
+ * another link as plain text.
  */
 link?: string, 
 /**

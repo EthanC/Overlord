@@ -6,7 +6,7 @@ import { isSafeImageUrl } from '#lib/sources/kit/gallery.ts';
 import { httpUrl } from '#lib/sources/kit/link.ts';
 import { clamp } from '#lib/sources/kit/note.ts';
 import { hueFor } from '#lib/sources/kit/post-context.ts';
-import { feedText, plainText, type ShownSpan } from '#lib/sources/kit/rich-text.ts';
+import { feedLine, type ShownSpan } from '#lib/sources/kit/rich-text.ts';
 
 /** Most actions a row shows. Mirrors `MAX_LIST_ACTIONS` in `server/src/sources/list.rs`. */
 export const MAX_ACTIONS = 3;
@@ -70,7 +70,7 @@ export interface ShownRow {
 	title?: string;
 	/** Where the title links to (`http(s)`); none without a title. */
 	url?: string;
-	/** One line of formatted text (`RichSpans`): its links are `http(s)`. */
+	/** One line of formatted text (`feedLine`). */
 	description?: ShownSpan[];
 	actions: ShownAction[];
 }
@@ -86,30 +86,6 @@ const imageUrl = (value: unknown) =>
 /** One line of text: runs of whitespace as one space, trimmed and cut to `max` characters. */
 const line = (value: unknown, max: number) =>
 	typeof value === 'string' ? clamp(value.replace(/\s+/g, ' '), max) : undefined;
-
-/**
- * A description (a `FeedText`) as one line of spans, cut to `MAX_DESCRIPTION` characters:
- * a paragraph's or heading's spans, or the plain text of several blocks; runs of whitespace
- * as one space. `undefined` without text.
- */
-function shownDescription(value: unknown): ShownSpan[] | undefined {
-	const blocks = feedText(value as JsonValue, MAX_DESCRIPTION);
-	const [first] = blocks;
-	if (!first) return undefined;
-	const spans =
-		blocks.length === 1 && (first.type === 'paragraph' || first.type === 'heading')
-			? first.spans
-			: [{ text: plainText(blocks) }];
-	const oneLine = spans
-		.map((span, index) => {
-			let text = span.text.replace(/\s+/g, ' ');
-			if (index === 0) text = text.trimStart();
-			if (index === spans.length - 1) text = text.trimEnd();
-			return { ...span, text };
-		})
-		.filter((span) => span.text);
-	return oneLine.length > 0 ? oneLine : undefined;
-}
 
 function shownMedia(value: unknown, title: string | undefined): ShownMedia | undefined {
 	if (!isRecord(value)) return undefined;
@@ -151,7 +127,7 @@ function shownActions(value: unknown): ShownAction[] {
 export function shownRow(value: unknown): ShownRow | undefined {
 	if (!isRecord(value) || typeof value.id !== 'string' || !value.id) return undefined;
 	const title = line(value.title, MAX_TITLE);
-	const description = shownDescription(value.description);
+	const description = feedLine(value.description as JsonValue, MAX_DESCRIPTION);
 	const media = shownMedia(value.media, title);
 	const actions = shownActions(value.actions);
 	if (!title && !description && !media && actions.length === 0) return undefined;

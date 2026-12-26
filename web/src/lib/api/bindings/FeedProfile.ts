@@ -22,9 +22,9 @@ banner?: FeedImage,
  */
 bio?: FeedText, 
 /**
- * Where they say they are, in their words.
+ * Where they say they are, in their words; shown on one line.
  */
-location?: string, 
+location?: FeedText, 
 /**
  * When the account was made.
  */

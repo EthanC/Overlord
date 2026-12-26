@@ -8,7 +8,7 @@
 //! - consecutive `unordered-list-item`s or `ordered-list-item`s to a list;
 //! - `Bold`, `Italic`, `Underline`, `Strikethrough` and `Code` styles to marks;
 //! - `LINK` entities, and the addresses, hashtags and mentions X found in the
-//!   text, to links;
+//!   text, to links, and so are the email addresses in it;
 //! - a `MARKDOWN` entity (a fenced code block) to a code block.
 //!
 //! Pictures, dividers and embedded posts are left out: the article shows as a
@@ -16,7 +16,7 @@
 
 use super::{
     post::http,
-    text::percent_encode,
+    text::{emails, mailto, percent_encode},
     tweet::{ArticleBlock, ContentState},
 };
 use crate::sources::{FeedBlock, FeedListItem, FeedSpan, FeedText};
@@ -225,6 +225,13 @@ fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
             m.link = Some(url.clone())
         });
     }
+    // An address over the domain X may have found in it.
+    for (start, address) in emails(&block.text) {
+        let from = block.text[..start].chars().count();
+        mark(from, from + address.len(), &|m: &mut Marks| {
+            m.link = Some(mailto(address))
+        });
+    }
     for range in &block.entity_ranges {
         let Some(entity) = state.entity_map.get(&range.key) else {
             continue;
@@ -364,6 +371,27 @@ mod tests {
                 {"text": "#Rust", "link": "https://x.com/hashtag/Rust"},
                 {"text": " by "},
                 {"text": "@ada", "link": "https://x.com/ada"}
+            ]}])
+        );
+    }
+
+    #[test]
+    fn links_email_addresses() {
+        assert_eq!(
+            text(json!({
+                "blocks": [{
+                    "type": "unstyled",
+                    "text": "😀 me@example.com or you@example.com",
+                    "entityRanges": [{"key": "0", "offset": 20, "length": 15}],
+                    "data": {"urls": [{"fromIndex": 5, "toIndex": 16, "text": "example.com"}]}
+                }],
+                "entityMap": {"0": {"type": "LINK", "data": {"url": "https://example.com/you"}}}
+            })),
+            json!([{"type": "paragraph", "spans": [
+                {"text": "😀 "},
+                {"text": "me@example.com", "link": "mailto:me@example.com"},
+                {"text": " or "},
+                {"text": "you@example.com", "link": "https://example.com/you"}
             ]}])
         );
     }

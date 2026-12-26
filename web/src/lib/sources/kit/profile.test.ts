@@ -10,7 +10,7 @@ import {
 	mentionedUser,
 	profilePath
 } from './profile';
-import { feedText, plainText } from './rich-text';
+import { feedText, plainText, spansText } from './rich-text';
 
 const PROFILE: FeedProfile = {
 	user: { name: 'Ada Byte', handle: 'adabyte', url: 'https://example.com/@adabyte' },
@@ -64,7 +64,7 @@ describe('feedProfile', () => {
 		expect(profile).toMatchObject({
 			user: { name: 'Ada Byte', handle: 'adabyte', url: 'https://example.com/@adabyte' },
 			banner: 'https://example.com/banner.jpg',
-			location: 'London, UK',
+			location: [{ text: 'London, UK' }],
 			joinedAt: '2019-03-04T10:00:00Z',
 			following: 115,
 			followers: 92_018_062
@@ -100,6 +100,11 @@ describe('feedProfile', () => {
 	it('cuts a long bio and a long location short', () => {
 		const profile = feedProfile({ ...PROFILE, bio: 'a'.repeat(9000), location: 'b'.repeat(900) })!;
 		expect(plainText(profile.bio)).toHaveLength(MAX_BIO);
-		expect(profile.location).toHaveLength(MAX_LOCATION);
+		expect(spansText(profile.location!)).toHaveLength(MAX_LOCATION);
+	});
+
+	it('links the email address in a location', () => {
+		const location = [{ text: 'me@example.com', link: 'mailto:me@example.com' }];
+		expect(feedProfile({ ...PROFILE, location })!.location).toEqual(location);
 	});
 });

@@ -96,8 +96,9 @@ pub struct FeedSpan {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub code: bool,
-    /// Makes the span a link (`http(s)`), opened in a new tab. The web app
-    /// shows a span with another link as plain text.
+    /// Makes the span a link, opened in a new tab: `http(s)`, or `mailto:` and
+    /// an email address with nothing after it. The web app shows a span with
+    /// another link as plain text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<String>,

@@ -766,7 +766,8 @@ Rules for source authors:
 - **Formatted text goes in a `FeedText`** (`sources/rich_text.rs`), one of:
   - a plain string;
   - a list of `FeedSpan`s, runs of text that are each `bold`, `italic`, `underline`, `strike`
-    (struck through), `code` (inline) and/or a `link` (`http(s)`), in any mix: one span can be
+    (struck through), `code` (inline) and/or a `link` (`http(s)`, or `mailto:` and an email
+    address alone, which the browser handles), in any mix: one span can be
     bold, italic and a link at once. A span may also state a `time`: the moment its text
     names ("6 hours ago", "Yesterday"). The web app shows the text as it is and tells the date
     and time in a tooltip, as a post's timestamp does;
@@ -1005,7 +1006,7 @@ Rules for source authors:
   source's web definition (`profiles: '<name>'`); every name of a post `Post` shows then has a
   preview. Its `profile(handle)` answers `Profiled::Profile(FeedProfile)` (a `user`, the
   `FeedUser` a post has, and, all optional, a `banner`, a `bio`, which is a `FeedText`, a
-  `location`, `joined_at`, `following` and `followers`; build it with
+  `location`, a `FeedText` too, shown on one line, `joined_at`, `following` and `followers`; build it with
   `FeedProfile::new(user).banner(..).bio(..)`), `Profiled::Nothing` (404: nobody has the handle,
   or upstream does not show them) or `Profiled::Busy { retry_after }` (a rate limit: 503). The
   handle comes from a URL anyone on the network can type: the route passes on only what
@@ -1529,7 +1530,10 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   holds lenient mirrors of twscrape's models (every field defaults; a card that cannot be
   read is dropped, a post that cannot is skipped with a warning). `x/text.rs` turns a post's
   text into a `FeedText`: `t.co` links become their real target with X's display text;
-  `@handles`, `#hashtags` and `$CASHTAGS` link to x.com; the `t.co` links that stand for the
+  `@handles`, `#hashtags` and `$CASHTAGS` link to x.com; an email address, which X leaves as
+  text, becomes a `mailto:` link (`email`: not a handle on another network,
+  `@ada@example.social`, nor `git@host:path`), in an article's text and a profile's location
+  too (posts stored before have none until they are read again); the `t.co` links that stand for the
   post's media, quoted post and card are dropped, as are the handles a reply starts with (the
   "Replying to" line names them); `&amp;`, `&lt;` and `&gt;` are unescaped. A post is a reply
   only when X gives the post it replies to (`inReplyToTweetIdStr`, `parent_id` in `x/post.rs`):
@@ -2418,7 +2422,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   only at the edges of blocks and tags, which Svelte drops: between two it would show between spans. `feedText` (`kit/rich-text.ts`)
   reads a string or spans as one paragraph and an array whose entries have a `type` as blocks;
   it drops empty spans and blocks, unknown block types, marks that are not `true`,
-  non-`http(s)` links, a `time` that is no date and lists and block quotes nested deeper than `MAX_NESTING` (4, counted
+  links that are neither `http(s)` nor `mailto:` and an address alone, a `time` that is no date and lists and block quotes nested deeper than `MAX_NESTING` (4, counted
   together), rounds heading levels into 1 to 6, joins adjacent spans of the same format, trims
   each paragraph, heading and item (code keeps its indentation) and can cut the whole to a
   length (quoted posts: `MAX_QUOTE_TEXT`), ending it with an ellipsis where it overruns.

@@ -51,10 +51,10 @@ pub struct FeedProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub bio: Option<FeedText>,
-    /// Where they say they are, in their words.
+    /// Where they say they are, in their words; shown on one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub location: Option<String>,
+    pub location: Option<FeedText>,
     /// When the account was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -92,7 +92,7 @@ impl FeedProfile {
         self
     }
 
-    pub fn location(mut self, location: impl Into<String>) -> Self {
+    pub fn location(mut self, location: impl Into<FeedText>) -> Self {
         self.location = Some(location.into());
         self
     }

@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.18 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.17), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.19 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.18), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -36,7 +36,7 @@ confirmed), **in the app** (true of the code today). † marks a value derived i
 | Layer | What it is here | Today | After the identity |
 |---|---|---|---|
 | Tokens | CSS variables in `app.css`, exposed to Tailwind by `@theme` | 13 neutrals, set once; 31 roles a theme (3 new: `dim-foreground`, `tick`, `signal`); 11 references; 2 font stacks; 4 type styles (`type-*`); 3 durations, for the new devices; Tailwind's own space, radius, shadow and type scales | The same |
-| Elements | `components/ui/`: 26 shadcn-svelte primitives, owned code | In place, 16 local changes (5 of them step 1's: fills moved off `--input`) | The same. They change by token |
+| Elements | `components/ui/`: 27 shadcn-svelte primitives, owned code | In place, 16 local changes (5 of them step 1's: fills moved off `--input`) | The same. They change by token |
 | Wrappers | `components/`: 10 Overlord components over the primitives | In place | The same |
 | Components | `widgets/` (the frame, `Report` and the two widget types), `sources/kit/` (27 components of a post) | In place. The frame has its ticks, live light (`LiveLight`) and tally; the kit's figures are mono | The same |
 | Patterns | The widget and its states, settings in place, confirming in place, forms from a schema, menus, toasts, the media viewer, the phone's deck | In place. Empty and failing states go through `Report` | The same |
@@ -221,6 +221,10 @@ Figures close to the line or under it:
   `muted-foreground` (6.55 at rest, 6.21 on a hovered row, light; 7.45 and 6.16, dark; 8.47
   and 7.60, Obsidian) with its sign, so the way the day went is never told by colour alone.
   The fill under the line (the same colour at 12%) is no boundary and carries nothing.
+- **A profile preview** (`kit/ProfilePreview`, since 0.19) is text on `popover`: `foreground`
+  is 18.46, `muted-foreground` 6.55 and a link's `info` 5.25 (light); 14.62, 6.73 and 6.33
+  (dark); 16.17, 7.45 and 7.00 (Obsidian). `dim-foreground` is not used on it: the month an
+  account was made is what the card was opened for, not what Overlord reports at rest.
 
 **Rules of use** are the style guide's ("Colour", rules 1 to 5). For code they come to this:
 
@@ -409,7 +413,7 @@ tally is the exception the guide asks for and is written as a state under that q
 
 ## 2. Elements
 
-`components/ui/` holds 26 shadcn-svelte primitives (style `vega`, on Bits UI). They are owned
+`components/ui/` holds 27 shadcn-svelte primitives (style `vega`, on Bits UI). They are owned
 code, added with `pnpm dlx shadcn-svelte@latest add` and edited in place; a local change is
 marked `Overlord:`. Their variants, states and keyboard behaviour are shadcn-svelte's and
 Bits UI's, documented there, and are not copied here: a copy would go stale.
@@ -429,6 +433,7 @@ Bits UI's, documented there, and are not copied here: a copy would go stale.
 | `scroll-area` | 3 | A class for the viewport | Nothing |
 | `tooltip` | 3 | | Roles only. Its motion stays |
 | `popover` | 2 | | Roles only. Its motion stays |
+| `hover-card` | 1 | | Roles only. It opens with the popover's motion. `kit/ProfilePreview` uses its root and content and says itself when it opens: its trigger would open for a name that slides in under a still pointer, and calls a link a button |
 | `sidebar` | 2 | No tooltip provider of its own; rail labels at once | `--sidebar-*` as references; the header takes the mark |
 | `switch` | 2 | | `--input` (its track, unchecked, reaches 3:1) |
 | `alert` | 1 | A `warning` variant | Nothing: it shows a post's note |
@@ -442,7 +447,7 @@ Bits UI's, documented there, and are not copied here: a copy would go stale.
 | `sheet` | 1 | | Roles only. It is the phone's sidebar (`ui/sidebar` is its one user); its slide and easing stay |
 | `sonner` | 1 | Follows the system theme | Roles only |
 | `textarea` | 1 | The dark fill is `muted` | `--input` |
-| `skeleton` | 2 | | Nothing. `kit/StockCard` holds a price's and a chart's places with it, still (`animate-none`: no pulse); `ui/sidebar` imports it in a part the app does not use |
+| `skeleton` | 3 | | Nothing. `kit/StockCard` holds a price's and a chart's places with it, and `kit/ProfilePreview` those of what it awaits, still (`animate-none`: no pulse); `ui/sidebar` imports it in a part the app does not use |
 | `chart` | 1 | Names that no longer shadow outer ones (the lint's); a guard the type checker needs; a note that its `.dark` theme pairs never apply here | Roles only: a series' colour is a role (`var(--success)`), which follows the theme by itself. It draws with LayerChart (416 KB of script, 110 KB as sent), so only a component loaded on demand imports it (`kit/StockChart`) |
 
 **Wrappers** (`components/`), Overlord's own, each over one or more primitives. `AGENTS.md`
@@ -519,13 +524,14 @@ now: a report has one.
 
 ### The post kit
 
-`sources/kit/`: 33 components that render what a post holds. They are content. The frame's
+`sources/kit/`: 38 components that render what a post holds. They are content. The frame's
 devices stop at them, and they keep the semantic colours as a post's own.
 
 | Group | Components | What the identity changes |
 |---|---|---|
 | Text | `RichText`, `RichSpans`, `CodeBlock`, `Mark`, `MarkedText`, `PostText` | Mono becomes JetBrains Mono, ligatures off. Nothing else. (Since 0.9, `Mark` and `MarkedText` mark what a search found, in a post's text and its author's name and handle: a `<mark>` on `info` at 40%, its text `foreground`, no padding, so the text keeps its place.) Since 0.11, `PostText` is a post's text and a quoted post's, and shows the translation its source sent in the text's place, in the text's own type, while the dashboard's "Translate Posts" is on (the guide's "Translations", **decided** 2026-12-22); nothing is set under it. Since 0.17, a link in the text is `text-info` (the guide's "Semantic colours", **decided** in kind 2026-12-25), underlined only while pointed at, in a list row's description too. A post that came with a translation has `TranslateButton` at the end of its author line: a shadcn `Button` (`variant="ghost"`, `size="icon-xs"`, as a quoted post's "open" button) with lucide's `languages` in `text-muted-foreground`, the same whichever text shows, in a `SimpleTooltip` that reads "Translated from Japanese · Show original" or "Show translation". No new token, no colour, no label, no motion |
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
+| Profile previews | `ProfilePreview` | Since 0.19, resting on a person's name or an `@mention` opens a card with their profile (the guide's "Profile previews", **decided** in kind 2026-12-25; drawing *proposed*): a shadcn `HoverCard` 20 rem wide without padding, `popover` on its own ring and shadow. The banner is `aspect-3/1` on `muted`, the plain band where there is none; the avatar 56 px over its lower edge in a `ring-4 ring-popover`; the name `font-semibold`, the handle and the location `text-xs text-muted-foreground`, the bio `text-sm` at most six lines, the month `type-figure`, the counts `type-figure text-foreground` before their `text-xs` words. A failed lookup is a `type-report` line. No new token, role or type style |
 | Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground`. Since 0.18, a metric's count (`RollingCount`) rolls when it is updated, while the dashboard animates new items |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `VolumeMenu`, `SpeedMenu`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Nothing else |
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
@@ -558,6 +564,7 @@ must stay true.
 | **Telling the user** | `toasts.ts` (Sonner) | A toast for an action that failed or finished out of sight. A state of a feed is shown in its widget, not in a toast |
 | **Looking closer** | `kit/MediaViewer` | The one full-screen layer. Opened by a post's media, closed by Escape |
 | **Playing on** | `kit/MiniPlayer` | One small player afloat over the dashboard, under menus, the viewer and toasts: `popover` on a hairline, no shadow and no blur. It holds one item, handed over by the viewer (Pop out) or started by a Space's row, and plays until it is closed, whatever its post does. Dragged anywhere, resized by its corners, by the keyboard too. Its controls are a video tile's, afloat over the picture; sound alone is a bar |
+| **Who it is** | `kit/ProfilePreview` | One card for the page, at the name rested on, for as long as the pointer is on either. It repeats nothing the reader needs: the name's own link leads to all of it. So it takes no focus, and describes the name to a screen reader |
 | **The phone** | `MobileDeck` | One widget a screen, in its frame. No layout editing |
 
 **Templates.** One: the dashboard (`routes/+page.svelte`), as a grid or a deck. There is no
@@ -797,6 +804,9 @@ maker started as written ("Start the plan", 2026-12-14).
 - [ ] **The stock card** (0.13): the card's layout, the figures' roles, the chart's line, fill,
       height and three colours, the change left uncoloured, the still placeholders and the
       card's missing hover fill are the build's. See the style guide's "Decisions needed".
+- [ ] **The profile preview** (0.19): when it opens and closes, the card's width and order, the
+      avatar's ring, the counts as figures and the three lines for a failed lookup are the
+      build's. See the style guide's "Decisions needed".
 - [ ] **The 10 px tags** (`TermsInput`'s joiner, the gallery's badge, a user badge's tag):
       `type-label`, or left.
 - [ ] **The check in `pnpm verify`.**
@@ -826,6 +836,11 @@ maker started as written ("Start the plan", 2026-12-14).
   down, an asset without a price and a rate limit, the last three by rewriting what the
   server sent the browser. Its contrast is computed, not observed. A flat day's grey line was
   not looked at. Forced colours, Firefox and Safari were not looked at.
+- The profile preview was looked at with the demo's and X's accounts, in headless Chromium on a
+  development machine: in the three themes, loading, whole, without a banner, unavailable and
+  rate limited (the last two by rewriting what the server sent the browser), by the keyboard,
+  in a 340 px window and by touch. Its contrast is computed, not observed. No screen reader
+  was listened to. Forced colours, Firefox and Safari were not looked at.
 - Contrast is computed from the hex values, not observed, and not on the second monitor or an
   OLED panel.
 - The sheet is a mock-up: its widget is drawn by hand from the roles, not rendered by the app.
@@ -859,5 +874,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.16 | 2026-12-25 | A post names the people tagged in its media (`kit/TaggedPeople`): one line in `text-xs text-muted-foreground` right below its gallery. No new token, role or type style. |
 | 0.17 | 2026-12-25 | A link in a post's text or a list row's description is `info` in place of an underline (`kit/RichSpans`), its contrast computed on the three themes. No new token, role or type style. |
 | 0.18 | 2026-12-25 | A count in a post's metrics row rolls when it is updated (`kit/RollingCount`), over the dashboard's `arrival_ms`, while "Animate New Items" is on. No new token, role or type style. |
+| 0.19 | 2026-12-25 | Resting on a person's name or an `@mention` in a post previews their profile (`kit/ProfilePreview`): a card with shadcn's `HoverCard`, a 27th primitive, opened by Overlord's own rules, its contrast computed on the three themes. `popover` with the popover's motion. No new token, role or type style. |
 
 **Sign-off:** none yet.

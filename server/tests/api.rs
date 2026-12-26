@@ -882,6 +882,29 @@ async fn tells_what_a_demo_asset_trades_at(pool: PgPool) {
     }
 }
 
+/// The previews of the demo's authors ask the demo's resolver, which makes them up.
+#[sqlx::test]
+async fn tells_who_a_demo_author_is(pool: PgPool) {
+    let (_, app) = setup(pool, common::registry()).await;
+    let (status, profile) = call(&app, "GET", "/api/v1/profiles/demo/GraceLoop", None).await;
+    assert_eq!(status, StatusCode::OK, "{profile}");
+    assert_eq!(profile["user"]["handle"], "graceloop");
+    assert_eq!(profile["banner"]["width"], 1500);
+    assert_eq!(profile["bio"][1]["text"], "@adabyte");
+    assert_eq!(profile["bio"][1]["link"], "https://example.com/@adabyte");
+    assert!(profile["followers"].is_number());
+
+    for path in [
+        "/api/v1/profiles/demo/nobody",
+        "/api/v1/profiles/demo/adabyte%2F..",
+        "/api/v1/profiles/nope/adabyte",
+    ] {
+        let (status, body) = call(&app, "GET", path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+}
+
 /// Layouts are in the cells of one grid: 24 rows and, from the left, as many columns as
 /// the widest screen shows.
 #[sqlx::test]

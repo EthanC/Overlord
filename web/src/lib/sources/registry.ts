@@ -18,8 +18,8 @@ const byId = new Map(Object.values(modules).map((module) => [module.default.id, 
 
 /**
  * A source's definition, with `GenericItem` as its item renderer when it has none,
- * `DEFAULT_ROW_HEIGHT` as its row height when it gives none, no options without any and no
- * threads unless it says so.
+ * `DEFAULT_ROW_HEIGHT` as its row height when it gives none, no options without any, no
+ * threads unless it says so and no name for its profiles' resolver without one.
  */
 export function getSourceDefinition(id: string): Required<AnySourceDefinition> {
 	const definition = byId.get(id);
@@ -29,6 +29,7 @@ export function getSourceDefinition(id: string): Required<AnySourceDefinition> {
 		item: definition?.item ?? GenericItem,
 		rowHeight: definition?.rowHeight ?? DEFAULT_ROW_HEIGHT,
 		options: definition?.options ?? [],
-		threads: definition?.threads ?? false
+		threads: definition?.threads ?? false,
+		profiles: definition?.profiles ?? ''
 	};
 }

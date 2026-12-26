@@ -4,7 +4,8 @@
      feed's search found (`match`, set by `markMatches` in `match.ts`) is marked
      (`Mark`). A span that states a time (`time`: "6 hours ago") is a `<time>` that tells the
      date and time in a tooltip, as a post's timestamp does; it looks like the text around
-     it. Text only, never HTML. The
+     it. A link that is an `@mention` (`mention`) previews the profile of whom it names when it is
+     rested on (`profile-preview.svelte.ts`). Text only, never HTML. The
      template is kept on few lines on purpose: whitespace between tags would show between
      spans. -->
 <script lang="ts">
@@ -13,6 +14,8 @@
 	import { formatDateTime } from '#lib/time.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 	import Mark from './Mark.svelte';
+	import { mentionedUser } from './profile';
+	import { useProfilePreview } from './profile-preview.svelte.ts';
 	import type { ShownSpan } from './rich-text';
 
 	interface Props {
@@ -20,6 +23,8 @@
 	}
 
 	let { spans }: Props = $props();
+
+	const preview = useProfilePreview();
 
 	/** The element for a span's strongest mark; its other marks are classes on it. */
 	function tag(span: ShownSpan): string | undefined {
@@ -74,6 +79,7 @@
 			target="_blank"
 			rel="noopener noreferrer"
 			class="rounded-xs font-medium text-info underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+			{@attach preview(() => mentionedUser(span))}
 		>
 			{@render timed(span)}
 		</a>{:else}{@render timed(span)}{/if}{/each}

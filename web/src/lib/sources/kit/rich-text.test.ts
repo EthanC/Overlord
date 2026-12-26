@@ -13,6 +13,12 @@ import {
 /** One paragraph of `spans`. */
 const para = (...spans: ShownSpan[]): ShownBlock[] => [{ type: 'paragraph', spans }];
 
+/** Whom the spans of a text mention. */
+const mentions = (...spans: { text: string; link?: string }[]) =>
+	feedText(spans).flatMap((block) =>
+		block.type === 'paragraph' ? block.spans.map((span) => span.mention) : []
+	);
+
 describe('feedText', () => {
 	it('reads plain text as one paragraph, trimmed', () => {
 		expect(feedText('  Hello\nworld ')).toEqual(para({ text: 'Hello\nworld' }));
@@ -45,6 +51,33 @@ describe('feedText', () => {
 				{ text: 'd', link: ' http://example.com/d ' }
 			])
 		).toEqual(para({ text: 'ac' }, { text: 'd', link: 'http://example.com/d' }));
+	});
+
+	it('tells whom a linked @handle mentions', () => {
+		expect(mentions({ text: '@NASA', link: 'https://x.com/nasa' })).toEqual(['NASA']);
+		expect(mentions({ text: '@a.b-c', link: 'https://example.com/@a.b-c/' })).toEqual(['a.b-c']);
+		// No link, no handle, a link to somebody or something else, and more than a handle.
+		expect(
+			mentions(
+				{ text: '@nasa ' },
+				{ text: '@', link: 'https://x.com/' },
+				{ text: '@nasa', link: 'https://x.com/esa' },
+				{ text: '@nasa', link: 'https://x.com/nasa/status/1' },
+				{ text: 'nasa', link: 'https://x.com/nasa' },
+				{ text: '#nasa', link: 'https://x.com/nasa' }
+			)
+		).not.toContainEqual(expect.any(String));
+	});
+
+	it('keeps whom a cut mention names', () => {
+		const spans = [{ text: 'Hi ' }, { text: '@graceloop', link: 'https://x.com/graceloop' }];
+		expect(feedText(spans, 8)).toEqual(
+			para(
+				{ text: 'Hi ' },
+				{ text: '@gra', link: 'https://x.com/graceloop', mention: 'graceloop' },
+				{ text: '…' }
+			)
+		);
 	});
 
 	it('joins adjacent spans of the same format', () => {

@@ -12,5 +12,6 @@ export default defineSource<XPost>({
 	item: XItem,
 	rowHeight: POST_ROW_HEIGHT,
 	options: [STOCK_CARDS],
-	threads: true
+	threads: true,
+	profiles: 'x'
 });

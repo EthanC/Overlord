@@ -39,6 +39,7 @@
 	import { notifier } from '#lib/notifications/notifier.svelte.ts';
 	import { notificationTitle } from '#lib/notifications/summary.ts';
 	import { unlockAudio } from '#lib/notifications/sound.ts';
+	import { provideProfiles } from '#lib/sources/kit/profile-preview.svelte.ts';
 	import { sourceOptions } from '#lib/sources/options.ts';
 	import {
 		continuesThread,
@@ -88,6 +89,8 @@
 	const renderer = $derived(getSourceDefinition(feed?.source ?? ''));
 	/** The source's switches as this widget has them (its "Display" settings), for every row. */
 	const options = $derived(sourceOptions(renderer.options, settings));
+	// The names in its posts preview the profiles that the source's resolver tells, if it has one.
+	provideProfiles(() => renderer.profiles);
 
 	/**
 	 * Ids of the rows the server rendered. They are on screen before the page runs, so they

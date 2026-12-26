@@ -20,12 +20,13 @@ use common::{call, dashboard_id, eventually, setup, watch_feeds};
 use overlord::{
     models::FeedState,
     sources::{
-        FeedImage, MAX_CHECK_TEXT, SourceRegistry, StockQuote,
+        FeedImage, FeedProfile, FeedUser, MAX_CHECK_TEXT, SourceRegistry, StockQuote,
         x::{
-            Budget, HomeRequest, HomeTimeline, Pacer, Product, Queue, SearchOutcome, SearchRequest,
-            States, StatesRequest, StockOutcome, StreamOutcome, Trend, TrendCategory,
-            TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource, XSearchSource, XStocks,
-            XStreams, XTrendsSource, post, stock, stream,
+            Budget, HomeRequest, HomeTimeline, Pacer, Product, ProfileOutcome, Queue,
+            SearchOutcome, SearchRequest, States, StatesRequest, StockOutcome, StreamOutcome,
+            Trend, TrendCategory, TrendsOutcome, TrendsRequest, TwscrapeApi, XApi, XHomeSource,
+            XProfiles, XSearchSource, XStocks, XStreams, XTrendsSource, post, profile, stock,
+            stream,
             trends::{TrendMetadata, TrendUrl},
             tweet::{Stock, TextLink, Translation, Tweet, User},
         },
@@ -56,6 +57,9 @@ struct FakeX {
     /// What assets trade at, by symbol; X knows no other.
     stocks: Mutex<HashMap<String, StockOutcome>>,
     stock_requests: Mutex<Vec<String>>,
+    /// Who accounts are, by handle; X shows no other.
+    profiles: Mutex<HashMap<String, ProfileOutcome>>,
+    profile_requests: Mutex<Vec<String>>,
     /// Paces the feeds on auto, without jitter. X's rate limits are told to
     /// it by the test, not by the replies.
     pacer: Pacer,
@@ -145,6 +149,15 @@ impl XApi for FakeX {
         Ok(stocks.get(symbol).cloned().unwrap_or(StockOutcome::Missing))
     }
 
+    async fn profile(&self, handle: &str) -> anyhow::Result<ProfileOutcome> {
+        self.profile_requests.lock().unwrap().push(handle.into());
+        let profiles = self.profiles.lock().unwrap();
+        Ok(profiles
+            .get(handle)
+            .cloned()
+            .unwrap_or(ProfileOutcome::Missing))
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -157,6 +170,7 @@ fn registry(x: &Arc<FakeX>) -> SourceRegistry {
     registry.register(XTrendsSource::new(x.clone()));
     registry.register_media(stream::RESOLVER, XStreams::new(x.clone()));
     registry.register_stocks(stock::RESOLVER, XStocks::new(x.clone()));
+    registry.register_profiles(profile::RESOLVER, XProfiles::new(x.clone()));
     registry
 }
 
@@ -1197,6 +1211,76 @@ async fn a_broadcast_plays_from_where_x_says_it_does_now(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_profile_preview_asks_x_who_an_account_is(pool: PgPool) {
+    let x = FakeX::new([]);
+    let told = FeedProfile::new(FeedUser::new("Ada Byte").handle("ada_byte"))
+        .bio("Counts things.")
+        .followers(1_200);
+    *x.profiles.lock().unwrap() = HashMap::from([
+        (
+            "ada_byte".to_owned(),
+            ProfileOutcome::Profile(Box::new(told)),
+        ),
+        (
+            "grace".to_owned(),
+            ProfileOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(90)),
+            },
+        ),
+    ]);
+    let (state, app) = setup(pool, registry(&x)).await;
+
+    let request = Request::get("/api/v1/profiles/x/ada_byte")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let (_, body) = call(&app, "GET", "/api/v1/profiles/x/ada_byte", None).await;
+    assert_eq!(
+        body,
+        json!({
+            "user": {"name": "Ada Byte", "handle": "ada_byte"},
+            "bio": "Counts things.",
+            "followers": 1_200
+        })
+    );
+
+    // X's rate limit, and an account X does not show.
+    let request = Request::get("/api/v1/profiles/x/grace")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["retry-after"], "90");
+    let (_, body) = call(&app, "GET", "/api/v1/profiles/x/grace", None).await;
+    assert_eq!(body["error"]["code"], "unavailable");
+    let (status, body) = call(&app, "GET", "/api/v1/profiles/x/nobody", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    assert_eq!(
+        *x.profile_requests.lock().unwrap(),
+        ["ada_byte", "ada_byte", "grace", "grace", "nobody"]
+    );
+
+    // X is asked nothing about what can be no handle, or no handle of X's.
+    for path in [
+        "/api/v1/profiles/x/ada%2F..%2Fsecrets",
+        "/api/v1/profiles/x/%40ada",
+        "/api/v1/profiles/x/ada%20byte",
+        "/api/v1/profiles/x/ada.byte",
+        "/api/v1/profiles/x/abcdefghijklmnop",
+        "/api/v1/profiles/nope/ada_byte",
+        "/api/v1/profiles/x",
+    ] {
+        let (status, _) = call(&app, "GET", path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    assert_eq!(x.profile_requests.lock().unwrap().len(), 5);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
 async fn a_stock_card_asks_x_what_its_asset_trades_at(pool: PgPool) {
     // A post whose cashtags X knows assets by is stored with the first's card,
     // and with nothing of what it trades at.
@@ -1716,4 +1800,50 @@ async fn x_live_stock() {
     // A symbol X knows no asset by is no error, and locks nothing.
     let outcome = api.stock("ZZZZQ").await.unwrap();
     assert!(matches!(outcome, StockOutcome::Missing), "{outcome:?}");
+}
+
+/// Who accounts are, read through the real twscrape with the account in
+/// `X_COOKIES` (see [`x_live_search`]): one search and three requests for an
+/// account. Run it by hand:
+/// `cargo test --test x x_live_profile -- --ignored --nocapture`
+/// (`X_LIVE_HANDLE` sets the account).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_profile() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    let handle = std::env::var("X_LIVE_HANDLE").unwrap_or_else(|_| "nasa".to_owned());
+
+    let asked = std::time::Instant::now();
+    let outcome = api.profile(&handle).await.unwrap();
+    let ProfileOutcome::Profile(profile) = outcome else {
+        panic!("X told of no {handle}: {outcome:?}");
+    };
+    println!("asked X, {} ms", asked.elapsed().as_millis());
+    println!("{}", serde_json::to_string_pretty(&profile).unwrap());
+    assert!(profile.user.handle.is_some() && profile.user.avatar.is_some());
+    assert!(profile.joined_at.is_some() && profile.followers.is_some());
+
+    // An account a post read told of costs no request.
+    let request = SearchRequest {
+        query: "from:github".to_owned(),
+        product: Product::Latest,
+        max_pages: 1,
+        since_id: None,
+    };
+    let outcome = api.search(&request).await.unwrap();
+    assert!(matches!(outcome, SearchOutcome::Tweets(_)), "{outcome:?}");
+    let asked = std::time::Instant::now();
+    let outcome = api.profile("GitHub").await.unwrap();
+    println!("from a post read, {} ms", asked.elapsed().as_millis());
+    assert!(matches!(outcome, ProfileOutcome::Profile(_)), "{outcome:?}");
+
+    // A handle nobody has is no error, and locks nothing.
+    let outcome = api.profile("zq_nobody_0x9f").await.unwrap();
+    assert_eq!(outcome, ProfileOutcome::Missing);
+    let outcome = api.profile("rustlang").await.unwrap();
+    assert!(matches!(outcome, ProfileOutcome::Profile(_)), "{outcome:?}");
 }

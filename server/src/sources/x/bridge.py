@@ -154,12 +154,18 @@ OP_STOCK = "9TIRBdXgl0dKVtaZtaCXqg/smartTagAttachmentCardQuery"
 STOCK_VARIABLES = {"timeframe": "1D", "candleSize": "5m"}
 # The longest ticker symbol asked about.
 MAX_SYMBOL = 12
+# X's operation for an account by its handle, which names its queue: not the
+# one the reads of posts look profiles up on (`UserByRestId`).
+PROFILE_QUEUE = "UserByScreenName"
+# The longest handle asked about.
+MAX_HANDLE = 15
 
 _api = None
 # One request at a time: a second one would find the account busy.
 _lock = None
-# User id -> (monotonic time stored, `User.dict()`, or None for an account X
-# would not show), oldest first.
+# User id -> (monotonic time stored, `User.dict()` with the account's label
+# (`_labelled`) where a page told it, or None for an account X would not show),
+# oldest first.
 _profiles = {}
 # Post id -> (monotonic time stored, the post as `_bare` gives it with X's
 # translation of it, its author's label, what is disclosed about it and who
@@ -330,13 +336,14 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                             playing[post] = plays
                     translations.update(_translations(raw))
                     stocks.update(_stocks(raw))
-                    affiliations.update(_affiliations(raw))
+                    labels = _affiliations(raw)
+                    affiliations.update(labels)
                     disclosures.update(_disclosures(raw))
                     tagged.update(_tagged(raw))
                     for tweet in parse_tweets(page):
                         if tweet.id in ads:
                             continue
-                        _remember_authors(tweet)
+                        _remember_authors(tweet, labels)
                         if tweet.id not in tweets:
                             tweets[tweet.id] = tweet
                             new += 1
@@ -472,6 +479,54 @@ def _quote(data: dict):
             if isinstance(point, dict)
         ],
     }
+
+
+async def known_profile(args: str) -> str:
+    """The account with `handle` as a page read (or a lookup) within
+    `PROFILE_TTL` told of it: `{"status": "ok", "profile": ...}`, null when
+    none did. Asks X nothing and waits for nobody."""
+    profile = _known(json.loads(args)["handle"])
+    return json.dumps({"status": "ok", "profile": profile}, default=_json_default)
+
+
+async def profile(args: str) -> str:
+    """The account with `handle`: `{"status": "ok", "profile": ...}`,
+    twscrape's `User.dict()` with the account's label (`_labelled`), or null
+    when X shows no such account (nobody's handle, or a suspended one). With
+    the `budget` of the queue, or `rate_limited` or `unauthorized`, as
+    `search` does. One request, on a queue of its own, unless a page read
+    while this waited told of the account. The handle must be letters, digits
+    and `_`."""
+    from twscrape import NoAccountError
+    from twscrape.models import parse_user
+
+    handle = json.loads(args)["handle"]
+    found = None
+    plain = isinstance(handle, str) and handle.isascii() and 0 < len(handle) <= MAX_HANDLE
+    if plain and all(c.isalnum() or c == "_" for c in handle):
+        async with _lock:
+            found = _known(handle)
+            if found is None:
+                try:
+                    reply = await _api.user_by_login_raw(handle)
+                except NoAccountError:
+                    return json.dumps(await _unavailable(PROFILE_QUEUE))
+                user = parse_user(reply) if reply is not None else None
+                if user:
+                    found = _labelled(user, _affiliations(reply.json()))
+                    _remember(user.id_str, found)
+    reply = {"status": "ok", "profile": found, "budget": _budgets.get(PROFILE_QUEUE)}
+    return json.dumps(reply, default=_json_default)
+
+
+def _known(handle: str):
+    """The profile kept of the account with `handle`, in any case, or None.
+    The newest first: a handle can pass from one account to another."""
+    wanted = handle.lower()
+    for stored, profile in reversed(_profiles.values()):
+        if profile and profile["username"].lower() == wanted:
+            return profile if time.monotonic() - stored <= PROFILE_TTL else None
+    return None
 
 
 async def trends(args: str) -> str:
@@ -1000,14 +1055,22 @@ def _bare(tweet) -> dict:
     return post
 
 
-def _remember_authors(tweet):
+def _remember_authors(tweet, labels: dict):
     """Keeps the profiles of `tweet`'s author and of the posts it reposts or
-    quotes (and the post its quote quotes, when the page held it): the people
-    posts reply to are often among them."""
+    quotes (and the post its quote quotes, when the page held it), with their
+    `labels` (`_affiliations`): the people posts reply to are often among
+    them, and so are those whose profile a reader asks for."""
     quoted = tweet.quotedTweet
     for post in (tweet, tweet.retweetedTweet, quoted, quoted and quoted.quotedTweet):
         if post and post.user and post.user.id_str and post.user.profileImageUrl:
-            _remember(post.user.id_str, post.user.dict())
+            _remember(post.user.id_str, _labelled(post.user, labels))
+
+
+def _labelled(user, labels: dict) -> dict:
+    """`user` as twscrape gives it, with the label X shows beside its name, if
+    it has one, as its `affiliation`: twscrape drops it."""
+    label = labels.get(user.id_str)
+    return {**user.dict(), "affiliation": label} if label else user.dict()
 
 
 def _remember(id: str, profile):

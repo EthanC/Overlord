@@ -133,18 +133,22 @@ server/                      Rust crate `overlord` (lib + bin)
   src/api/                   REST handlers + WebSocket (ws.rs); write.rs: DashboardWrite, how a
                              handler changes a dashboard or its widgets; media.rs: where media
                              a source resolves on demand plays from now; stocks.rs: what the
-                             asset of a stock card trades at now
+                             asset of a stock card trades at now; profiles.rs: who the person
+                             of a profile preview is
   src/realtime/              Hub and the WS protocol
   src/sources/               Source trait, registry, config schema, supervisor, kit types
                              (rich text, media, translation.rs: a text's translation,
                              list.rs: list items), resolve.rs (media
                              a source resolves when it is played), stock.rs (a traded asset an
-                             item names, and who tells its price), sources
+                             item names, and who tells its price), profile.rs (the profile of a
+                             person an item names, and who tells it), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
                              often a feed on auto is), stream.rs (where a broadcast plays from),
                              image.rs (the size a picture is asked of X at: the original),
-                             stock.rs (the asset a cashtag names, and what X says it trades at)
+                             stock.rs (the asset a cashtag names, and what X says it trades at),
+                             profile.rs (an account as a profile preview shows it), kept.rs (X's
+                             answers to what cards ask, kept for a while)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -524,7 +528,7 @@ Rules for web code, since every component also runs in Node:
   `#lib/utils.ts`.
 - UI primitives are shadcn-svelte components (style `vega`, see `web/components.json`) in
   `components/ui/<name>/`, built on Bits UI. Use them (`Button`, `Dialog`,
-  `DropdownMenu`, `ContextMenu`, `Popover`, `Select`, `Collapsible`, `Calendar`, `RadioGroup`, `Input`, `Textarea`, `Switch`, `Slider`,
+  `DropdownMenu`, `ContextMenu`, `Popover`, `HoverCard`, `Select`, `Collapsible`, `Calendar`, `RadioGroup`, `Input`, `Textarea`, `Switch`, `Slider`,
   `Label`, `Spinner`, `Skeleton`, `Chart`) rather than native controls or Bits UI directly. `Chart`
   draws with LayerChart, about 110 KB compressed: import it only from a component that is
   loaded on demand, as `kit/StockChart.svelte` is. Add one with
@@ -991,6 +995,24 @@ Rules for source authors:
   `<StockCard stock={...} />`. Give the source's definition `STOCK_CARDS`
   (`kit/stock-option.ts`) among its `options` and show the card only while it is on (see
   "Stock cards" under [Front-end behaviour](#front-end-behaviour-worth-knowing)).
+- **The profiles of the people in posts are told by a `ProfileResolver`**
+  (`sources/profile.rs`), asked when a reader rests on a name (see "Profile previews" under
+  [Front-end behaviour](#front-end-behaviour-worth-knowing)). A payload holds none of it: a bio
+  and a follower count go stale, and most names are never rested on. Register the resolver in
+  `SourceRegistry::builtin` (`registry.register_profiles(name, resolver)`) and name it in the
+  source's web definition (`profiles: '<name>'`); every name of a post `Post` shows then has a
+  preview. Its `profile(handle)` answers `Profiled::Profile(FeedProfile)` (a `user`, the
+  `FeedUser` a post has, and, all optional, a `banner`, a `bio`, which is a `FeedText`, a
+  `location`, `joined_at`, `following` and `followers`; build it with
+  `FeedProfile::new(user).banner(..).bio(..)`), `Profiled::Nothing` (404: nobody has the handle,
+  or upstream does not show them) or `Profiled::Busy { retry_after }` (a rate limit: 503). The
+  handle comes from a URL anyone on the network can type: the route passes on only what
+  `profile_handle` reads (ASCII letters, digits, `_`, `.` and `-`, at most `MAX_HANDLE`, 64;
+  the same number in `kit/profile.ts`), and a resolver checks it against its upstream's own
+  rule, keeps each answer for a while and stops asking while upstream limits it. An
+  `@mention` in a text has a preview when it is a span whose text is `@handle` alone and whose
+  `link` ends in that handle (`mentionOf`, `kit/rich-text.ts`), so give a mention a span of its
+  own, linked to the profile's page.
 - **Links to the post and its author are optional.** Put the post's page in a `url` field
   (`http(s)`) and the author's profile in the author's `url` (`FeedUser.url`, or a field of the
   same name in your own author type). The web app drops anything but `http(s)`. With a post
@@ -1000,7 +1022,8 @@ Rules for source authors:
   is a link. An author's avatar picture (not the initials) opens in the media viewer. `GenericItem` links the post from a `url`, `link` or `href` field;
   your own renderer passes `httpUrl(payload.url)` (`kit/link.ts`) to `{@attach postLink(...)}`
   on its root (with `cursor-pointer`; the feed row has its own hover background) and to `<Timestamp href>`,
-  wraps the name and handle in `kit/ProfileLink.svelte` and shows the avatar with
+  wraps the name and handle in `kit/ProfileLink.svelte` (with the author as `person`, for a
+  profile preview) and shows the avatar with
   `kit/ViewableAvatar.svelte`. A quoted post's card opens its `url` the same way, and its
   author's name and handle their profile.
 - Add tests: unit-test parsing and mapping, and, if useful, a supervised run against a fake
@@ -1045,6 +1068,10 @@ widget's settings show them under "Display", and each value is kept in the widge
 `sourceOptions` (`sources/options.ts`) reads them with their defaults, and the renderer gets
 them as `options`. `x_search` has `highlight_matches`; it, `x_home` and the demo have
 `stock_cards` (`STOCK_CARDS`, `kit/stock-option.ts`, on by default).
+
+A definition's `profiles` names the resolver that tells the profiles of the people in its
+posts (`x` for `x_search` and `x_home`, `demo` for the demo). It is no option: names have a
+preview in every feed widget showing such a source, and in none without it.
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
@@ -1248,7 +1275,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   or quoted post's too, and that of a post asked for as its disclosures are.
   `read_search_reply` hands each list to its post (`Tweet::attach_tagged`, as
   `Tweet.tagged`). The profiles
-  asked for with `user_by_id` (the "Replying to" lines, a broadcaster) come without one.
+  asked for with `user_by_id` (the "Replying to" lines, a broadcaster) come without one; one
+  read off a page is kept with its label (`_labelled`).
   `states({broadcasts, spaces})`
   asks the same two questions for ids alone (the Spaces in the order given, at most 10) and
   returns `{"status": "ok", "broadcasts": {id: info}, "spaces": {id: info}, "hosts": {id:
@@ -1267,7 +1295,14 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `change_24h_percent`), its `logo_url` and the chart's `points` (each a `timestamp` and a
   `price`), as X gives them; null for a symbol X knows no asset by (X answers that with
   nothing, not with an error, so nothing locks). Or `rate_limited` and `unauthorized`. The
-  symbol must be one (letters, digits, `.` and `_`, 12 at most). One lock serializes searches, home timelines, trends and these, since one account serves one request
+  symbol must be one (letters, digits, `.` and `_`, 12 at most). `profile({handle})` returns
+  `{"status": "ok", "profile": ...}`: the account with that handle (`User.dict()`, with its
+  label as `affiliation` where it has one), null when X shows none. It asks
+  `user_by_login_raw` (the `UserByScreenName` queue, which nothing else uses), one request,
+  unless the account is among the profiles kept in memory for a day, and keeps what it learns
+  there; or `rate_limited` and `unauthorized`. The handle must be one (letters, digits and
+  `_`, 15 at most). `known_profile({handle})` looks among those kept alone: it asks X nothing
+  and does not wait for the lock. One lock serializes searches, home timelines, trends and these, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1297,7 +1332,9 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   (`Stream(url)`, `Missing` or `RateLimited`; `TwscrapeApi` keeps each answer for a minute,
   `STREAM_KEPT`, since one play asks more than once, and gives no address that is not `https`),
   and for stock cards `stock(symbol) -> StockOutcome` (`Quote(StockQuote)`, `Missing` or
-  `RateLimited`; see "Stock cards" below).
+  `RateLimited`; see "Stock cards" below),
+  and for profile previews `profile(handle) -> ProfileOutcome` (`Profile(FeedProfile)`, `Missing` or
+  `RateLimited`; see "Profile previews" below).
   `TwscrapeApi` is the real one, created once in `SourceRegistry::builtin` and
   shared by every X source; `tests/x.rs` runs the source against a fake, with no Python.
   Its calls take turns (`turn`, a tokio mutex held for each call into `bridge.py`), in the
@@ -1541,16 +1578,32 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   128 px PNGs, the one size it has). X allows 50 of these requests in 15 minutes, so
   `TwscrapeApi` keeps each answer, a missing asset's too, for 5 minutes (`STOCK_KEPT`; 500
   symbols at most), asks for one asset at a time (cards waiting for the same one share the
-  answer) and, once X's limit is met, asks nothing until it resets (`STOCKS_HELD`, a minute,
-  where X does not say when). A ticker therefore costs one request in 5 minutes however many
+  answer) and, once X's limit is met, asks nothing until it resets (a minute, `HELD`, where X
+  does not say when): `Kept` (`x/kept.rs`), as for profiles. A ticker therefore costs one request in 5 minutes however many
   cards, tabs and feeds show it, and about 16 tickers on screen at once spend the whole
   limit; past it the route answers 503 and the cards keep what they show. A symbol that is
   none is never passed to X.
+- **Profile previews** (`x/profile.rs`). `GET /api/v1/profiles/x/<handle>` reaches the `x`
+  profile resolver (`XProfiles`), which asks `XApi::profile`. `profile::profile` reads the
+  account into a `FeedProfile`: the person as a post's author is read (`post::user`: the avatar
+  as uploaded, the badges, the organization's among them), the bio through `x/text.rs`, so its
+  links are their targets and its mentions link to x.com, the location, when it joined, and
+  the two counts. The banner's plain address (`pbs.twimg.com/profile_banners/<id>/<n>`) is the
+  original, usually 1500x500 and smaller where the account uploaded less (1024x342 and 500x167
+  turned up), so no size is given; X makes the smaller ones on request (`/600x200`). A date
+  before X opened (2006) is none: twscrape says 1970 where X gives no date. What an account
+  costs: nothing when `TwscrapeApi` kept the answer (15 minutes, `PROFILE_KEPT`, 500 accounts
+  at most, "no such account" too) or a page read within the day told of it (`known_profile`:
+  the author of any post read, which is most names in a feed; it does not wait for a poll
+  under way), else one `UserByScreenName` request, of which X allows 150 in 15 minutes
+  (measured on 2026-12-25), apart from every limit the feeds poll on. So a count may be up to
+  a day old. Past the limit the route answers 503 until it resets, for the accounts not known.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
   `Post` a matcher of the feed's `match_terms` (`highlight`). `x_search` and `x_home` give
   each widget `stock_cards` ("Show stock cards", on by default), passed to `Post` as `stocks`.
+  Both name the `x` profile resolver (`profiles: 'x'`).
   Both have their threads merged (`threads`): a self-reply's `reply.url` and its parent's
   `url` are the same string, `https://x.com/<handle>/status/<id>` with the author's handle as
   X spells it (twscrape makes the one, `reply` in `x/post.rs` the other; a test there holds
@@ -1575,7 +1628,7 @@ config form:
    for each post, remembers the newest, reports X's rate limit, watches the broadcasts that
    have not ended and, on auto, paces itself by the queue's budget.
 4. `web/src/lib/sources/x_<kind>/index.ts`:
-   `defineSource<XPost>({ id, icon, item: XItem, rowHeight: POST_ROW_HEIGHT, threads: true })`.
+   `defineSource<XPost>({ id, icon, item: XItem, rowHeight: POST_ROW_HEIGHT, threads: true, profiles: 'x' })`.
 5. Extend the stub in the bridge test and add a supervised test.
 
 ## Recipe: add a widget type
@@ -1703,6 +1756,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `GET /feeds/{id}/list` | | `FeedList {items: ListItem[], updated_at}`: a list source's current list, in its order (empty, `updated_at: null`, before the first push) |
 | `GET /media/{resolver}/{key}` | | 302 to where the media plays from now (`Location`, an `https` address; `no-store`, and no `Referer` goes with it): a video whose address does not last has this path as its URL (see "Media whose address does not last" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver or a key there is none of, or nothing to play; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /stocks/{resolver}/{symbol}` | | `StockQuote {price?, currency?, change_percent?, points?, logo?}`: what the asset of a stock card trades at now (`no-store`), asked by the card when it is shown (see "A traded asset an item names" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a symbol that can be none, or an asset nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
+| `GET /profiles/{resolver}/{handle}` | | `FeedProfile {user, banner?, bio?, location?, joined_at?, following?, followers?}`: the person a profile preview is of (`no-store`), asked by the card as it opens (see "The profiles of the people in posts" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a handle that can be none, or a person nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /ws` | | WebSocket upgrade |
 
 - **Grid.** A dashboard has one grid, the same for every screen: 24 rows (`GRID_ROWS`), which
@@ -2482,6 +2536,46 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   `ProfileLink.svelte` wraps an author's name and handle in one `<a>` (new tab) to their
   profile, and a plain `<span>` without one; the name and the handle each underline
   only while pointed at. The timestamp link is not underlined.
+- **Profile previews.** Resting the pointer on a person's name in a feed's post opens a card
+  (`sources/kit/ProfilePreview.svelte`, a shadcn `HoverCard`) with their profile: banner,
+  avatar, name, badges, handle, bio, location, the month they joined, Following and Followers.
+  It has no setting; which feeds have it is the source's say (`profiles` in its definition).
+  - **Which names.** An `@mention` in a text (`ShownSpan.mention`, set by `feedText` on a
+    span that is a handle alone and links to its page, so posts stored before have it too), an author's name and
+    handle (`ProfileLink` with a `person`), the person named in a "Replying to" or "Reposted
+    by" line and those tagged in media; in a quoted post and a translation alike. Not an avatar
+    (a click opens the picture), a badge (`[data-badges]`, which has its tooltip), a List widget
+    or the card itself.
+  - **When.** `kit/profile-preview.svelte.ts` has the rules (`ProfilePreviewState`, one a page:
+    `profilePreview`), and a name has only an attachment with a few listeners,
+    `{@attach preview(() => person)}` (`useProfilePreview`, which reads the resolver
+    `FeedWidget` provides with `provideProfiles`; about 4 µs a name). It opens after 500 ms
+    (`OPEN_DELAY_MS`) on a `pointermove`, never on `pointerenter`: rows slide in under a still
+    pointer all the time, and must open nothing and ask upstream nothing. So Bits UI's own
+    trigger is not used (it opens on entering, and names a link a button); the content is
+    given the name as its `customAnchor`. Keyboard focus (`:focus-visible`) opens it too, a
+    touch never does, nor does a drag. It closes 300 ms after the pointer has left both the
+    name and the card (`CLOSE_DELAY_MS`: the time to cross to it), on Escape, on a press on
+    the name, which opens the profile as ever, and when the name leaves the widget's view (an
+    `IntersectionObserver`) or the page; dismissed, it stays closed until the name is come to
+    again. The person is read when the name is pointed at, so a post whose counts are updated
+    keeps its card.
+  - **The profile.** `kit/profiles.svelte.ts` (`profiles`) asks
+    `GET /profiles/<resolver>/<handle>` (`api.profile`) as the card opens, keeps up to 200
+    answers and asks again for one older than 5 minutes (`PROFILE_FRESH_MS`), showing the old one
+    meanwhile. `feedProfile` (`kit/profile.ts`) reads the answer. Until it comes, the card
+    shows what the post knows of them (the name, badges and avatar; only the handle of a
+    mention) and still `Skeleton`s in the places of the rest. A lookup that fails leaves that
+    and one `type-report` line: "Profile unavailable." (404), "Encountered a rate-limit.
+    Expected to reset at …" (503) or "The profile could not be loaded." The next opening asks
+    again, but not within 15 s of a failure, before a rate limit's end (15 minutes at most) or
+    within 5 minutes of a 404.
+  - **The card.** `+page.svelte` mounts it only while it shows, loaded on demand and preloaded
+    when idle. It is 20rem wide, its banner a 3:1 band (`bg-muted` without one, so the height
+    does not change for it) with the 56 px avatar over its lower edge, the bio at most six
+    lines. It is a `tooltip` to a screen reader (`role`, and the name's `aria-describedby`
+    while it is open): it never takes the focus, and holds nothing the profile's own page,
+    which the name links to, does not. Its links and the bio's work with the pointer.
 - **Badges.** `sources/kit/UserBadges.svelte` shows an author's badges after their name, inside
   the profile link (so its accessible name reads "Ada Byte Verified @adabyte"), in posts (16 px)
   and quoted posts (14 px). An icon takes its tone's colour: `check` and `shield` are filled with
@@ -2735,6 +2829,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   carry badges (`badges` in `demo.rs`): a verified check (blue, or amber for an organization), a
   staff shield, a "Bot" or "Mod" tag, a subscriber star, a protected-account lock and an
   organization's logo (an SVG data URL); some carry none. One author's name ends with an emoji.
+  Each has a made-up profile, told by the `demo` profile resolver (`DemoProfiles`, `TOLD` in
+  `demo.rs`: one without a banner, one without a bio and a location), and about one text in six
+  mentions one or two other demo authors by a link to their profile.
 About one post (and quoted post) in three has one or two runs of emoji between its words and
 about one in four ends with some (`EMOJI` in `demo.rs`: skin tones, ZWJ sequences, a flag). About
 one post (and quoted post) in three formats one to three runs of words with one to three marks

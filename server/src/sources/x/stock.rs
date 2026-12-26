@@ -363,6 +363,9 @@ mod tests {
             assert_eq!(symbol, "SPCX", "asked in capitals, and only for a symbol");
             Ok(self.0.clone())
         }
+        async fn profile(&self, _: &str) -> anyhow::Result<super::super::ProfileOutcome> {
+            unreachable!()
+        }
         fn pacer(&self) -> &super::super::Pacer {
             unreachable!()
         }

@@ -29,9 +29,11 @@
 mod article;
 mod home;
 mod image;
+mod kept;
 pub mod pace;
 mod places;
 pub mod post;
+pub mod profile;
 mod query;
 mod search;
 pub mod stock;
@@ -57,16 +59,19 @@ use tokio::sync::OnceCell;
 pub use home::{HomeTimeline, XHomeSource};
 pub use pace::{Budget, Pacer, Queue};
 pub use post::{XMetrics, XPost};
+pub use profile::XProfiles;
 pub use search::XSearchSource;
 pub use stock::XStocks;
 pub use stream::XStreams;
 pub use trends::{Trend, TrendCategory, XTrendsSource};
 pub use tweet::Tweet;
 
+use kept::{Kept, Known};
+
 use crate::{
     config::Secret,
     python::{PyModuleHandle, PyRuntime},
-    sources::{StockQuote, stock_symbol},
+    sources::{FeedProfile, StockQuote, stock_symbol},
 };
 
 const BRIDGE: &str = include_str!("bridge.py");
@@ -95,9 +100,13 @@ const STOCK_TIMEOUT: Duration = Duration::from_secs(30);
 const STOCK_KEPT: Duration = Duration::from_secs(5 * 60);
 /// The most assets it is kept of.
 const MAX_STOCKS_KEPT: usize = 500;
-/// How long nothing is asked after X's rate limit on prices was met, when X
-/// did not say how long it lasts.
-const STOCKS_HELD: Duration = Duration::from_secs(60);
+/// Who an account is is one request, which a profile preview waits for.
+const PROFILE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long who an account is is kept: a bio and a follower count change
+/// little meanwhile, and a name is rested on more than once.
+const PROFILE_KEPT: Duration = Duration::from_secs(15 * 60);
+/// The most accounts it is kept of.
+const MAX_PROFILES_KEPT: usize = 500;
 
 /// The tab of X's search results to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +222,18 @@ pub enum StockOutcome {
     },
 }
 
+/// Who an account is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProfileOutcome {
+    Profile(Box<FeedProfile>),
+    /// X shows no account by the handle: none has it, or it is suspended.
+    Missing,
+    /// X's rate limit holds the account, for about `retry_after` if known.
+    RateLimited {
+        retry_after: Option<Duration>,
+    },
+}
+
 /// What the X sources ask of X. [`TwscrapeApi`] is the real one; tests use a
 /// fake. Each method fails when X cannot be asked at all: no cookies, a
 /// rejected session, twscrape missing, a network error.
@@ -236,6 +257,10 @@ pub trait XApi: Send + Sync + 'static {
     /// the price and the chart of a post's stock card, asked when the card
     /// is shown.
     async fn stock(&self, symbol: &str) -> anyhow::Result<StockOutcome>;
+
+    /// Who the account with `handle` is ([`profile`]): what a profile
+    /// preview shows, asked when it opens.
+    async fn profile(&self, handle: &str) -> anyhow::Result<ProfileOutcome>;
 
     /// Paces the feeds that refresh as often as X allows ([`pace`]). The
     /// methods above tell it what X says of its rate limits: the budget that
@@ -263,13 +288,9 @@ pub struct TwscrapeApi {
     /// Where media keys played from when last asked ([`STREAM_KEPT`]).
     streams: Mutex<HashMap<String, (Instant, StreamOutcome)>>,
     /// What assets traded at when last asked ([`STOCK_KEPT`]), by symbol.
-    stocks: Mutex<HashMap<String, (Instant, StockOutcome)>>,
-    /// Until when X's rate limit on prices holds: nothing is asked before.
-    stocks_held: Mutex<Option<Instant>>,
-    /// Held while a price is asked of X, so the cards that ask about one
-    /// asset at once (a feed full of it, as it is drawn) cost one request:
-    /// the others find the first one's answer kept.
-    asking_stock: tokio::sync::Mutex<()>,
+    stocks: Kept<StockOutcome>,
+    /// Who accounts are ([`PROFILE_KEPT`]), by handle in lowercase.
+    profiles: Kept<ProfileOutcome>,
 }
 
 struct Bridge {
@@ -287,9 +308,8 @@ impl TwscrapeApi {
             turn: tokio::sync::Mutex::new(()),
             pacer: Pacer::new(pace::JITTER),
             streams: Mutex::default(),
-            stocks: Mutex::default(),
-            stocks_held: Mutex::default(),
-            asking_stock: tokio::sync::Mutex::new(()),
+            stocks: Kept::new(STOCK_KEPT, MAX_STOCKS_KEPT),
+            profiles: Kept::new(PROFILE_KEPT, MAX_PROFILES_KEPT),
         }
     }
 
@@ -363,21 +383,6 @@ impl TwscrapeApi {
             (None, Some(budget)) => self.pacer.report(queue, budget),
             (None, None) => {}
         }
-    }
-
-    /// What is known of the asset `symbol` without asking X: what it traded
-    /// at when asked within [`STOCK_KEPT`], else that X's rate limit holds.
-    fn kept_stock(&self, symbol: &str) -> Option<StockOutcome> {
-        if let Some((at, outcome)) = self.stocks.lock().unwrap().get(symbol)
-            && at.elapsed() < STOCK_KEPT
-        {
-            return Some(outcome.clone());
-        }
-        let held = (*self.stocks_held.lock().unwrap())?;
-        let retry_after = held.checked_duration_since(Instant::now())?;
-        Some(StockOutcome::RateLimited {
-            retry_after: Some(retry_after),
-        })
     }
 
     /// Reads the reply to a read of posts on `queue`.
@@ -454,32 +459,81 @@ impl XApi for TwscrapeApi {
         let Some(symbol) = stock_symbol(symbol) else {
             return Ok(StockOutcome::Missing);
         };
-        if let Some(kept) = self.kept_stock(&symbol) {
-            return Ok(kept);
+        let known = |known| match known {
+            Known::Answer(outcome) => outcome,
+            Known::Held(wait) => StockOutcome::RateLimited {
+                retry_after: Some(wait),
+            },
+        };
+        if let Some(kept) = self.stocks.known(&symbol) {
+            return Ok(known(kept));
         }
-        let _asking = self.asking_stock.lock().await;
+        let _asking = self.stocks.turn().await;
         // Another card may have asked the same while this one waited.
-        if let Some(kept) = self.kept_stock(&symbol) {
-            return Ok(kept);
+        if let Some(kept) = self.stocks.known(&symbol) {
+            return Ok(known(kept));
         }
         let request = json!({ "symbol": symbol });
         let doing = "asking X what an asset trades at";
         let reply = self.ask("stock", &request, STOCK_TIMEOUT, doing).await?;
         let outcome = read_stock_reply(&reply)?;
         match &outcome {
-            // twscrape waits ten seconds for the account at each request
-            // while the limit holds: none is made until it is over.
-            StockOutcome::RateLimited { retry_after } => {
-                let held = Instant::now() + retry_after.unwrap_or(STOCKS_HELD);
-                *self.stocks_held.lock().unwrap() = Some(held);
-            }
+            StockOutcome::RateLimited { retry_after } => self.stocks.hold(*retry_after),
             // That X knows no such asset is kept too.
             StockOutcome::Quote(_) | StockOutcome::Missing => {
-                let mut stocks = self.stocks.lock().unwrap();
-                stocks.retain(|_, (at, _)| at.elapsed() < STOCK_KEPT);
-                if stocks.len() < MAX_STOCKS_KEPT {
-                    stocks.insert(symbol, (Instant::now(), outcome.clone()));
+                self.stocks.keep(symbol, outcome.clone());
+            }
+        }
+        Ok(outcome)
+    }
+
+    async fn profile(&self, handle: &str) -> anyhow::Result<ProfileOutcome> {
+        let Some(handle) = profile::x_handle(handle) else {
+            return Ok(ProfileOutcome::Missing);
+        };
+        // X's handles are the same in any case.
+        let key = handle.to_ascii_lowercase();
+        if let Some(Known::Answer(outcome)) = self.profiles.known(&key) {
+            return Ok(outcome);
+        }
+        let request = json!({ "handle": handle });
+        // The posts read lately told of their authors: that costs no request,
+        // so it waits for no turn (a poll's may be long) and no rate limit.
+        let doing = "looking up an account of X";
+        let bridge = self.bridge().await?;
+        let reply = bridge
+            .runtime
+            .call(
+                &bridge.module,
+                "known_profile",
+                request.to_string(),
+                PROFILE_TIMEOUT,
+            )
+            .await
+            .context(doing)?;
+        let mut outcome = read_profile_reply(&reply)?;
+        if outcome == ProfileOutcome::Missing {
+            let _asking = self.profiles.turn().await;
+            // Another card may have asked the same while this one waited.
+            match self.profiles.known(&key) {
+                Some(Known::Answer(outcome)) => return Ok(outcome),
+                Some(Known::Held(wait)) => {
+                    return Ok(ProfileOutcome::RateLimited {
+                        retry_after: Some(wait),
+                    });
                 }
+                None => {}
+            }
+            let reply = self
+                .ask("profile", &request, PROFILE_TIMEOUT, doing)
+                .await?;
+            outcome = read_profile_reply(&reply)?;
+        }
+        match &outcome {
+            ProfileOutcome::RateLimited { retry_after } => self.profiles.hold(*retry_after),
+            // That X shows no such account is kept too.
+            ProfileOutcome::Profile(_) | ProfileOutcome::Missing => {
+                self.profiles.keep(key, outcome.clone());
             }
         }
         Ok(outcome)
@@ -795,6 +849,37 @@ fn read_stock_reply(reply: &str) -> anyhow::Result<StockOutcome> {
             retry_after: retry_wait(retry_after),
         }),
         StockReply::Unauthorized { message } => Err(rejected(message)),
+    }
+}
+
+/// What `bridge.py`'s `known_profile` and `profile` return.
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum ProfileReply {
+    Ok {
+        /// The account; null when none is known (or X shows none).
+        #[serde(default)]
+        profile: Option<Value>,
+    },
+    RateLimited {
+        retry_after: Option<f64>,
+    },
+    Unauthorized {
+        message: Option<String>,
+    },
+}
+
+/// Reads `bridge.py`'s reply to `known_profile` or `profile`.
+fn read_profile_reply(reply: &str) -> anyhow::Result<ProfileOutcome> {
+    match serde_json::from_str(reply).context("reading the X bridge's reply")? {
+        ProfileReply::Ok { profile } => Ok(match profile.and_then(profile::profile) {
+            Some(profile) => ProfileOutcome::Profile(Box::new(profile)),
+            None => ProfileOutcome::Missing,
+        }),
+        ProfileReply::RateLimited { retry_after } => Ok(ProfileOutcome::RateLimited {
+            retry_after: retry_wait(retry_after),
+        }),
+        ProfileReply::Unauthorized { message } => Err(rejected(message)),
     }
 }
 
@@ -1189,6 +1274,27 @@ mod tests {
             }
         );
         assert!(read_stock_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
+        // Who an account is.
+        let ProfileOutcome::Profile(profile) =
+            read_profile_reply(r#"{"status": "ok", "profile": {"username": "ada"}}"#).unwrap()
+        else {
+            panic!("expected a profile");
+        };
+        assert_eq!(profile.user.handle.as_deref(), Some("ada"));
+        for nobody in [
+            r#"{"status": "ok", "profile": null, "budget": null}"#,
+            r#"{"status": "ok"}"#,
+            r#"{"status": "ok", "profile": {}}"#,
+        ] {
+            assert_eq!(read_profile_reply(nobody).unwrap(), ProfileOutcome::Missing);
+        }
+        assert_eq!(
+            read_profile_reply(r#"{"status": "rate_limited", "retry_after": 30}"#).unwrap(),
+            ProfileOutcome::RateLimited {
+                retry_after: Some(Duration::from_secs(30))
+            }
+        );
+        assert!(read_profile_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
         // The states of broadcasts: one that cannot be read is left out.
         let states = read_states_reply(
             r#"{"status": "ok", "broadcasts": {"a": {"state": "ENDED"}, "b": 7}, "spaces": {}}"#,
@@ -1266,7 +1372,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "labels": {}, "disclosures": {}, "tags": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "limit": None}
 CALLS = []
 GQL_FEATURES = {"articles_preview_enabled": True}
 
@@ -1386,6 +1492,10 @@ def raw_post(id):
         post["core"] = {"user_results": {"result": user}}
     return post
 
+def parse_user(reply):
+    found = reply.json()["data"]
+    return User(found["user"]["result"]["rest_id"]) if found else None
+
 def parse_tweets(page):
     # twscrape yields ads like any other post.
     return [Tweet(id) for id in page.ids()]
@@ -1496,6 +1606,17 @@ class API:
             raise NoAccountError("No account available for queue UserByRestId")
         return User(uid, picture) if picture else None
 
+    async def user_by_login_raw(self, login):
+        CALLS.append({"user_by_login": login})
+        found = SCRIPT["handles"].get(login)
+        if found == "no account":
+            raise NoAccountError("No account available for queue UserByScreenName")
+        # X answers for a handle nobody has with no user.
+        label = SCRIPT["labels"].get(str(found), {})
+        user = {"rest_id": str(found), "affiliates_highlighted_label": label}
+        data = {"user": {"result": user}} if found else {}
+        return await heard("UserByScreenName", Json({"data": data}))
+
     async def tweet_details_raw(self, twid):
         CALLS.append({"tweet_details": twid})
         outcome = SCRIPT["details"].get(str(twid))
@@ -1565,7 +1686,7 @@ async def calls(args):
                 .load(
                     "twscrape.models",
                     "twscrape_models_stub.py",
-                    "from twscrape import parse_tweet, parse_tweets",
+                    "from twscrape import parse_tweet, parse_tweets, parse_user",
                 )
                 .unwrap();
             runtime
@@ -2932,6 +3053,86 @@ async def calls(args):
         ] {
             let reply = stock(odd).await;
             assert_eq!(read_stock_reply(&reply).unwrap(), StockOutcome::Missing);
+        }
+        assert_eq!(calls().await, json!([]));
+        script(json!({ "accounts": [], "limit": null })).await;
+
+        // Who an account is, for a profile preview. One a page told of is known
+        // without asking, in any case, with its label; so is one looked up.
+        let label = json!({"label": {
+            "userLabelType": "BusinessLabel",
+            "description": "Initech",
+            "badge": {"url": "https://pbs.twimg.com/initech_bigger.jpg"}
+        }});
+        script(json!({
+            "pages": [[900]],
+            "authors": {"900": 901},
+            "labels": {"901": label, "903": label},
+            "handles": {"user903": 903, "user904": "no account"},
+            "accounts": [{ "active": true, "lock_seconds": 240, "queue": "UserByScreenName" }],
+            "limit": {"limit": 150, "remaining": 146, "reset": 1_797_996_589u64}
+        }))
+        .await;
+        search(1, None).await.unwrap();
+        script(json!({})).await;
+        let look_up = async |function: &'static str, handle: Value| {
+            let request = json!({ "handle": handle }).to_string();
+            runtime
+                .call(&bridge, function, request, WAIT)
+                .await
+                .unwrap()
+        };
+        let found = |reply: &str| match read_profile_reply(reply).unwrap() {
+            ProfileOutcome::Profile(profile) => {
+                let badges = profile.user.badges.into_iter().map(|badge| badge.label);
+                Some((profile.user.handle.unwrap(), badges.collect::<Vec<_>>()))
+            }
+            ProfileOutcome::Missing => None,
+            limited => panic!("{limited:?}"),
+        };
+        let labelled = |handle: &str| Some((handle.to_owned(), vec!["Initech".to_owned()]));
+        let reply = look_up("known_profile", json!("USER901")).await;
+        assert_eq!(found(&reply), labelled("user901"));
+        let reply = look_up("profile", json!("user901")).await;
+        assert_eq!(found(&reply), labelled("user901"));
+        assert_eq!(
+            found(&look_up("known_profile", json!("user903")).await),
+            None
+        );
+        assert_eq!(calls().await, json!([]));
+
+        // Any other costs a request, and is known from then on.
+        let reply = look_up("profile", json!("user903")).await;
+        assert_eq!(found(&reply), labelled("user903"));
+        let told: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(
+            told["budget"],
+            json!({"limit": 150, "remaining": 144, "reset": 1_797_996_589u64})
+        );
+        let reply = look_up("known_profile", json!("user903")).await;
+        assert_eq!(found(&reply), labelled("user903"));
+        assert_eq!(found(&look_up("profile", json!("nobody")).await), None);
+        assert_eq!(
+            calls().await,
+            json!([{"user_by_login": "user903"}, {"user_by_login": "nobody"}])
+        );
+        // X's limit on the queue: how long for comes from its lock.
+        let reply = look_up("profile", json!("user904")).await;
+        let ProfileOutcome::RateLimited { retry_after } = read_profile_reply(&reply).unwrap()
+        else {
+            panic!("expected a rate limit");
+        };
+        let wait = retry_after.unwrap().as_secs();
+        assert!((230..=240).contains(&wait), "{wait}");
+        // What is no handle is not asked about.
+        script(json!({})).await;
+        for odd in [
+            json!("ada byte"),
+            json!("../ada"),
+            json!(""),
+            json!("ABCDEFGHIJKLMNOP"),
+        ] {
+            assert_eq!(found(&look_up("profile", odd).await), None);
         }
         assert_eq!(calls().await, json!([]));
         script(json!({ "accounts": [], "limit": null })).await;

@@ -106,7 +106,11 @@
 						hue={author.hue}
 						size={nested ? 16 : 20}
 					/>
-					<ProfileLink href={author.url} class="flex min-w-6 items-baseline gap-1.5">
+					<ProfileLink
+						href={author.url}
+						person={author}
+						class="flex min-w-6 items-baseline gap-1.5"
+					>
 						<span class="min-w-6 truncate text-sm font-semibold hover:underline">
 							{#if highlight}
 								<MarkedText text={author.name} {highlight} />

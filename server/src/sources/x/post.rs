@@ -278,7 +278,7 @@ fn disclosures(tweet: &Tweet) -> Vec<FeedDisclosure> {
 
 /// A post's author, or a reposter. twscrape's placeholder for an author X
 /// sent without a profile has no picture and maybe no name.
-fn user(user: &User) -> FeedUser {
+pub(super) fn user(user: &User) -> FeedUser {
     let mut out = person(&user.displayname, &user.username);
     if let Some(avatar) = avatar(&user.profile_image_url) {
         out = out.avatar(avatar);

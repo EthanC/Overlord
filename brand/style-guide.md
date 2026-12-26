@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.17 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.18 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -46,6 +46,7 @@ Three marks are used throughout:
 | Explicit media, blurred until clicked | **Decided** in kind (2026-12-22); drawing *proposed* | Yes (2026-12-22): galleries and the media viewer, and a dashboard setting that turns it off. |
 | A post's translation, in place of its text | **Decided** (2026-12-22): the source's translations, a dashboard switch, a button on the post, the language in its tooltip. The button's icon and place *proposed* | Yes (2026-12-22): posts and quoted posts from X and the demo, a dashboard setting that turns it off, and a button on each such post. |
 | A stock card on a post that names a traded asset | **Decided** in kind (2026-12-22): the source's card, drawn with shadcn components, its price asked when it shows. Drawing *proposed* | Yes (2026-12-22): posts from X and the demo, and a widget setting that turns it off. |
+| A person's profile, previewed at their name in a post | **Decided** in kind (2026-12-25): with the banner, and no switch. Drawing *proposed* | Yes (2026-12-25): names and `@mentions` in posts from X and the demo. |
 
 ---
 
@@ -576,7 +577,7 @@ one does with the frame around other people's pictures.
 | Stock, AI-generated imagery | Banned |
 | Empty and error states | A mono line that states the fact. No picture, no icon |
 | Backgrounds | Black. No texture, gradient or picture behind the grid |
-| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations), one that names a traded asset its source's [stock card](#stock-cards), one its source labels its [disclosures](#disclosures), and one with people tagged in its media [their names](#tagged-people) |
+| Posts | Shown as they are: no tint, filter, duotone or frame of Overlord's. One exception: [explicit media](#explicit-media). A post in another language shows its source's [translation](#translations), one that names a traded asset its source's [stock card](#stock-cards), one its source labels its [disclosures](#disclosures), and one with people tagged in its media [their names](#tagged-people). Resting on a person's name previews [their profile](#profile-previews), over the post and not in it |
 
 ### Explicit media
 
@@ -675,6 +676,27 @@ does: a card with its name, what it trades at and a chart of its day. **Decided*
 | The chart *(proposed)* | One line, 1.5 px, over a fill of its colour at 12%, 36 px high, from the day's low to its high. No axis, grid, label or tooltip: the figures say what it shows. Its colour is a post's own, as a note's and a badge's are: `success` for a day up, `destructive` for a day down, `muted-foreground` for a flat one. The change's text takes no colour: `success` on the light theme is 3.30, enough for a graphic and not for text, and the sign says which way |
 | Loading *(proposed)* | Still blocks of `muted` hold the figures' and the chart's places until the price comes, so the post keeps its height. They do not pulse |
 | Motion | None. The chart is not there, then it is |
+
+### Profile previews
+
+Resting the pointer on a person's name in a post opens a small card with their profile.
+**Decided** in kind, 2026-12-25, in the maker's words:
+
+- "Add a profile preview upon hovering user @mentions and user names in posts within a feed
+  widget."
+- On the plan for it: "Include banner", and "No switch".
+
+| | Rule |
+|---|---|
+| Which names | An `@mention` in a post's text, the author's name and handle, the one named in "Replying to" and "Reposted by", and the people tagged in media; the same in a quoted post. Not an avatar, which opens the picture, nor a badge, which has its tooltip. Not in a list widget |
+| What shows | The banner, the avatar, the name with its badges, the handle, the bio, the location, the month the account was made, and how many it follows and is followed by. All of it is the source's |
+| The switch | None |
+| When it opens *(proposed)* | After half a second on the name, and only once the pointer has moved there: a post that slides in under a still pointer opens nothing. The keyboard's focus opens it too. It closes when the pointer leaves both the name and the card, on Escape, and when the name scrolls out of its widget. A name stays a link: a click opens the profile itself, and so does a tap, since a touch screen has no card |
+| Its drawing *(proposed)* | A `popover`, 320 px wide, over the post and outside it. The banner across the top at its own 3:1, uncropped but for an odd one; the avatar over its lower edge, set off by a ring of the card's own colour. The name in `body` semibold, the handle and the location in `meta`, the bio in `body`, at most six lines. What is measured is a `figure`: the month and the two counts, the counts `foreground` |
+| Without a banner *(proposed)* | A plain band of `muted` in its place, so the card keeps its shape |
+| Loading *(proposed)* | What the post says of the person shows at once. Still blocks of `muted` hold the rest; they do not pulse |
+| Failing *(proposed)* | What the post says stays, over one mono line: "Profile unavailable.", "The profile could not be loaded.", "Encountered a rate-limit. Expected to reset at 6:24:32 PM CST." |
+| Motion | The `popover`'s own ([Existing motion](#existing-motion)) |
 
 ### The frame devices
 
@@ -812,7 +834,7 @@ shadcn's overlays, as they ship:
 
 | Overlay | Motion | Length |
 |---|---|---|
-| Menus and their submenus (`dropdown-menu`, `context-menu`), `popover`, `select` | A fade, a zoom from 95% and an 8 px slide from the side it opens on; the reverse fade and zoom on closing | 100 ms |
+| Menus and their submenus (`dropdown-menu`, `context-menu`), `popover`, `hover-card` (a [profile preview](#profile-previews), since 0.18), `select` | A fade, a zoom from 95% and an 8 px slide from the side it opens on; the reverse fade and zoom on closing | 100 ms |
 | `tooltip` | The same | The animation's default |
 | `dialog` (the media viewer) | A fade and a zoom from 95%; its backdrop fades | 100 ms |
 | `sheet` (the phone's sidebar) | A 40 px slide from its edge with a fade, `ease-in-out`; its backdrop fades | 200 ms; the backdrop 100 ms |
@@ -1150,6 +1172,12 @@ Where this guide had to pick, or could not.
       colours and the change left uncoloured, placeholders that do not pulse, and leaving out
       X's background picture and its broker button. All of it is the maker's to confirm or
       change.
+- [ ] **How a profile preview is drawn.** The maker asked for the preview, on names and
+      `@mentions`, with the banner and without a switch (2026-12-25). The build chose the
+      rest: the half second before it opens, the card's width and order, the avatar over the
+      banner's edge, the plain band without one, the counts as figures, placeholders that do
+      not pulse, and the three lines for a lookup that fails. All of it is the maker's to
+      confirm or change.
 
 ## Not verified
 
@@ -1209,5 +1237,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.15 | 2026-12-25 | A post names the people tagged in its media (**decided** in kind), in one quiet line right below its gallery, each linked to their profile. The drawing is *proposed*. |
 | 0.16 | 2026-12-25 | A link in a post's text or a list row's description is told by colour instead of an underline (**decided**: "Instead of underlining links within posts within the feed widget, let's instead color them", then "Update list widget as well"). The hue, `info`, and the underline while pointed at are *proposed*. |
 | 0.17 | 2026-12-25 | A count in a post's metrics row rolls when it is updated, while the dashboard's "Animate New Items" is on (**decided** in kind: "animate these numbers whenever they update"). The roll's drawing is *proposed*. |
+| 0.18 | 2026-12-25 | Resting on a person's name or an `@mention` in a post previews their profile in a card (**decided** in kind: "Add a profile preview upon hovering user @mentions and user names in posts within a feed widget", "Include banner", "No switch"). It is a `popover` over the post, so no device and no label goes inside one. The drawing is *proposed*. |
 
 **Sign-off:** none yet.

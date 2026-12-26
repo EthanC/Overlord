@@ -65,6 +65,7 @@ const fullDate = new Intl.DateTimeFormat(undefined, {
 });
 // The time of day as the reader's locale writes it (12 or 24 hours), with the time zone.
 const zonedTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'long' });
+const monthYear = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Local time of day in the reader's own format, for a report: "2:02:31 PM EST". */
@@ -85,6 +86,11 @@ export function formatCountdown(time: number, now: number): string | null {
 /** Full local date and time, for tooltips. */
 export function formatDateTime(iso: string): string {
 	return fullDate.format(Date.parse(iso));
+}
+
+/** The month a moment is in: "March 2019". */
+export function formatMonth(iso: string): string {
+	return monthYear.format(Date.parse(iso));
 }
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });

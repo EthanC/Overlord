@@ -75,7 +75,9 @@
 	const iconSize = $derived(size === 'sm' ? 'size-3.5' : 'size-4');
 </script>
 
-<span class={cn('inline-flex shrink-0 items-center gap-0.5', className)}>
+<!-- `data-badges`: pointing at a badge tells of the badge, not of the person whose name it is
+     beside (`profile-preview.svelte.ts`). -->
+<span data-badges class={cn('inline-flex shrink-0 items-center gap-0.5', className)}>
 	{#each badges as badge, index (badge.label)}
 		<SimpleTooltip content={badge.label} tabindex={-1}>
 			{#snippet child({ props: { type: _button, ...props } })}

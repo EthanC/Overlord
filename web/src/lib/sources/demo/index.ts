@@ -12,5 +12,6 @@ export default defineSource<DemoPost>({
 	item: DemoItem,
 	rowHeight: POST_ROW_HEIGHT,
 	options: [STOCK_CARDS],
-	threads: true
+	threads: true,
+	profiles: 'demo'
 });

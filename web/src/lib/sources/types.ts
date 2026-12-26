@@ -69,6 +69,12 @@ export interface SourceDefinition<P = unknown> {
 	 * `kit/Post.svelte` does. Not without it.
 	 */
 	threads?: boolean;
+	/**
+	 * The name of the server's resolver that tells the profiles of the people its items name
+	 * (`ProfileResolver` in `server/src/sources/profile.rs`): resting on one then previews
+	 * their profile (`kit/ProfilePreview.svelte`). No name does without it.
+	 */
+	profiles?: string;
 }
 
 /** The `rowHeight` of a source that gives none: a short item of `GenericItem`'s. */

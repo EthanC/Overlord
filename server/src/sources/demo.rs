@@ -34,7 +34,9 @@
 //! carries its stock card ([`stock`]), whose price and chart [`DemoStocks`]
 //! makes up. About one post in six goes on the post before it as a thread
 //! ([`goes_on`]): by the same author, as a reply to that very post, which the
-//! web app shows as one post.
+//! web app shows as one post. About one text in six opens by mentioning other
+//! authors ([`mention`]); who each author is, for the preview of their
+//! profile, [`DemoProfiles`] tells.
 
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -42,16 +44,17 @@ use std::{
 };
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedDisclosure,
     FeedDisclosureKind, FeedImage, FeedLinkPreview, FeedListItem, FeedMedia, FeedNote,
-    FeedNoteTone, FeedPoll, FeedPollOption, FeedQuote, FeedQuoteKind, FeedQuoteUnavailable,
-    FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText, FeedTranslation, FeedUser, FeedVideo,
-    MAX_MEDIA, NewItem, Quoted, Source, SourceMeta, SourceOutput, StockQuote, StockResolver,
+    FeedNoteTone, FeedPoll, FeedPollOption, FeedProfile, FeedQuote, FeedQuoteKind,
+    FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText, FeedTranslation,
+    FeedUser, FeedVideo, MAX_MEDIA, NewItem, ProfileResolver, Profiled, Quoted, Source, SourceMeta,
+    SourceOutput, StockQuote, StockResolver,
 };
 
 pub struct DemoSource;
@@ -617,6 +620,41 @@ fn body() -> FeedText {
         }
     }
     FeedText::rich(spans)
+}
+
+/// `text`, by `author` (an index into [`AUTHORS`]). About one in six opens
+/// with a sentence that mentions one or two other authors, each linked to
+/// their profile, as a network's own mentions are. Text in blocks is left as
+/// it is.
+fn mention(author: usize, text: FeedText) -> FeedText {
+    if fastrand::u8(..6) != 0 {
+        return text;
+    }
+    let rest = match text {
+        FeedText::Plain(text) => vec![FeedSpan::new(text)],
+        FeedText::Rich(spans) => spans,
+        FeedText::Blocks(_) => return text,
+    };
+    let handles: Vec<FeedSpan> = other_authors(author, fastrand::usize(1..=2))
+        .into_iter()
+        .filter_map(|user| Some(handle_span(&user.handle?)))
+        .collect();
+    let mut spans = vec![FeedSpan::new(format!("{} ", words(fastrand::usize(1..=4))))];
+    for (index, handle) in handles.into_iter().enumerate() {
+        if index > 0 {
+            spans.push(FeedSpan::new(" and "));
+        }
+        spans.push(handle);
+    }
+    let end = words(fastrand::usize(2..=5)).to_lowercase();
+    spans.push(FeedSpan::new(format!(" {end}. ")));
+    spans.extend(rest);
+    FeedText::rich(spans)
+}
+
+/// A mention of the author with `handle`: a link to their profile.
+fn handle_span(handle: &str) -> FeedSpan {
+    FeedSpan::new(format!("@{handle}")).link(profile_url(handle))
 }
 
 /// The demo posts in other languages: the language's code (none for one
@@ -1371,7 +1409,7 @@ fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize,
         .url(url);
     let written = |quote: FeedQuote| match foreign() {
         Some((text, translation)) => quote.text(text).translation(translation),
-        None => quote.text(body()),
+        None => quote.text(mention(author, body())),
     };
     let quote = match fastrand::u8(..10) {
         0..=5 => written(quote),
@@ -1555,6 +1593,195 @@ impl StockResolver for DemoStocks {
     }
 }
 
+/// What a demo author's profile says beside what their posts do.
+struct Told {
+    handle: &'static str,
+    bio: &'static [Bio],
+    location: Option<&'static str>,
+    /// The year and month the account was made.
+    joined: (i32, u32),
+    following: u64,
+    followers: u64,
+    /// Whether the profile has a banner.
+    banner: bool,
+}
+
+/// A run of a [`Told`] bio.
+enum Bio {
+    Text(&'static str),
+    /// The handle of another author.
+    Mention(&'static str),
+    /// A link: its text, and where it leads.
+    Link(&'static str, &'static str),
+}
+
+/// The profiles of the [`AUTHORS`]: one without a banner, one that says
+/// nothing of itself.
+const TOLD: &[Told] = &[
+    Told {
+        handle: "adabyte",
+        bio: &[
+            Bio::Text("Writes the first program for every machine. Notes at "),
+            Bio::Link("example.com/notes", "https://example.com/notes"),
+        ],
+        location: Some("London"),
+        joined: (2009, 12),
+        following: 312,
+        followers: 1_840_000,
+        banner: true,
+    },
+    Told {
+        handle: "graceloop",
+        bio: &[
+            Bio::Text("Compilers, clocks and one moth.\nWith "),
+            Bio::Mention("adabyte"),
+            Bio::Text(" on Example Radio."),
+        ],
+        location: Some("Arlington, Virginia"),
+        joined: (2011, 3),
+        following: 1_204,
+        followers: 96_300,
+        banner: true,
+    },
+    Told {
+        handle: "lpacket",
+        bio: &[Bio::Text("Packets go in, packets come out. Some of them.")],
+        location: Some("127.0.0.1"),
+        joined: (2014, 8),
+        following: 87,
+        followers: 5_210,
+        banner: false,
+    },
+    Told {
+        handle: "margostack",
+        bio: &[Bio::Text(
+            "Software for landing on things. Priority displays, restart protection and an \
+             unreasonable number of binders, each of them labelled.",
+        )],
+        location: Some("Cambridge, Massachusetts"),
+        joined: (2012, 7),
+        following: 40,
+        followers: 412_000,
+        banner: true,
+    },
+    Told {
+        handle: "kthread",
+        bio: &[Bio::Text("Automated. Posts when scheduled.")],
+        location: None,
+        joined: (2020, 1),
+        following: 0,
+        followers: 733,
+        banner: true,
+    },
+    Told {
+        handle: "bheap",
+        bio: &[],
+        location: None,
+        joined: (2023, 5),
+        following: 12,
+        followers: 9,
+        banner: true,
+    },
+    Told {
+        handle: "dpointer",
+        bio: &[Bio::Text("Points at things. 👉 Sometimes the right ones.")],
+        location: Some("0xDEADBEEF"),
+        joined: (2016, 10),
+        following: 655,
+        followers: 1_024,
+        banner: true,
+    },
+    Told {
+        handle: "radiamesh",
+        bio: &[
+            Bio::Text("Spanning trees and other gardens. Mod at "),
+            Bio::Link("Example Labs", "https://labs.example.com/"),
+            Bio::Text("."),
+        ],
+        location: Some("Portland, Oregon"),
+        joined: (2010, 2),
+        following: 918,
+        followers: 58_700,
+        banner: true,
+    },
+];
+
+/// The name [`DemoProfiles`] is registered under.
+pub const PROFILES: &str = "demo";
+
+/// The size of a banner, in pixels: three times as wide as high.
+const BANNER: (u32, u32) = (1500, 500);
+
+/// The banner of the demo author with `handle`: a gradient of their hue with
+/// a few translucent circles, the same each time, as an SVG data URL.
+fn banner(handle: &str) -> FeedImage {
+    let (width, height) = BANNER;
+    let hue = avatar_hue(handle);
+    let mut rng = fastrand::Rng::with_seed(u64::from(hue));
+    let mut svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' \
+         viewBox='0 0 {width} {height}'><defs><linearGradient id='b' x1='0' y1='0' x2='1' y2='1'>\
+         <stop offset='0' stop-color='hsl({hue},55%,46%)'/>\
+         <stop offset='1' stop-color='hsl({},60%,22%)'/></linearGradient></defs>\
+         <rect width='{width}' height='{height}' fill='url(#b)'/>",
+        (hue + 60) % 360
+    );
+    for _ in 0..6 {
+        svg.push_str(&format!(
+            "<circle cx='{}' cy='{}' r='{}' fill='hsl({},75%,72%)' fill-opacity='0.25'/>",
+            rng.u32(..width),
+            rng.u32(..height),
+            rng.u32(height / 10..height / 2),
+            (hue + rng.u16(..120)) % 360,
+        ));
+    }
+    svg.push_str("</svg>");
+    FeedImage::new(svg_data_url(&svg)).size(width, height)
+}
+
+/// The profile of the demo author with `handle`, in any case; `None` when
+/// none has it.
+fn profile_of(handle: &str) -> Option<FeedProfile> {
+    let index = AUTHORS
+        .iter()
+        .position(|author| author.1.eq_ignore_ascii_case(handle))?;
+    let handle = AUTHORS[index].1;
+    let told = TOLD.iter().find(|told| told.handle == handle)?;
+    let bio: Vec<FeedSpan> = told
+        .bio
+        .iter()
+        .map(|run| match run {
+            Bio::Text(text) => FeedSpan::new(*text),
+            Bio::Mention(handle) => handle_span(handle),
+            Bio::Link(text, url) => FeedSpan::new(*text).link(*url),
+        })
+        .collect();
+    Some(FeedProfile {
+        banner: told.banner.then(|| banner(handle)),
+        bio: (!bio.is_empty()).then(|| FeedText::rich(bio)),
+        location: told.location.map(Into::into),
+        joined_at: Utc
+            .with_ymd_and_hms(told.joined.0, told.joined.1, 14, 12, 0, 0)
+            .single(),
+        following: Some(told.following),
+        followers: Some(told.followers),
+        ..FeedProfile::new(author_user(index))
+    })
+}
+
+/// Tells who the demo's authors are ([`profile_of`]).
+pub struct DemoProfiles;
+
+#[async_trait]
+impl ProfileResolver for DemoProfiles {
+    async fn profile(&self, handle: &str) -> anyhow::Result<Profiled> {
+        Ok(match profile_of(handle) {
+            Some(profile) => Profiled::Profile(Box::new(profile)),
+            None => Profiled::Nothing,
+        })
+    }
+}
+
 /// The post that the one after `last` goes on as a thread, if it does: about
 /// one post in eight starts a thread, and a thread goes on about every other
 /// time, up to [`MAX_THREAD`] posts. So about one post in six goes on another.
@@ -1601,7 +1828,7 @@ fn generate_after(
         Vec::new()
     };
     // About one post with a gallery in four is media-only: it has no text.
-    let mut body = (media.is_empty() || fastrand::u8(..4) != 0).then(body);
+    let mut body = (media.is_empty() || fastrand::u8(..4) != 0).then(|| mention(author, body()));
     // About one post with text in ten is in another language, and translated.
     let mut translation = None;
     if body.is_some()
@@ -2221,6 +2448,57 @@ mod tests {
             let handle = user.handle.as_deref().unwrap();
             assert_eq!(user.url, Some(format!("https://example.com/@{handle}")));
         }
+    }
+
+    #[test]
+    fn some_texts_mention_other_authors_by_a_link_to_their_profile() {
+        let own = format!("@{}", AUTHORS[2].1);
+        let mut mentioning = 0;
+        for _ in 0..2000 {
+            let FeedText::Rich(spans) = mention(2, "Lorem ipsum.".into()) else {
+                continue;
+            };
+            let named: Vec<&FeedSpan> = spans.iter().filter(|s| s.text.starts_with('@')).collect();
+            assert!((1..=2).contains(&named.len()), "{spans:?}");
+            for span in named {
+                assert_ne!(span.text, own);
+                let handle = &span.text[1..];
+                assert!(AUTHORS.iter().any(|author| author.1 == handle));
+                assert_eq!(span.link, Some(profile_url(handle)));
+            }
+            assert!(FeedText::rich(spans).to_plain().ends_with(". Lorem ipsum."));
+            mentioning += 1;
+        }
+        assert!(
+            (200..500).contains(&mentioning),
+            "{mentioning} of 2000 texts mention someone"
+        );
+        // A text in blocks is left as it is.
+        let blocks = FeedText::blocks([FeedBlock::code("ls", None)]);
+        assert!((0..50).all(|_| mention(2, blocks.clone()) == blocks));
+    }
+
+    #[test]
+    fn every_author_has_a_profile() {
+        assert_eq!(TOLD.len(), AUTHORS.len());
+        let profiles: Vec<FeedProfile> = AUTHORS
+            .iter()
+            .map(|(_, handle)| profile_of(handle).expect("a demo author has a profile"))
+            .collect();
+        for (index, profile) in profiles.iter().enumerate() {
+            assert_eq!(profile.user, author_user(index));
+            assert!(profile.joined_at.is_some());
+            assert!(profile.followers.is_some() && profile.following.is_some());
+            if let Some(banner) = &profile.banner {
+                assert_eq!((banner.width, banner.height), (Some(1500), Some(500)));
+                assert!(!banner.url.contains(['<', '>', '#', '"', ' ']));
+            }
+        }
+        assert!(profiles.iter().any(|profile| profile.banner.is_none()));
+        assert!(profiles.iter().any(|profile| profile.bio.is_none()));
+        // A handle is the same in any case, and a profile the same each time.
+        assert_eq!(profile_of("AdaByte"), Some(profiles[0].clone()));
+        assert_eq!(profile_of("nobody"), None);
     }
 
     #[test]

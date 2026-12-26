@@ -11,6 +11,7 @@ import type {
 	FeedItemsPage,
 	FeedItemsQuery,
 	FeedList,
+	FeedProfile,
 	LayoutUpdate,
 	SourceMeta,
 	StockQuote,
@@ -157,7 +158,12 @@ export function createApi(fetcher: Fetch = (input, init) => fetch(input, init)) 
 		 * What an asset trades at: `path` is a stock card's (`quotePath`, `kit/stock.ts`:
 		 * `/stocks/<resolver>/<symbol>`).
 		 */
-		stockQuote: (path: string, signal?: AbortSignal) => call<StockQuote>('GET', path, { signal })
+		stockQuote: (path: string, signal?: AbortSignal) => call<StockQuote>('GET', path, { signal }),
+		/**
+		 * Someone's profile: `path` is that of the name rested on (`profilePath`,
+		 * `kit/profile.ts`: `/profiles/<resolver>/<handle>`).
+		 */
+		profile: (path: string, signal?: AbortSignal) => call<FeedProfile>('GET', path, { signal })
 	};
 }
 

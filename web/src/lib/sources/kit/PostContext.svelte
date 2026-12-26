@@ -1,7 +1,8 @@
 <!-- One line above a post (read with `postContexts`, `feedReply` or `feedRepost` in
      `post-context.ts`): "Replying to Ada Byte and 2 others" or "Reposted by Grace Loop", with the avatars
      of the people named and an icon at the right (the parent post, or a repost). A shadcn Item.
-     The person named links to their profile when they have one; an avatar picture opens in the
+     The person named links to their profile when they have one, and resting on their name
+     previews it (`profile-preview.svelte.ts`); an avatar picture opens in the
      media viewer (`ViewableAvatar`). With the line's own link, a
      click elsewhere on the line opens it (`postLink`), and the icon becomes a button that does,
      the keyboard's way there. -->
@@ -23,6 +24,7 @@
 		MAX_CONTEXT_AVATARS,
 		type ShownPostContext
 	} from './post-context';
+	import { useProfilePreview } from './profile-preview.svelte.ts';
 	import ViewableAvatar from './ViewableAvatar.svelte';
 
 	interface Props {
@@ -31,6 +33,8 @@
 	}
 
 	let { context, class: className }: Props = $props();
+
+	const preview = useProfilePreview();
 
 	/** The parent post's icon for a reply; the same as the repost metric's for a repost. */
 	const ICONS = { reply: CornerLeftUp, repost: Repeat2 };
@@ -75,11 +79,14 @@
 					target="_blank"
 					rel="noopener noreferrer"
 					class="rounded-sm font-medium text-foreground underline-offset-auto hover:underline"
+					{@attach preview(() => first)}
 				>
 					<EmojiText text={contextTarget(first)} />
 				</a>
 			{:else}
-				<span class="font-medium text-foreground"><EmojiText text={contextTarget(first)} /></span>
+				<span class="font-medium text-foreground" {@attach preview(() => first)}>
+					<EmojiText text={contextTarget(first)} />
+				</span>
 			{/if}
 			{others}
 		</Item.Title>

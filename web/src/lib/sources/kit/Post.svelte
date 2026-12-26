@@ -114,7 +114,11 @@
 				<span class="sr-only">{author.name}</span>
 			{:else}
 				<div class="flex items-baseline gap-1.5">
-					<ProfileLink href={author.url} class="flex min-w-0 items-baseline gap-1.5">
+					<ProfileLink
+						href={author.url}
+						person={author}
+						class="flex min-w-0 items-baseline gap-1.5"
+					>
 						<span class="min-w-8 truncate font-semibold hover:underline">
 							{#if highlight}
 								<MarkedText text={author.name} {highlight} />

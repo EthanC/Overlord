@@ -13,10 +13,18 @@ export type Mark = (typeof MARKS)[number];
  * A span ready to show: text that is not empty, the marks that are on, an `http(s)` link and
  * the moment its text states (`time`, a date the browser can read: "6 hours ago" then tells
  * its date and time in a tooltip).
- * `match` is no part of a payload: `markMatches` (`match.ts`) sets it on the pieces of a text
- * that its feed's search found, and `RichSpans` shows them marked.
+ * The other two are no part of a payload. `match`: `markMatches` (`match.ts`) sets it on the
+ * pieces of a text that its feed's search found, and `RichSpans` shows them marked. `mention`:
+ * the handle, without its `@`, of whom the span mentions (`mentionOf`), whose profile
+ * `RichSpans` previews.
  */
-export type ShownSpan = { text: string; link?: string; time?: string; match?: true } & {
+export type ShownSpan = {
+	text: string;
+	link?: string;
+	time?: string;
+	match?: true;
+	mention?: string;
+} & {
 	[M in Mark]?: true;
 };
 
@@ -95,8 +103,27 @@ function trimmed(spans: ShownSpan[]): ShownSpan[] {
 	return out;
 }
 
-/** The spans to show of a string or a `FeedSpan` array: joined and trimmed. */
-const shownSpans = (value: unknown) => trimmed(joined(rawSpans(value)));
+/**
+ * The handle a span mentions: its whole text is `@handle`, and it links to a page named by that
+ * handle (`https://x.com/handle`, `https://example.com/@handle`), as a source links a mention.
+ * A link that says `@handle` and leads elsewhere mentions nobody.
+ */
+function mentionOf({ text, link }: ShownSpan): string | undefined {
+	if (!link || !text.startsWith('@') || text.length === 1) return undefined;
+	const handle = text.slice(1);
+	const page = new URL(link).pathname.split('/').findLast(Boolean) ?? '';
+	return page.replace(/^@/, '').toLowerCase() === handle.toLowerCase() ? handle : undefined;
+}
+
+/** The spans to show of a string or a `FeedSpan` array: joined and trimmed, mentions told. */
+function shownSpans(value: unknown): ShownSpan[] {
+	const spans = trimmed(joined(rawSpans(value)));
+	for (const span of spans) {
+		const mention = mentionOf(span);
+		if (mention) span.mention = mention;
+	}
+	return spans;
+}
 
 /** A heading level from anything: rounded into 1 to 6, 1 when it is no number. */
 function headingLevel(value: unknown): HeadingLevel {

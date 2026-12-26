@@ -21,6 +21,7 @@ pub mod media;
 pub mod note;
 pub mod poll;
 pub mod post_context;
+pub mod profile;
 pub mod quote;
 pub mod resolve;
 pub mod rich_text;
@@ -52,6 +53,7 @@ pub use media::{FeedImage, FeedMedia, FeedVideo, MAX_MEDIA, MAX_TAGGED};
 pub use note::{FeedNote, FeedNoteTone, MAX_NOTE_TEXT, MAX_NOTE_TITLE};
 pub use poll::{FeedPoll, FeedPollOption, MAX_POLL_LABEL, MAX_POLL_OPTIONS};
 pub use post_context::{FeedReply, FeedRepost, FeedUser};
+pub use profile::{FeedProfile, MAX_HANDLE, ProfileResolver, Profiled, profile_handle};
 pub use quote::{FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, MAX_QUOTE_TEXT, MAX_QUOTE_TITLE};
 pub use resolve::{MediaResolver, Resolved};
 pub use rich_text::{FeedBlock, FeedListItem, FeedSpan, FeedText};
@@ -186,12 +188,14 @@ struct Registered {
 }
 
 /// All sources known to this build, what resolves the media of theirs that
-/// has no lasting address ([`MediaResolver`]), and what tells the prices of
-/// the assets their items name ([`StockResolver`]).
+/// has no lasting address ([`MediaResolver`]), what tells the prices of the
+/// assets their items name ([`StockResolver`]), and what tells who the people
+/// are that they name ([`ProfileResolver`]).
 pub struct SourceRegistry {
     sources: BTreeMap<String, Registered>,
     media: BTreeMap<String, Arc<dyn MediaResolver>>,
     stocks: BTreeMap<String, Arc<dyn StockResolver>>,
+    profiles: BTreeMap<String, Arc<dyn ProfileResolver>>,
 }
 
 impl SourceRegistry {
@@ -200,6 +204,7 @@ impl SourceRegistry {
             sources: BTreeMap::new(),
             media: BTreeMap::new(),
             stocks: BTreeMap::new(),
+            profiles: BTreeMap::new(),
         }
     }
 
@@ -210,6 +215,7 @@ impl SourceRegistry {
         registry.register(demo::DemoSource);
         registry.register(demo_list::DemoListSource);
         registry.register_stocks(demo::STOCKS, demo::DemoStocks);
+        registry.register_profiles(demo::PROFILES, demo::DemoProfiles);
 
         // One account and one embedded Python for every X source.
         let x: Arc<dyn x::XApi> = Arc::new(x::TwscrapeApi::new(
@@ -220,7 +226,8 @@ impl SourceRegistry {
         registry.register(x::XHomeSource::new(x.clone()));
         registry.register(x::XTrendsSource::new(x.clone()));
         registry.register_media(x::stream::RESOLVER, x::XStreams::new(x.clone()));
-        registry.register_stocks(x::stock::RESOLVER, x::XStocks::new(x));
+        registry.register_stocks(x::stock::RESOLVER, x::XStocks::new(x.clone()));
+        registry.register_profiles(x::profile::RESOLVER, x::XProfiles::new(x));
         registry
     }
 
@@ -268,6 +275,20 @@ impl SourceRegistry {
     /// The stock resolver registered as `name`.
     pub fn stocks(&self, name: &str) -> Option<Arc<dyn StockResolver>> {
         self.stocks.get(name).cloned()
+    }
+
+    /// Adds what tells the profiles under `/api/v1/profiles/<name>/` (see
+    /// [`profile`]). Panics on an invalid or duplicate name (a programming
+    /// error).
+    pub fn register_profiles(&mut self, name: &str, resolver: impl ProfileResolver) {
+        assert!(schema::is_valid_id(name), "invalid resolver name {name:?}");
+        let previous = self.profiles.insert(name.to_owned(), Arc::new(resolver));
+        assert!(previous.is_none(), "resolver {name:?} registered twice");
+    }
+
+    /// The profile resolver registered as `name`.
+    pub fn profiles(&self, name: &str) -> Option<Arc<dyn ProfileResolver>> {
+        self.profiles.get(name).cloned()
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<dyn Source>> {

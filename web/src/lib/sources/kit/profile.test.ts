@@ -22,7 +22,9 @@ const PROFILE: FeedProfile = {
 	location: ' London,\n UK ',
 	joined_at: '2019-03-04T10:00:00Z',
 	following: 115,
-	followers: 92_018_062
+	followers: 92_018_062,
+	following_url: 'https://example.com/@adabyte/following',
+	followers_url: 'https://example.com/@adabyte/followers'
 } as FeedProfile;
 
 describe('profilePath', () => {
@@ -67,7 +69,9 @@ describe('feedProfile', () => {
 			location: [{ text: 'London, UK' }],
 			joinedAt: '2019-03-04T10:00:00Z',
 			following: 115,
-			followers: 92_018_062
+			followers: 92_018_062,
+			followingUrl: 'https://example.com/@adabyte/following',
+			followersUrl: 'https://example.com/@adabyte/followers'
 		});
 		expect(isNamed(profile.user)).toBe(true);
 	});
@@ -84,7 +88,9 @@ describe('feedProfile', () => {
 				location: '  ',
 				joined_at: 'long ago',
 				following: -1,
-				followers: 1.5
+				followers: 1.5,
+				following_url: 'javascript:alert(1)',
+				followers_url: '/followers'
 			})
 		).toEqual({ user: { name: 'Ada Byte', hue: expect.any(Number) }, bio: [] });
 		for (const value of [undefined, null, 'ada', [], {}, { user: {} }] as JsonValue[]) {

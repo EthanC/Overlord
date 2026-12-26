@@ -67,6 +67,14 @@ pub struct FeedProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub followers: Option<u64>,
+    /// Link to the page that lists the accounts they follow (`http(s)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub following_url: Option<String>,
+    /// Link to the page that lists the accounts that follow them (`http(s)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub followers_url: Option<String>,
 }
 
 impl FeedProfile {
@@ -79,6 +87,8 @@ impl FeedProfile {
             joined_at: None,
             following: None,
             followers: None,
+            following_url: None,
+            followers_url: None,
         }
     }
 
@@ -109,6 +119,16 @@ impl FeedProfile {
 
     pub fn followers(mut self, count: u64) -> Self {
         self.followers = Some(count);
+        self
+    }
+
+    pub fn following_url(mut self, url: impl Into<String>) -> Self {
+        self.following_url = Some(url.into());
+        self
+    }
+
+    pub fn followers_url(mut self, url: impl Into<String>) -> Self {
+        self.followers_url = Some(url.into());
         self
     }
 }

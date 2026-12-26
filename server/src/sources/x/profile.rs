@@ -79,6 +79,8 @@ pub(super) fn profile(told: Value) -> Option<FeedProfile> {
         },
     );
     let location = account.location.trim();
+    let user = user(&named);
+    let page = |name: &str| user.url.as_ref().map(|url| format!("{url}/{name}"));
     Some(FeedProfile {
         banner: account
             .profile_banner_url
@@ -93,7 +95,9 @@ pub(super) fn profile(told: Value) -> Option<FeedProfile> {
         joined_at: account.created.filter(|at| at.year() >= FIRST_YEAR),
         following: account.friends_count,
         followers: account.followers_count,
-        ..FeedProfile::new(user(&named))
+        following_url: page("following"),
+        followers_url: page("followers"),
+        ..FeedProfile::new(user)
     })
 }
 
@@ -192,7 +196,9 @@ mod tests {
                 "location": "London",
                 "joined_at": "2008-02-11T04:41:50Z",
                 "following": 329,
-                "followers": 2_600_000
+                "followers": 2_600_000,
+                "following_url": "https://x.com/ada_byte/following",
+                "followers_url": "https://x.com/ada_byte/followers"
             })
         );
     }

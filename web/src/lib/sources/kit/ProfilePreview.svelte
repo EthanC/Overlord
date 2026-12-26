@@ -6,7 +6,8 @@
      What the post says of the person shows at once, and still skeletons hold the rest. A lookup
      that fails leaves that much, with one line saying why. The banner's place is always held at
      3:1, a plain band for an account without one. A click on the banner or the avatar opens
-     it in the media viewer, which closes the card. -->
+     it in the media viewer, which closes the card. The two counts link to the pages that list
+     whom they count, where the profile names them. -->
 <script lang="ts">
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import MapPin from '@lucide/svelte/icons/map-pin';
@@ -42,9 +43,21 @@
 	let failedBanner = $state<string>();
 </script>
 
-{#snippet counted(value: number, label: string)}
+{#snippet counted(value: number, label: string, href: string | undefined)}
 	<span>
-		<span class="text-foreground type-figure">{formatCount(value)}</span>
+		{#if href}
+			<a
+				{href}
+				target="_blank"
+				rel="noopener noreferrer"
+				aria-label="{formatCount(value)} {label}"
+				class="rounded-sm text-foreground type-figure hover:underline"
+			>
+				{formatCount(value)}
+			</a>
+		{:else}
+			<span class="text-foreground type-figure">{formatCount(value)}</span>
+		{/if}
 		{label}
 	</span>
 {/snippet}
@@ -148,12 +161,13 @@
 					{#if profile.following !== undefined || profile.followers !== undefined}
 						<div class="flex flex-wrap gap-x-3 text-xs">
 							{#if profile.following !== undefined}
-								{@render counted(profile.following, 'Following')}
+								{@render counted(profile.following, 'Following', profile.followingUrl)}
 							{/if}
 							{#if profile.followers !== undefined}
 								{@render counted(
 									profile.followers,
-									profile.followers === 1 ? 'Follower' : 'Followers'
+									profile.followers === 1 ? 'Follower' : 'Followers',
+									profile.followersUrl
 								)}
 							{/if}
 						</div>

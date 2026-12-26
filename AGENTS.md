@@ -1005,7 +1005,8 @@ Rules for source authors:
   source's web definition (`profiles: '<name>'`); every name of a post `Post` shows then has a
   preview. Its `profile(handle)` answers `Profiled::Profile(FeedProfile)` (a `user`, the
   `FeedUser` a post has, and, all optional, a `banner`, a `bio`, which is a `FeedText`, a
-  `location`, a `FeedText` too, shown on one line, `joined_at`, `following` and `followers`; build it with
+  `location`, a `FeedText` too, shown on one line, `joined_at`, `following` and
+  `followers`, each count with the link to its page, `following_url` and `followers_url`; build it with
   `FeedProfile::new(user).banner(..).bio(..)`), `Profiled::Nothing` (404: nobody has the handle,
   or upstream does not show them) or `Profiled::Busy { retry_after }` (a rate limit: 503). The
   handle comes from a URL anyone on the network can type: the route passes on only what
@@ -1815,7 +1816,7 @@ Errors look like `{"error": {"code": "not_found" | "bad_request" | "forbidden" |
 | `GET /feeds/{id}/list` | | `FeedList {items: ListItem[], updated_at}`: a list source's current list, in its order (empty, `updated_at: null`, before the first push) |
 | `GET /media/{resolver}/{key}` | | 302 to where the media plays from now (`Location`, an `https` address; `no-store`, and no `Referer` goes with it): a video whose address does not last has this path as its URL (see "Media whose address does not last" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver or a key there is none of, or nothing to play; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /stocks/{resolver}/{symbol}` | | `StockQuote {price?, currency?, change_percent?, points?, logo?}`: what the asset of a stock card trades at now (`no-store`), asked by the card when it is shown (see "A traded asset an item names" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a symbol that can be none, or an asset nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
-| `GET /profiles/{resolver}/{handle}` | | `FeedProfile {user, banner?, bio?, location?, joined_at?, following?, followers?}`: the person a profile preview is of (`no-store`), asked by the card as it opens (see "The profiles of the people in posts" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a handle that can be none, or a person nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
+| `GET /profiles/{resolver}/{handle}` | | `FeedProfile {user, banner?, bio?, location?, joined_at?, following?, followers?, following_url?, followers_url?}`: the person a profile preview is of (`no-store`), asked by the card as it opens (see "The profiles of the people in posts" under [Recipe: add a data source](#recipe-add-a-data-source)). 404 for a resolver there is none of, a handle that can be none, or a person nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /posts/{resolver}` | `?url=` (at most 512 bytes) `&translate=` (`false`; whether to ask upstream for a translation it did not send) | `FeedPost {author, published_at?, body?, translation?, media?, poll?, url?}`: the post a reply is to, by its link (`no-store`), asked by the card as it opens (see "The posts that replies are to" under [Recipe: add a data source](#recipe-add-a-data-source)); from the user's stored items if one is it, else from the resolver. 404 for a resolver there is none of, a link that is not one of its posts', or a post nothing is known of; 503 `unavailable` with `Retry-After` while upstream limits the asking |
 | `GET /ws` | | WebSocket upgrade |
 
@@ -2645,7 +2646,10 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     when idle. It is 20rem wide, its banner a 3:1 band (`bg-muted` without one, so the height
     does not change for it) with the 56 px avatar over its lower edge, the bio at most six
     lines. A click on the banner or on the avatar picture (`ViewableAvatar`) opens it alone in the
-    media viewer, which closes the card (`HoverPreviewCard` closes either kind as it opens). It is a `tooltip` to a screen reader (`role`, and the name's `aria-describedby`
+    media viewer, which closes the card (`HoverPreviewCard` closes either kind as it opens).
+    The number of each count links to the page listing those accounts (new tab), where the profile
+    gives one (`following_url`, `followers_url`; X's are `x.com/<handle>/following` and
+    `/followers`). It is a `tooltip` to a screen reader (`role`, and the name's `aria-describedby`
     while it is open): it never takes the focus, and holds nothing the profile's own page,
     which the name links to, does not. Its links, its pictures and the bio's links work with the
     pointer.

@@ -36,4 +36,12 @@ following?: number,
 /**
  * How many accounts follow them.
  */
-followers?: number, };
+followers?: number, 
+/**
+ * Link to the page that lists the accounts they follow (`http(s)`).
+ */
+following_url?: string, 
+/**
+ * Link to the page that lists the accounts that follow them (`http(s)`).
+ */
+followers_url?: string, };

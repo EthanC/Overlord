@@ -3,6 +3,7 @@
 
 import type { FeedProfile, JsonValue } from '#lib/api/types.ts';
 import { isSafeImageUrl } from './gallery';
+import { httpUrl } from './link';
 import { feedUser, hueFor, type ShownUser } from './post-context';
 import { feedLine, feedText, type ShownBlock, type ShownSpan } from './rich-text';
 
@@ -28,6 +29,9 @@ export interface ShownProfile {
 	joinedAt?: string;
 	following?: number;
 	followers?: number;
+	/** Links to the pages that list them (`httpUrl`). */
+	followingUrl?: string;
+	followersUrl?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -63,7 +67,7 @@ const count = (value: unknown): number | undefined =>
 
 /**
  * A `FeedProfile` that can be shown, or `undefined` without a person who can be named
- * (`feedUser`). Accepts anything: an unsafe banner, a date that is none and a count that is no
+ * (`feedUser`). Accepts anything: an unsafe banner or link, a date that is none and a count that is no
  * whole number are dropped; the location is put on one line, and it and the bio are cut short.
  */
 export function feedProfile(value: JsonValue | FeedProfile | undefined): ShownProfile | undefined {
@@ -83,6 +87,10 @@ export function feedProfile(value: JsonValue | FeedProfile | undefined): ShownPr
 	if (following !== undefined) profile.following = following;
 	const followers = count(value.followers);
 	if (followers !== undefined) profile.followers = followers;
+	const followingUrl = httpUrl(value.following_url);
+	if (followingUrl) profile.followingUrl = followingUrl;
+	const followersUrl = httpUrl(value.followers_url);
+	if (followersUrl) profile.followersUrl = followersUrl;
 	return profile;
 }
 

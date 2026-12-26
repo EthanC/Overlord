@@ -1770,6 +1770,8 @@ fn profile_of(handle: &str) -> Option<FeedProfile> {
             Bio::Link(text, url) => FeedSpan::new(*text).link(*url),
         })
         .collect();
+    let user = author_user(index);
+    let page = |name: &str| user.url.as_ref().map(|url| format!("{url}/{name}"));
     Some(FeedProfile {
         banner: told.banner.then(|| banner(handle)),
         bio: (!bio.is_empty()).then(|| FeedText::rich(bio)),
@@ -1779,7 +1781,9 @@ fn profile_of(handle: &str) -> Option<FeedProfile> {
             .single(),
         following: Some(told.following),
         followers: Some(told.followers),
-        ..FeedProfile::new(author_user(index))
+        following_url: page("following"),
+        followers_url: page("followers"),
+        ..FeedProfile::new(user)
     })
 }
 

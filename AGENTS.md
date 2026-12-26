@@ -188,7 +188,9 @@ web/                         SvelteKit app (adapter-node), rendered on the serve
                              (mark, hairline and wordmark), Wordmark
   src/lib/sidebar/           Sidebar (shadcn Sidebar), the dashboard settings panel, its widths
                              and the saved expanded state
-  src/lib/emoji/             Twemoji: `emojiParts` (text -> text and emoji runs) and `EmojiText`
+  src/lib/emoji/             Twemoji: `emojiParts` (text -> text and emoji runs), `EmojiText` and
+                             `EmojiTooltip` (an emoji's name, from the generated `names.json`)
+  scripts/emoji-names.js     writes `names.json`; run it when `@twemoji/api` is updated
   src/lib/hooks/             shadcn-svelte hooks (`is-mobile`, used by the sidebar)
   src/lib/toasts.ts          `toasts.info/success/error`, shown by Sonner (`ui/sonner`)
 ```
@@ -2719,6 +2721,17 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   load shows as the emoji character everywhere. Inputs (renaming, forms), `aria-label`s and the
   page title keep native emoji. Initials (`Avatar`, the demo's avatars) use each word's first
   letter or digit, never an emoji.
+  - **Names.** Pointing at an emoji in a text for 400 ms shows its name in a tooltip
+    (`emoji/EmojiTooltip.svelte`: "party popper", "thumbs up: medium skin tone"). One tooltip
+    serves the page, mounted in `+layout.svelte`: it listens on the document for the
+    `data-emoji` that `EmojiText` puts on each emoji, so rows cost nothing more for it. Going on
+    to another emoji shows that one's at once. It closes when the emoji is left, on a press, a
+    scroll and Escape, and a touch opens none. An emoji inside what has a tooltip of its own (a
+    badge, a renamable title) shows that one alone; a lone `Emoji` icon and emoji in code have
+    none. The names (`emojiName`, `emoji/names.ts`) are Unicode's English ones (CLDR, by way of
+    emojibase) in `emoji/names.json`, 22 KB as sent, loaded when the first emoji is pointed at.
+    `node scripts/emoji-names.js && pnpm fmt` writes that file: run it when `@twemoji/api` is
+    updated.
 - **Animated images.** GIF, APNG, animated WebP and AVIF play in galleries and the viewer.
   `animationBadge` (`kit/gallery.ts`) decides which images are animated: the payload's
   `animated`, else a `gif`/`apng` extension or `data:` type. Browsers cannot pause an `<img>`,

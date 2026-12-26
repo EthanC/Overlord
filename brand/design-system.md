@@ -1,6 +1,6 @@
 # Overlord — Design system
 
-**Version:** 0.26 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.27 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
 **Inputs used:** `brand/style-guide.md` (0.23), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
@@ -459,6 +459,7 @@ Bits UI's, documented there, and are not copied here: a copy would go stale.
 | Wrapper | Over | For |
 |---|---|---|
 | `SimpleTooltip` | `tooltip` | Every tooltip; mounts on first use |
+| `EmojiTooltip` (`emoji/`) | `tooltip` | The name of the emoji pointed at in a text; one for the page |
 | `SimpleSelect` | `select` | A value and its options |
 | `Field` | `label` | A label, a control, help text |
 | `ChoiceCards` | `radio-group` | One of a few values, each with a picture |
@@ -894,5 +895,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.24 | 2026-12-25 | A parent post preview whose post has a translation shows `TranslateButton`, as a post in a feed does. No new primitive, token, role or type style. |
 | 0.25 | 2026-12-25 | The banner and the avatar of a profile preview, and the avatar of a parent post preview, open in the media viewer. No new primitive, token, role or type style. |
 | 0.26 | 2026-12-25 | The numbers of a profile preview's two counts are links. No new primitive, token, role or type style. |
+| 0.27 | 2026-12-25 | Pointing at an emoji in a text shows its name in a tooltip (`emoji/EmojiTooltip`), drawn as every tooltip is. No new primitive, token, role or type style. |
 
 **Sign-off:** none yet.

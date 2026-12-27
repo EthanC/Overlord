@@ -43,11 +43,17 @@ export function postCopy(item: FeedItem, translated = false): PostCopy {
 	return link ? { link, text } : { text };
 }
 
-/** The `data-id` of the feed row (`li[data-id]`) holding `target`, inside `list`; else `null`. */
+/**
+ * The `data-id` of the feed row (`li[data-id]`) holding `target`, inside `list`; else `null`.
+ * Also `null` on a link in the row (a mention, a hashtag, a person's name): it keeps the
+ * browser's own menu, which opens it in a new tab.
+ */
 export function rowIdAt(target: EventTarget | null, list: Element): number | null {
 	if (!(target instanceof Element)) return null;
 	const row = target.closest('li[data-id]');
 	if (!row || !list.contains(row)) return null;
+	const link = target.closest('a[href]');
+	if (link && row.contains(link)) return null;
 	const id = Number(row.getAttribute('data-id'));
 	return Number.isFinite(id) ? id : null;
 }

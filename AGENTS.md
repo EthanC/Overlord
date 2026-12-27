@@ -2278,7 +2278,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     as plain text, paragraphs apart; `postCopy` in `post-menu.ts`), each disabled without one,
     with a toast saying whether it worked. One menu serves the list: the `<ol>` is its trigger,
     and the row under the pointer (`rowIdAt`, read in the capture phase) is the post it copies.
-    Outside a row the browser's menu shows. Keep it one per list, never one per row. The menu
+    On a link in the post (any `a[href]`: a link, mention or hashtag in its text, a person's
+    name, someone tagged in its media, its timestamp, a link preview) and outside a row the
+    browser's menu shows, so a link opens in a new tab from there. Keep it one per list, never one per row. The menu
     takes focus as it opens and gives it back where it was when it closes.
   - **Notifications.** The header's bell (`widgets/feed/NotifyButton.svelte`, the type's
     `headerAction`) opens a menu of three modes, stored as the widget's `settings.notify`

@@ -74,12 +74,18 @@ describe('postCopy', () => {
 
 describe('rowIdAt', () => {
 	const list = document.createElement('ol');
-	list.innerHTML = '<li data-id="42"><p><a href="#">x</a></p></li>';
+	list.innerHTML = '<li data-id="42"><p>Hi <b>there</b> <a href="#"><i>x</i></a></p></li>';
 	const outside = document.createElement('li');
 	outside.dataset.id = '7';
 
 	it('finds the row holding the target', () => {
-		expect(rowIdAt(list.querySelector('a'), list)).toBe(42);
+		expect(rowIdAt(list.querySelector('b'), list)).toBe(42);
+		expect(rowIdAt(list.querySelector('li'), list)).toBe(42);
+	});
+
+	it('leaves links to the browser, and what is in them', () => {
+		expect(rowIdAt(list.querySelector('a'), list)).toBeNull();
+		expect(rowIdAt(list.querySelector('i'), list)).toBeNull();
 	});
 
 	it('is null outside a row of the list', () => {

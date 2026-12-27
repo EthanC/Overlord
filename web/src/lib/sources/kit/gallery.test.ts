@@ -8,6 +8,7 @@ import {
 	galleryLabel,
 	galleryLayout,
 	galleryMedia,
+	hideLabel,
 	imageFormat,
 	isAudio,
 	isSafeImageUrl,
@@ -241,6 +242,11 @@ describe('revealLabel', () => {
 		expect(revealLabel(0, 3, 'video')).toBe('Reveal explicit video 1 of 3');
 		expect(revealLabel(0, 1)).toBe('Reveal explicit image');
 		expect(revealLabel(0, 1, 'video')).toBe('Reveal explicit video');
+	});
+
+	it('names the button that hides an explicit item again', () => {
+		expect(hideLabel(1, 4)).toBe('Hide explicit image 2 of 4');
+		expect(hideLabel(0, 1, 'video')).toBe('Hide explicit video');
 	});
 });
 

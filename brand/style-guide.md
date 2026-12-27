@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.29 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
+**Version:** 0.30 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -586,13 +586,17 @@ one does with the frame around other people's pictures.
 The one filter Overlord puts on a post's media, and the one label of its own it puts inside a post.
 **Decided,** 2026-12-22: "When a media item, whether it be an image or video, is marked
 explicit, its initial display state in the frontend is blurred with an "EXPLICIT" text over it
-- the user must click the media to remove the blur and overlaid text."
+- the user must click the media to remove the blur and overlaid text." And 2026-12-27: "after a
+media thumbnail marked as explicit is clicked to be revealed, add a small button to the
+thumbnail which upon being clicked sets that thumbnail back to hidden/blurred/unrevealed".
 
 | | Rule |
 |---|---|
 | What is blurred | A picture or a video its source marked explicit, and nothing else: each item of a gallery by its own mark. Overlord judges no picture itself |
 | Where | In a post's gallery and in the media viewer, its thumbnails included |
 | Until | One click on it, or Enter or Space. Then it is shown as it is, like any other, where it was clicked: the same post in another widget stays blurred. Nothing is kept: the page loaded again blurs it again |
+| Hiding it again | A small button on the revealed thumbnail (**decided**, 2026-12-27) blurs it again, and does nothing else. Media nobody had to reveal has none, and the media viewer has none |
+| That button *(proposed)* | At the thumbnail's top right, there as long as the media shows: lucide's `eye-off`, 12 px on a 20 px square of the fill the tile's other badges have. No colour. Its tooltip says "Hide image" or "Hide video" |
 | The switch | "Blur Explicit Media", a dashboard setting, on at first. Off, nothing is blurred and nothing is labelled |
 | The blur *(proposed)* | A blur of 8% of the shorter side of the box the media shows in: enough that no shape reads at any size. No tint, no darkening, no colour of Overlord's |
 | The label *(proposed)* | The word "Explicit", once, centred: `label` (10 px mono capitals) on the fill the tile's other badges have. No icon, no colour, no second line |
@@ -1279,7 +1283,9 @@ Where this guide had to pick, or could not.
 - [ ] **The name outside the studio**: decide now, or when it comes up.
 - [ ] **How explicit media is drawn.** The maker asked for a blur and the word "EXPLICIT"
       (2026-12-22) and gave neither a strength nor a look. In the app: a blur of 8% of the
-      shorter side, and the word as a `label` on the fill of a tile's badges. Both are the
+      shorter side, and the word as a `label` on the fill of a tile's badges. The button that
+      hides it again (2026-12-27) was asked for as "a small button": its icon, its corner and
+      its showing all along, not only under the pointer, are the build's. All of it is the
       maker's to confirm or change.
 - [ ] **The translate button's drawing.** The maker asked for the button, its tooltip and the
       dashboard's switch (2026-12-22). The build chose the rest: lucide's `languages` as a
@@ -1383,5 +1389,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.27 | 2026-12-26 | A post from X that names a campaign with a like animation plays it on its likes (**decided** in kind: the maker's words are under "Like animations"): the one exception to "no celebration". Hashflags said X's animations are left out. The drawing is *proposed*. |
 | 0.28 | 2026-12-26 | A feed of GitHub's activity shows repositories as cards, each language with a dot in GitHub's own colour (**decided**: "Accepted, use GitHub's color"), the one colour that is no token. The owner's picture opens in the media viewer, people show as display name and `@username`, what was done stands where a post has its text, a fork names its original in a line like "Replying to", and the row is no link (all **decided**). The rest of the drawing is *proposed*. |
 | 0.29 | 2026-12-27 | The logo of a stock card opens in the media viewer (**decided**: the maker's words are under "Stock cards"). |
+| 0.30 | 2026-12-27 | Explicit media that was revealed has a small button on its thumbnail that blurs it again (**decided**: the maker's words are under "Explicit media"). The button's drawing is *proposed*. |
 
 **Sign-off:** none yet.

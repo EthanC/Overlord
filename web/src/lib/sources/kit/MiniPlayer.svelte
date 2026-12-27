@@ -18,8 +18,8 @@
 	pause, J and L skip, M mutes, Escape closes it; Alt and an arrow key move it, with Shift
 	they resize it.
 
-	An explicit item that is blurred again (the dashboard's blur was turned on meanwhile) pauses
-	under the word "Explicit" until it is clicked.
+	An explicit item that is blurred again (it was hidden again in its gallery, or the dashboard's
+	blur was turned on meanwhile) pauses under the word "Explicit" until it is clicked.
 -->
 <script lang="ts">
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';

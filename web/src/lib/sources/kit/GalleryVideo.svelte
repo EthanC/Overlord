@@ -21,7 +21,8 @@
 
 	An explicit video not yet revealed (`concealed`) is blurred, with the word "Explicit" in
 	place of the play button: the first click asks for it to be revealed (`onreveal`) and plays
-	nothing.
+	nothing. Revealed, it has a small button in its corner that asks for it to be hidden again
+	(`onhide`), which pauses it.
 -->
 <script lang="ts">
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
@@ -39,6 +40,7 @@
 	import { formatCount } from '#lib/time.svelte.ts';
 	import ExplicitLabel from './ExplicitLabel.svelte';
 	import { formatTime, viewsLabel } from './gallery';
+	import HideButton from './HideButton.svelte';
 	import { miniPlayer } from './mini-player.svelte.ts';
 	import { nativeMenu } from './native-menu';
 	import { canPlayStreams, VideoPlayer } from './video.svelte.ts';
@@ -60,6 +62,10 @@
 		revealLabel?: string;
 		/** The video is to be revealed. */
 		onreveal?: () => void;
+		/** Accessible name of the button that hides the video again (`hideLabel`). */
+		hideLabel?: string;
+		/** The video, explicit and revealed, is to be hidden again: only then has it the button. */
+		onhide?: () => void;
 		/** Opens the viewer at this video, from `time` seconds. */
 		onexpand: (time: number) => void;
 	}
@@ -74,6 +80,8 @@
 		concealed = false,
 		revealLabel = 'Reveal explicit video',
 		onreveal,
+		hideLabel = 'Hide explicit video',
+		onhide,
 		onexpand
 	}: Props = $props();
 
@@ -156,8 +164,8 @@
 		return () => observer.disconnect();
 	});
 
-	// Blurred while it plays (the dashboard's blur was turned on meanwhile), it pauses: nobody
-	// watches a blur, and playing under one costs every frame.
+	// Blurred while it plays (it was hidden again, or the dashboard's blur was turned on meanwhile),
+	// it pauses: nobody watches a blur, and playing under one costs every frame.
 	$effect(() => {
 		if (concealed && !video.audio && !player.paused) player.pause();
 	});
@@ -387,6 +395,16 @@
 				</span>
 			{/if}
 		</span>
+	{/if}
+
+	{#if onhide && !player.failed}
+		<HideButton
+			kind="video"
+			label={hideLabel}
+			tile={tileButton}
+			{onhide}
+			class="absolute inset-0"
+		/>
 	{/if}
 
 	{#if !player.paused && !player.live}

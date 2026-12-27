@@ -2540,6 +2540,15 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     (`GalleryVideo`'s `concealed` and `onreveal`). The "+N" tile is blurred under its count
     without the word, and a click opens the viewer, where the item is still hidden. A video
     of sound alone has no picture to blur, so its flag is ignored.
+  - **Hiding again.** A tile whose item shows only because it was revealed (`hideable`, there
+    or in the viewer, so the "+N" tile too) has a small button at its top right
+    (`kit/HideButton.svelte`: lucide's `eye-off` on the fill of the tile's badges, 20 px, 16 in
+    a tile narrower than 5rem; its tooltip "Hide image", its name "Hide explicit image 2 of 4",
+    `hideLabel`). It shows all along and not on hover, so a touch screen has it. A click on it
+    hides the item again (`RevealedMedia.hide`) and does nothing else: the tile is as before
+    it was revealed, and a video or an animation playing there pauses, in the mini player too.
+    The button goes with that; the keyboard's focus then moves to the tile. There is none
+    while the dashboard blurs nothing, over media that failed to load, nor in the viewer.
   - **The viewer.** A hidden item is blurred (`ZoomableImage` and `ViewerVideo` take
     `concealed` and `onreveal`) and a click on it reveals it in place of zooming or playing;
     the wheel and a pinch do nothing meanwhile. A hidden video does not start by itself;
@@ -3166,8 +3175,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     play/pause and its badge ("GIF"), and goes on from the frame it was on in the viewer, at
     the same speed, or is still as it was there. An item
     that fails says so in a `type-report` line, with Close. An explicit item that is blurred
-    again (the dashboard's blur was turned on meanwhile) pauses under "Explicit" until it is
-    clicked.
+    again (it was hidden again in its gallery, or the dashboard's blur was turned on meanwhile)
+    pauses under "Explicit" until it is clicked.
   - **Moving.** A press that moves more than 5 px drags it anywhere in the window (pointer
     events with capture, so touch works; Escape calls the drag off), and four corner handles
     outside its frame resize it, its shape kept: the item's own aspect, between 1:2 and 3:1,

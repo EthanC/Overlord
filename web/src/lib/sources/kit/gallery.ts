@@ -359,6 +359,15 @@ export function revealLabel(index: number, count: number, kind: MediaKind = 'ima
 	return `Reveal explicit ${position}`;
 }
 
+/**
+ * Accessible name of the button that blurs the explicit item `index` of `count` again once it is
+ * revealed: "Hide explicit video 2 of 4".
+ */
+export function hideLabel(index: number, count: number, kind: MediaKind = 'image'): string {
+	const position = count > 1 ? `${kind} ${index + 1} of ${count}` : kind;
+	return `Hide explicit ${position}`;
+}
+
 /** A playback time as "m:ss", or "h:mm:ss" from an hour on. Not a number counts as 0. */
 export function formatTime(seconds: number): string {
 	const total = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;

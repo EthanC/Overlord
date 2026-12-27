@@ -2,7 +2,7 @@ import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 
 import type { FeedMedia } from '#lib/api/types.ts';
-import { concealed, MAX_REVEALED, RevealedMedia, veilRadius } from './explicit.svelte.ts';
+import { concealed, hideable, MAX_REVEALED, RevealedMedia, veilRadius } from './explicit.svelte.ts';
 
 const image = (name: string, explicit = true): FeedMedia => ({
 	type: 'image',
@@ -17,6 +17,23 @@ describe('concealed', () => {
 		expect(concealed(item, true, revealed)).toBe(true);
 		revealed.reveal(item.url);
 		expect(concealed(item, true, revealed)).toBe(false);
+	});
+
+	it('hides again what was revealed, where it was hidden', () => {
+		const widget = new RevealedMedia();
+		const [here, there] = [widget.of(1), widget.of(2)];
+		const [item, other] = [image('a'), image('b')];
+		here.reveal(item.url);
+		here.reveal(other.url);
+		there.reveal(item.url);
+		here.hide(item.url);
+		expect(concealed(item, true, here)).toBe(true);
+		expect(concealed(other, true, here)).toBe(false);
+		expect(concealed(item, true, there)).toBe(false);
+		// Hidden already, or never revealed: nothing changes. It can be revealed once more.
+		here.hide(item.url);
+		here.reveal(item.url);
+		expect(concealed(item, true, here)).toBe(false);
 	});
 
 	it('hides each item on its own', () => {
@@ -113,5 +130,27 @@ describe('veilRadius', () => {
 		expect(veilRadius({ width: 1600, height: 900 })).toBe(72);
 		expect(veilRadius({ width: 400, height: 1200 })).toBe(32);
 		expect(veilRadius({ width: 4, height: 4 })).toBe(1);
+	});
+});
+
+describe('hideable', () => {
+	it('is what shows only because it was revealed', () => {
+		const revealed = new RevealedMedia();
+		const item = image('a');
+		expect(hideable(item, true, revealed)).toBe(false);
+		revealed.reveal(item.url);
+		expect(hideable(item, true, revealed)).toBe(true);
+		// The dashboard blurs none: hiding it would change nothing.
+		expect(hideable(item, false, revealed)).toBe(false);
+	});
+
+	it('is nothing that is never blurred', () => {
+		const revealed = new RevealedMedia();
+		const room: FeedMedia = { type: 'video', url: '/a.mp4', audio: true, explicit: true };
+		const plain = image('b', false);
+		revealed.reveal(room.url);
+		revealed.reveal(plain.url);
+		expect(hideable(room, true, revealed)).toBe(false);
+		expect(hideable(plain, true, revealed)).toBe(false);
 	});
 });

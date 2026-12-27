@@ -1,6 +1,7 @@
 // Explicit media (`FeedImage.explicit`, `FeedVideo.explicit`): shown blurred, under the word
 // "Explicit" (`ExplicitLabel`), until it is clicked, unless the dashboard's "Blur Explicit
-// Media" is off. What has been revealed is kept per widget (`RevealedMedia`, which
+// Media" is off; the tile it was revealed in has a button that hides it again (`HideButton`).
+// What has been revealed is kept per widget (`RevealedMedia`, which
 // `WidgetHost` provides) and, within it, per item (`FeedRow` narrows it to its item's), by URL.
 // So a reveal is of the picture clicked, where it was clicked: its gallery and the media viewer
 // opened from it share it, and it holds when the feed row unmounts as it scrolls away, while
@@ -60,6 +61,11 @@ export class RevealedMedia {
 		this.#keys.add(key);
 	}
 
+	/** Hides the media at `url` again, wherever it shows here. */
+	hide(url: string) {
+		this.#keys.delete(this.#place + url);
+	}
+
 	/**
 	 * The same for one item's media alone: what is revealed there is not revealed in another
 	 * item with the same media, nor the other way round.
@@ -93,9 +99,19 @@ export function useRevealed(): RevealedMedia {
 }
 
 /**
- * Whether `item` shows blurred: it is explicit, `blur` (the dashboard blurs such media) and it
- * has not been `revealed` here. A video of sound alone has no picture to blur.
+ * Whether `item` is blurred until it is revealed: it is explicit and `blur` (the dashboard blurs
+ * such media). A video of sound alone has no picture to blur.
  */
+function veiled(item: FeedMedia, blur: boolean): boolean {
+	return blur && item.explicit === true && !isAudio(item);
+}
+
+/** Whether `item` shows blurred: it is to be, and has not been `revealed` here. */
 export function concealed(item: FeedMedia, blur: boolean, revealed: RevealedMedia): boolean {
-	return blur && item.explicit === true && !isAudio(item) && !revealed.has(item.url);
+	return veiled(item, blur) && !revealed.has(item.url);
+}
+
+/** Whether `item` shows only because it was `revealed` here: it can then be hidden again. */
+export function hideable(item: FeedMedia, blur: boolean, revealed: RevealedMedia): boolean {
+	return veiled(item, blur) && revealed.has(item.url);
 }

@@ -12,7 +12,8 @@
 	An explicit item (`explicit`) is blurred under the word "Explicit" until it is clicked, each
 	on its own, unless the dashboard blurs none (`explicit.svelte.ts`): the first click on its
 	tile reveals it, in this post of this widget alone, and does nothing else. Until then its animation is still, and it has no
-	tooltip and no badge. The "+N" tile stays blurred under its count and opens the viewer, where
+	tooltip and no badge. Revealed, it has a small button in its corner that hides it again
+	(`HideButton`). The "+N" tile stays blurred under its count and opens the viewer, where
 	the item is still hidden.
 -->
 <script lang="ts">
@@ -28,7 +29,7 @@
 	import { getDashboard, hasDashboard } from '#lib/dashboard/store.svelte.ts';
 	import AnimatedImage from './AnimatedImage.svelte';
 	import { AnimationPlayback } from './animation.svelte.ts';
-	import { concealed, useRevealed } from './explicit.svelte.ts';
+	import { concealed, hideable, useRevealed } from './explicit.svelte.ts';
 	import ExplicitLabel from './ExplicitLabel.svelte';
 	import {
 		animationBadge,
@@ -36,6 +37,7 @@
 		GALLERY_MAX_HEIGHT_REM,
 		galleryLabel,
 		galleryLayout,
+		hideLabel,
 		isAudio,
 		revealLabel,
 		singleAspect,
@@ -43,6 +45,7 @@
 		tileTooltip
 	} from './gallery';
 	import GalleryVideo from './GalleryVideo.svelte';
+	import HideButton from './HideButton.svelte';
 	import { mediaViewer } from './viewer.svelte.ts';
 
 	interface Props {
@@ -78,6 +81,8 @@
 	const blur = $derived(dashboard?.blurExplicit ?? true);
 	/** What has been revealed in the gallery's post, in its widget: the viewer it opens shares it. */
 	const revealed = useRevealed();
+	/** The buttons of the picture tiles, by index. */
+	const buttons: Record<number, HTMLElement | null> = $state({});
 	/** Which animated images play. */
 	const playback = new AnimationPlayback(
 		() => !!dashboard?.autoplayAnimations && !prefersReducedMotion.current
@@ -110,6 +115,8 @@
 			{const broken = $derived(failed.has(item.url) || (!!still && failed.has(still)))}
 			<!-- Explicit and not revealed yet: blurred. -->
 			{const hide = $derived(concealed(item, blur, revealed))}
+			<!-- Explicit and revealed: a button hides it again. -->
+			{const canHide = $derived(hideable(item, blur, revealed))}
 			<!-- The "+N" tile stays still, as what is blurred does; the viewer takes over while it is open. -->
 			{const playing = $derived(
 				!!badge && more === 0 && !hide && playback.playing(item.url) && !mediaViewer.open
@@ -126,6 +133,8 @@
 						concealed={hide}
 						revealLabel={revealLabel(tile.index, media.length, 'video')}
 						onreveal={() => revealed.reveal(item.url)}
+						hideLabel={hideLabel(tile.index, media.length, 'video')}
+						onhide={canHide ? () => revealed.hide(item.url) : undefined}
 						onexpand={(time) => mediaViewer.show(media, tile.index, { time, postUrl, revealed })}
 					/>
 				{/key}
@@ -145,6 +154,7 @@
 					{#snippet child({ props })}
 						<button
 							{...props}
+							bind:this={buttons[tile.index]}
 							class={[
 								'relative min-h-0 min-w-0 overflow-hidden bg-muted outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset',
 								// The "+N" tile opens the rest of the gallery rather than enlarging one picture.
@@ -231,6 +241,17 @@
 							</button>
 						{/snippet}
 					</SimpleTooltip>
+				{/if}
+				{#if canHide && !broken}
+					<!-- Over the tile, in its grid area, as the badge is. -->
+					<HideButton
+						kind={item.type}
+						label={hideLabel(tile.index, media.length, item.type)}
+						tile={buttons[tile.index]}
+						onhide={() => revealed.hide(item.url)}
+						class="relative z-10"
+						style="grid-column: {column}; grid-row: {row}"
+					/>
 				{/if}
 			{/if}
 		{/each}

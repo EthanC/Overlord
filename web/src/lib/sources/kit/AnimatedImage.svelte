@@ -18,6 +18,7 @@
 	import { AnimationPlayer, drawStill } from './animation.svelte.ts';
 	import { imageFrame } from './download';
 	import { canDecodeImages } from './frame-decoder';
+	import { nativeMenu } from './native-menu';
 
 	interface Props extends Omit<HTMLImgAttributes, 'src'> {
 		src: string;
@@ -117,6 +118,10 @@
 		if (image) drawn = drawStill(image, canvas, stillSide);
 		return () => (drawn = false);
 	}
+
+	/** A right press reaches the picture, though hidden behind its canvas: its box hands it over. */
+	const menu = (node: HTMLElement) =>
+		node.parentElement ? nativeMenu(node.parentElement) : undefined;
 </script>
 
 <img
@@ -128,6 +133,7 @@
 		onload?.(event);
 	}}
 	{...rest}
+	{@attach menu}
 />
 {#if shownPlayer}
 	<canvas

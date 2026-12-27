@@ -2,8 +2,9 @@
 	The context menu of a feed's posts, in place of the browser's: copy the post's link, copy its
 	text (the one it shows: its translation, or the text as written). One menu serves the whole list (a menu per row would cost every row a Bits UI state):
 	the list is its trigger, and the row under the pointer, found as the menu opens, is the post
-	it acts on. On a link in a post (a mention, a hashtag, a person's name), and outside a row
-	(the list's footer), the browser's own menu shows, so a link opens in a new tab from it. It opens on a
+	it acts on. On a link in a post (a mention, a hashtag, a person's name), on a picture or video,
+	and outside a row (the list's footer), the browser's own menu shows, so a link opens in a new
+	tab from it and media is copied and saved. It opens on a
 	right click, the keyboard's context menu key and a long press on touch screens.
 -->
 <script lang="ts">
@@ -30,7 +31,7 @@
 	/** Which text each post of the widget shows: its translation, or the text as written. */
 	const translations = useTranslations();
 
-	/** The item the menu was opened on; `null` on a link and outside a post. */
+	/** The item the menu was opened on; `null` on a link or media and outside a post. */
 	let item = $state.raw<FeedItem | null>(null);
 	/** What the menu copies of it: its text as it shows when the menu's entry is picked. */
 	const post = $derived<PostCopy | null>(item ? postCopy(item, translations.shows(item.id)) : null);

@@ -45,8 +45,9 @@ export function postCopy(item: FeedItem, translated = false): PostCopy {
 
 /**
  * The `data-id` of the feed row (`li[data-id]`) holding `target`, inside `list`; else `null`.
- * Also `null` on a link in the row (a mention, a hashtag, a person's name): it keeps the
- * browser's own menu, which opens it in a new tab.
+ * Also `null` on a link in the row (a mention, a hashtag, a person's name) and on a picture or
+ * video (an avatar too, an emoji not): they keep the browser's own menu, which opens the one in a
+ * new tab and copies or saves the other.
  */
 export function rowIdAt(target: EventTarget | null, list: Element): number | null {
 	if (!(target instanceof Element)) return null;
@@ -54,6 +55,7 @@ export function rowIdAt(target: EventTarget | null, list: Element): number | nul
 	if (!row || !list.contains(row)) return null;
 	const link = target.closest('a[href]');
 	if (link && row.contains(link)) return null;
+	if (target.matches('img:not([data-emoji]), video')) return null;
 	const id = Number(row.getAttribute('data-id'));
 	return Number.isFinite(id) ? id : null;
 }

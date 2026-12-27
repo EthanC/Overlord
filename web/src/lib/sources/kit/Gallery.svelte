@@ -201,7 +201,7 @@
 							{#if more > 0}
 								<span
 									aria-hidden="true"
-									class="absolute inset-0 flex items-center justify-center bg-background/60 text-xl font-semibold text-foreground tabular-nums"
+									class="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/60 text-xl font-semibold text-foreground tabular-nums"
 								>
 									+{more}
 								</span>

@@ -40,6 +40,7 @@
 	import ExplicitLabel from './ExplicitLabel.svelte';
 	import { formatTime, viewsLabel } from './gallery';
 	import { miniPlayer } from './mini-player.svelte.ts';
+	import { nativeMenu } from './native-menu';
 	import { canPlayStreams, VideoPlayer } from './video.svelte.ts';
 
 	interface Props {
@@ -236,6 +237,7 @@
 	{onfocusout}
 	role="group"
 	aria-label={label}
+	{@attach nativeMenu}
 >
 	{#if player.failed}
 		<VideoOff class="absolute inset-0 m-auto size-5 text-muted-foreground" aria-hidden="true" />

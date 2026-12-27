@@ -88,6 +88,16 @@ describe('rowIdAt', () => {
 		expect(rowIdAt(list.querySelector('i'), list)).toBeNull();
 	});
 
+	it('leaves pictures and videos to the browser, but not emoji', () => {
+		const row = document.createElement('ol');
+		row.innerHTML =
+			'<li data-id="3"><button><img id="a"></button><video id="b"></video><p><img id="c" data-emoji="🚀"></p></li>';
+		expect(rowIdAt(row.querySelector('#a'), row)).toBeNull();
+		expect(rowIdAt(row.querySelector('#b'), row)).toBeNull();
+		expect(rowIdAt(row.querySelector('button'), row)).toBe(3);
+		expect(rowIdAt(row.querySelector('#c'), row)).toBe(3);
+	});
+
 	it('is null outside a row of the list', () => {
 		expect(rowIdAt(list, list)).toBeNull();
 		expect(rowIdAt(outside, list)).toBeNull();

@@ -316,6 +316,17 @@
 	filter: blur(var(--explicit-blur, 8cqmin));
 }
 
+/* While a right press on a picture or video opens the browser's menu (`kit/native-menu.ts`), the
+ * media alone takes the pointer: not what covers it, nor the canvas a hidden `<img>` is behind. */
+[data-native-menu] :not(img, video) {
+	pointer-events: none !important;
+}
+
+[data-native-menu] :is(img, video) {
+	pointer-events: auto !important;
+	visibility: visible !important;
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

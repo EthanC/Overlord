@@ -99,14 +99,14 @@
 					{/if}
 				</div>
 				{#if named}
-					<ProfileLink href={user.url} class="flex w-fit max-w-full items-center gap-1.5">
-						<span class="min-w-8 truncate font-semibold hover:underline">
+					<div class="flex w-fit max-w-full items-center gap-1.5">
+						<ProfileLink href={user.url} class="min-w-8 truncate font-semibold hover:underline">
 							<EmojiText text={user.name} />
-						</span>
+						</ProfileLink>
 						{#if user.badges}
 							<UserBadges badges={user.badges} class="-ml-0.5" />
 						{/if}
-					</ProfileLink>
+					</div>
 				{:else if pending}
 					<span class="flex h-5 items-center"><Skeleton class="h-3 w-32 animate-none" /></span>
 				{/if}

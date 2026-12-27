@@ -66,14 +66,14 @@
 			<div class="flex items-center gap-3">
 				<ViewableAvatar name={author.name} src={author.avatar} hue={author.hue} size={36} />
 				<div id={ids.author} class="min-w-0 flex-1">
-					<ProfileLink href={author.url} class="flex w-fit max-w-full items-center gap-1.5">
-						<span class="min-w-8 truncate font-semibold hover:underline">
+					<div class="flex w-fit max-w-full items-center gap-1.5">
+						<ProfileLink href={author.url} class="min-w-8 truncate font-semibold hover:underline">
 							<EmojiText text={author.name} />
-						</span>
+						</ProfileLink>
 						{#if author.badges}
 							<UserBadges badges={author.badges} class="-ml-0.5" />
 						{/if}
-					</ProfileLink>
+					</div>
 					<div class="flex h-4 items-center gap-1.5">
 						{#if author.handle}
 							<ProfileLink

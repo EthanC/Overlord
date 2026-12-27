@@ -135,31 +135,36 @@
 				<span class="sr-only">{author.name}</span>
 			{:else}
 				<div class="flex items-baseline gap-1.5">
-					<ProfileLink
-						href={author.url}
-						person={author}
-						class="flex min-w-0 items-baseline gap-1.5"
-					>
-						<span class="min-w-8 truncate font-semibold hover:underline">
+					<span class="flex min-w-0 items-baseline gap-1.5">
+						<ProfileLink
+							href={author.url}
+							person={author}
+							class="min-w-8 truncate font-semibold hover:underline"
+						>
 							{#if highlight}
 								<MarkedText text={author.name} {highlight} />
 							{:else}
 								<EmojiText text={author.name} />
 							{/if}
-						</span>
+						</ProfileLink>
 						{#if author.badges}
 							<UserBadges badges={author.badges} class="-ml-0.5 self-center" />
 						{/if}
 						{#if author.handle}
-							<span class="-mb-1 truncate pb-1 text-xs text-muted-foreground hover:underline">
+							<ProfileLink
+								href={author.url}
+								person={author}
+								tabindex={author.url ? -1 : undefined}
+								class="-mb-1 truncate pb-1 text-xs text-muted-foreground hover:underline"
+							>
 								{#if highlight}
 									<MarkedText text={`@${author.handle}`} {highlight} handle />
 								{:else}
 									@{author.handle}
 								{/if}
-							</span>
+							</ProfileLink>
 						{/if}
-					</ProfileLink>
+					</span>
 					<span class="text-xs text-dim-foreground" aria-hidden="true">·</span>
 					<Timestamp iso={item.published_at} href={shown.url} />
 					{@render controls('ms-auto self-center')}

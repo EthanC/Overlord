@@ -106,24 +106,27 @@
 						hue={author.hue}
 						size={nested ? 16 : 20}
 					/>
-					<ProfileLink
-						href={author.url}
-						person={author}
-						class="flex min-w-6 items-baseline gap-1.5"
-					>
-						<span class="min-w-6 truncate text-sm font-semibold hover:underline">
+					<span class="flex min-w-6 items-baseline gap-1.5">
+						<ProfileLink
+							href={author.url}
+							person={author}
+							class="min-w-6 truncate text-sm font-semibold hover:underline"
+						>
 							{#if highlight}
 								<MarkedText text={author.name} {highlight} />
 							{:else}
 								<EmojiText text={author.name} />
 							{/if}
-						</span>
+						</ProfileLink>
 						{#if author.badges}
 							<UserBadges badges={author.badges} size="sm" class="-ml-0.5 self-center" />
 						{/if}
 						{#if author.handle}
 							<!-- Hidden in a narrow card, where it would squeeze the name out. -->
-							<span
+							<ProfileLink
+								href={author.url}
+								person={author}
+								tabindex={author.url ? -1 : undefined}
 								class="-mb-1 hidden truncate pb-1 text-xs text-muted-foreground hover:underline @3xs:inline"
 							>
 								{#if highlight}
@@ -131,9 +134,9 @@
 								{:else}
 									@{author.handle}
 								{/if}
-							</span>
+							</ProfileLink>
 						{/if}
-					</ProfileLink>
+					</span>
 					{#if quote.publishedAt}
 						<span class="text-xs text-dim-foreground" aria-hidden="true">·</span>
 						<Timestamp iso={quote.publishedAt} />

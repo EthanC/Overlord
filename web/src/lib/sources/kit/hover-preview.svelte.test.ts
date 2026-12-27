@@ -496,7 +496,7 @@ describe('ProfilePreview', () => {
 		await rest(link('@home'));
 		expect(card()).toBeNull();
 		leave(link('@home'));
-		await rest(link('@npointer').parentElement!);
+		await rest(link('@npointer'));
 		expect(text()).toContain('Null Pointer');
 	});
 
@@ -513,7 +513,11 @@ describe('ProfilePreview', () => {
 			author: { ...(POST.author as object), badges: [{ label: 'Staff', icon: 'shield' }, labs] }
 		} as PostFields);
 		show(post);
-		const badge = document.querySelector<HTMLElement>('img[alt="Example Labs"]')!;
+		const badge = document.querySelector('img[alt="Example Labs"]')!.closest('a')!;
+		// A link to the organization, in none to the author.
+		expect(badge.getAttribute('href')).toBe('https://example.com/@examplelabs');
+		expect(badge.parentElement!.closest('a')).toBeNull();
+		const author = link('Ada Byte');
 		await rest(badge);
 		expect(hoverPreview.shown).toMatchObject({ kind: 'profile', trigger: badge });
 		expect(asked).toEqual(['/api/v1/profiles/demo/examplelabs']);
@@ -525,9 +529,9 @@ describe('ProfilePreview', () => {
 		expect(badge.isConnected && hoverPreview.open).toBe(true);
 		leave(badge);
 		// On to the author's name beside it.
-		await rest(badge.closest('a')!);
+		await rest(author);
 		expect(hoverPreview.shown).toMatchObject({ person: { handle: 'adabyte' } });
-		leave(badge.closest('a')!);
+		leave(author);
 		vi.advanceTimersByTime(CLOSE_DELAY_MS);
 		await rest(document.querySelector('[aria-label="Staff"]')!);
 		expect(hoverPreview.open).toBe(false);

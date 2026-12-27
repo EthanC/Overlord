@@ -917,11 +917,12 @@ Rules for source authors:
   `FeedBadge::new(label).icon(FeedBadgeIcon::Shield).image(..).tone(FeedBadgeTone::Warning)`.
   A badge that stands for an account, such as the organization a person belongs to, says which:
   `.account(handle, url)`; resting on it then previews that account's profile, asked of the
-  source's `ProfileResolver`, in place of the tooltip.
+  source's `ProfileResolver`, in place of the tooltip, and the badge is a link to its page.
   The web app shows at most `MAX_BADGES` (4), cuts labels past `MAX_BADGE_LABEL` (40) characters
   and skips badges without a label or repeating one. A quoted post's author shows them with no
   web code; your own renderer passes `feedBadges(payload.author.badges)` (`kit/badge.ts`) to
-  `<UserBadges badges={...} />` inside the author's `ProfileLink`, after the name.
+  `<UserBadges badges={...} />` after the author's `ProfileLink`, never inside it: a link cannot
+  hold a badge that is one.
 - **A quoted (child) post goes in `quote: Option<FeedQuote>`** (`sources/quote.rs`): another
   post the item references, shown inside it below its text and gallery. It has an `author`
   (a `FeedUser`), optional `published_at`, `text` (a `FeedText`, plain or formatted; line
@@ -2704,16 +2705,18 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     what was switched is forgotten when the card closes. A click on the card opens
     the post (`postLink`), and one on the avatar picture (`ViewableAvatar`) the picture alone in
     the media viewer; opening the viewer from it closes the card.
-- **Badges.** `sources/kit/UserBadges.svelte` shows an author's badges after their name, inside
-  the profile link (so its accessible name reads "Ada Byte Verified @adabyte"), in posts (16 px)
-  and quoted posts (14 px). An icon takes its tone's colour: `check` and `shield` are filled with
+- **Badges.** `sources/kit/UserBadges.svelte` shows an author's badges between their
+  name and handle, in posts (16 px) and quoted posts (14 px). They stand in no link of the
+  author's: the name and the handle are a link each, to the same profile, and only the name's is
+  a tab stop. An icon takes its tone's colour: `check` and `shield` are filled with
   the check knocked out in the background colour, `star` and `crown` filled, the rest outlines.
   A picture keeps its colours, is cropped to a square (`object-cover`) inside a `border-border`
   hairline, which keeps a logo the colour of the surface apart from it, and falls back to the
   icon or the label if it fails to load. On X posts it is the organization the author
   belongs to, after the check; resting on it previews the organization's profile (see "Profile
-  previews"). It is no link (the badges sit inside the author's profile link, which a click on it
-  opens) and no tab stop: the card's name links to the organization. A
+  previews"), and it is a link to the organization's account (`FeedBadge.url`, new tab) and a tab
+  stop, so a click opens that and a right click has the browser's menu for it. A badge without an
+  account is no link: a click on it opens the post. A
   badge with neither is a tag (`text-[0.625rem]`, a tinted border and background, at most 6rem
   wide). Each has a tooltip with its label, but for one with a profile preview, which names it. A
   post stored before its badge had a handle keeps the tooltip. In a container (`@container`, the post or the quoted

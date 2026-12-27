@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.24 (draft) · **Date:** 2026-12-25 · **Owner:** ethanc, the maker
+**Version:** 0.25 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -708,7 +708,7 @@ Resting the pointer on a person's name in a post opens a small card with their p
 
 | | Rule |
 |---|---|
-| Which names | An `@mention` in a post's text, the author's name and handle, the one named in "Replying to" and "Reposted by", and the people tagged in media; the same in a quoted post. Not an avatar, which opens the picture, nor a badge, which has its tooltip. An organization's badge beside a member's name previews the organization (**decided**, 2026-12-25), and has no tooltip, since the card names it *(proposed)*. Not in a list widget |
+| Which names | An `@mention` in a post's text, the author's name and handle, the one named in "Replying to" and "Reposted by", and the people tagged in media; the same in a quoted post. Not an avatar, which opens the picture, nor a badge, which has its tooltip. An organization's badge beside a member's name previews the organization (**decided**, 2026-12-25), and has no tooltip, since the card names it *(proposed)*; it links to the organization's account (**decided**, 2026-12-26). Not in a list widget |
 | What shows | The banner, the avatar, the name with its badges, the handle, the bio, the location, the month the account was made, and how many it follows and is followed by. All of it is the source's |
 | Its pictures | A click on the banner or the avatar opens it in the media viewer (**decided**, 2026-12-25), and the card closes. The pointer says so (`zoom-in`), as over a post's avatar, and nothing else does |
 | Its counts | The number of each opens the source's own page of those accounts (**decided**, 2026-12-25). It keeps its colour and underlines only while pointed at, as the name does *(proposed)* |
@@ -1296,5 +1296,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.22 | 2026-12-25 | The banner and the avatar in a profile preview, and the avatar in a parent post preview, open in the media viewer (**decided**: the maker's words are under each). |
 | 0.23 | 2026-12-25 | The numbers of a profile preview's Following and Followers link to those pages (**decided**: the maker's words are under "Profile previews"). |
 | 0.24 | 2026-12-25 | Resting on an organization's badge beside a member's name previews the organization's profile (**decided**: the maker's words are under "Profile previews"). |
+| 0.25 | 2026-12-26 | An organization's badge links to the organization's account, beside the author's own link rather than in it (**decided**). |
 
 **Sign-off:** none yet.

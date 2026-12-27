@@ -113,7 +113,7 @@ describe('Post', () => {
 	it('marks nothing without a matcher', () => {
 		show(undefined);
 		expect(marks()).toEqual([]);
-		expect(profileLinks()).toEqual(['rust belt city girl @rust']);
+		expect(profileLinks()).toEqual(['rust belt city girl', '@rust']);
 	});
 
 	it("marks what the search found in the author's name and handle, the text and the quoted post", () => {
@@ -134,7 +134,7 @@ describe('Post', () => {
 			'Rust'
 		]);
 		// The text reads as it did: no space comes or goes at the edge of a mark.
-		expect(profileLinks()).toEqual(['rust belt city girl @rust']);
+		expect(profileLinks()).toEqual(['rust belt city girl', '@rust']);
 		expect(document.body.textContent).toContain('Oh, Rust is open-source.');
 	});
 

@@ -2943,9 +2943,12 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   plays and pauses it. The wheel, a trackpad pinch or a two-finger touch
   pinch zoom it at the pointer (fitted size to 8x, eased like pictures), and dragging pans it
   while zoomed (kept on screen). Its
-  controls (play/pause, time, seek, volume, loop, playback speed, full screen) top the floating
-  panel, which floats over the video, as over a picture; in a panel narrower than 28rem (a
-  container query) the time and the seek slider take a line of their own over the rest. The speaker button mutes and
+  controls (play/pause, skip back and on, time, seek, volume, loop, playback speed, full screen) top the floating
+  panel, which floats over the video, as over a picture; in a panel narrower than 36rem (a
+  container query) the time and the seek slider take a line of their own over the rest. The skip
+  buttons ("Skip back 15 seconds", "Skip forward 15 seconds") move `SKIP_BUTTON_SECONDS` a press,
+  presses adding up, stop at the video's ends and wait for its length; a live broadcast has none.
+  The speaker button mutes and
   unmutes; pointing at it (or keyboard focus on it) shows a flyout above it with the volume
   and a vertical slider (`kit/VolumeMenu.svelte`, part of the panel, so Tab reaches the
   slider). The wheel over either changes the volume by 5 points a notch (`volumeWheel` in

@@ -10,8 +10,10 @@ import { on } from 'svelte/events';
 
 const STORAGE_KEY = 'overlord:video';
 
-/** Seconds the skip keys (and buttons) move. */
+/** Seconds the skip keys move. */
 export const SKIP_SECONDS = 5;
+/** Seconds the viewer's skip buttons move. */
+export const SKIP_BUTTON_SECONDS = 15;
 
 /** Playback speeds the viewer offers, slowest first. 1 is normal. */
 export const PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;

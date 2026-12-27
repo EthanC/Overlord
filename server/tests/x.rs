@@ -359,6 +359,7 @@ async fn polls_store_posts_and_resume_from_the_newest(pool: PgPool) {
     assert_eq!(stored[0]["external_id"], "104");
     assert_eq!(stored[1]["external_id"], "103");
     assert_eq!(stored[1]["payload"]["metrics"]["likes"], 50);
+    assert!(saved_newest(&pool, feed_id, 104).await);
     state.supervisor.shutdown().await;
 
     // A rate limit is reported while the task keeps running.

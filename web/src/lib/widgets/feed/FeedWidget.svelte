@@ -386,7 +386,7 @@
 			aria-busy={live.loadingMore}
 			aria-label={widget.title || 'Feed'}
 		>
-			<PostMenu {items}>
+			<PostMenu {items} linkTo={renderer.linkTo}>
 				{#snippet children({ props })}
 					<ol {...props} class="outline-none">
 						<!-- `|global` plays the intro when the list itself is created, too: the first page. -->

@@ -40,10 +40,9 @@ pub struct GitHubActivity {
     pub author: FeedUser,
     pub action: GitHubAction,
     /// The page of what it was done to (`https`): the issue, the release, or
-    /// the repository itself. "Copy post link" copies it.
+    /// the repository itself. The context menu copies it.
     pub url: String,
-    /// It in words, such as `starred rust-lang/rust`: what a notification says
-    /// and "Copy post text" copies.
+    /// It in words, such as `starred rust-lang/rust`: what a notification says.
     pub summary: String,
     /// The issue, pull request or release it was done to; none when it was
     /// done to the repository.

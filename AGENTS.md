@@ -1127,6 +1127,10 @@ It is no option: names have a preview in every feed widget showing such a source
 without it. Its `posts` names the resolver that tells the posts its items reply to, likewise
 (`x_search`, `x_home` and the demo).
 
+A definition's `linkTo` says what an item's link is to ("repository"), for a source whose items
+are not posts: the feed's context menu names its link entry by it and offers no text to copy
+(see "Context menu" under [Front-end behaviour](#front-end-behaviour-worth-knowing)).
+
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
 names (`url`, `edit_history`, `repost`, `reply`, `body`, `translation`, `media`, `tagged`, `disclosures`, `poll`, `stock`,
@@ -1819,7 +1823,7 @@ says "watched" of them, which on GitHub is another thing.
 - **The payload** is a `GitHubActivity`: an `author` (a `FeedUser`: the name they have set, empty
   without one, and their login as the `handle`; an app, `dependabot[bot]`, has its name, a "Bot"
   badge and no handle, which could be a person's), the `action`, a `url`, a `summary` in words (for
-  notifications and "Copy post text"), the `subject` (an issue's, pull request's or release's
+  notifications), the `subject` (an issue's, pull request's or release's
   title and number) and the `repository`. When one was forked, `repository` is the fork and
   `forked_from` the original (absent when it is gone or cannot be seen). A release's notes are left out: they are Markdown.
 - **Profiles** (`profile.rs`): the `github` profile resolver tells a person's name, picture, bio,
@@ -2448,8 +2452,10 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     `http(s)`) and "Copy post text" (the text it shows: its translation while that shows, see
     "Translations", else its `body`, `text`, `content`, `summary` or `description`
     as plain text, paragraphs apart; `postCopy` in `post-menu.ts`), each disabled without one,
-    with a toast saying whether it worked. One menu serves the list: the `<ol>` is its trigger,
-    and the row under the pointer (`rowIdAt`, read in the capture phase) is the post it copies.
+    with a toast saying whether it worked. A source whose items are not posts names what an
+    item's link is to (its definition's `linkTo`): the menu then has "Copy repository link"
+    alone, or issue, pull request or release, as `github_activity`'s does. One menu serves
+    the list: the `<ol>` is its trigger, and the row under the pointer (`rowIdAt`, read in the capture phase) is the post it copies.
     On a link in the post (any `a[href]`: a link, mention or hashtag in its text, a person's
     name, someone tagged in its media, its timestamp, a link preview), on a picture or video (a
     gallery's, a poll's, an avatar; not an emoji) and outside a row the browser's menu shows, so

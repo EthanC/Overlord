@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.30 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
+**Version:** 0.31 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -746,6 +746,7 @@ request", etc. in the other feed".
 | The repository of an issue, a pull request or a release | Its name, and the number, in `meta` over the title. The number links where the title does (**decided**, 2026-12-27) |
 | What was done | "Starred a repository", in `body`, where a post has its text (**decided**, 2026-12-26). It is `muted-foreground`, after an icon for what was done (**decided**, 2026-12-27: "We'll keep them"). The icons are GitHub's own as near as Lucide has them, 14 px and in the text's colour, never in GitHub's green, red or purple: a star, a folder with a plus, a fork, a tag for a release, a dotted or checked circle for an issue, and the three of a pull request (open, closed, merged) |
 | A fork | Its card is the fork. The original is named in a line over the row, "Forked from engines/loom", drawn as a "Replying to" line is, and linked (**decided**, 2026-12-26). The line's icon is GitHub's own for a fork, and it is left out when the original is gone *(proposed)* |
+| Its menu | A right click copies the link and nothing else, and the entry names what the link is to: "Copy repository link", or issue, pull request or release (**decided**, 2026-12-27: "We don't need a copy post text, and copy post link is confusing as we're copying the repository link not a post"). *Proposed:* the wording |
 | Several stars *(proposed)* | One person's stars next to each other share the header of the newest, "Starred 2 repositories". The cards stand 8 px apart, with no rule between them |
 | Motion | None of its own. Its stars roll as a post's counts do |
 
@@ -1390,5 +1391,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.28 | 2026-12-26 | A feed of GitHub's activity shows repositories as cards, each language with a dot in GitHub's own colour (**decided**: "Accepted, use GitHub's color"), the one colour that is no token. The owner's picture opens in the media viewer, people show as display name and `@username`, what was done stands where a post has its text, a fork names its original in a line like "Replying to", and the row is no link (all **decided**). The rest of the drawing is *proposed*. |
 | 0.29 | 2026-12-27 | The logo of a stock card opens in the media viewer (**decided**: the maker's words are under "Stock cards"). |
 | 0.30 | 2026-12-27 | Explicit media that was revealed has a small button on its thumbnail that blurs it again (**decided**: the maker's words are under "Explicit media"). The button's drawing is *proposed*. |
+| 0.31 | 2026-12-27 | The context menu of GitHub's activity copies the link alone, named for what it is to (**decided**: the maker's words are under "Repository cards"). The wording is *proposed*. |
 
 **Sign-off:** none yet.

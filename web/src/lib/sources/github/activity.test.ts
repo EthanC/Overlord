@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GitHubActivity } from '#lib/api/bindings/GitHubActivity.ts';
 import type { FeedItem, JsonValue } from '#lib/api/types.ts';
-import { shownActivity, starsTogether } from './activity';
+import { linkTo, shownActivity, starsTogether } from './activity';
 
 const STAR: GitHubActivity = {
 	author: {
@@ -87,6 +87,18 @@ describe('shownActivity', () => {
 			expect(shown.done).toBe('Was active');
 			expect(shown.repository).toBeUndefined();
 		}
+	});
+});
+
+describe('linkTo', () => {
+	it('names what the link of each thing done is to', () => {
+		const to = (action: unknown) => linkTo(item({ ...STAR, action }));
+		for (const action of ['starred', 'created', 'forked']) expect(to(action)).toBe('repository');
+		expect(to('released')).toBe('release');
+		expect(to('issue_closed')).toBe('issue');
+		expect(to('pull_request_merged')).toBe('pull request');
+		expect(to('danced')).toBe('repository');
+		expect(linkTo(item(null))).toBe('repository');
 	});
 });
 

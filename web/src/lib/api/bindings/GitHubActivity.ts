@@ -15,12 +15,11 @@ export type GitHubActivity = {
 author: FeedUser, action: GitHubAction, 
 /**
  * The page of what it was done to (`https`): the issue, the release, or
- * the repository itself. "Copy post link" copies it.
+ * the repository itself. The context menu copies it.
  */
 url: string, 
 /**
- * It in words, such as `starred rust-lang/rust`: what a notification says
- * and "Copy post text" copies.
+ * It in words, such as `starred rust-lang/rust`: what a notification says.
  */
 summary: string, 
 /**

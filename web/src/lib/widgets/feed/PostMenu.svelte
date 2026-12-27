@@ -1,11 +1,13 @@
 <!--
 	The context menu of a feed's posts, in place of the browser's: copy the post's link, copy its
-	text (the one it shows: its translation, or the text as written). One menu serves the whole list (a menu per row would cost every row a Bits UI state):
-	the list is its trigger, and the row under the pointer, found as the menu opens, is the post
-	it acts on. On a link in a post (a mention, a hashtag, a person's name), on a picture or video,
-	and outside a row (the list's footer), the browser's own menu shows, so a link opens in a new
-	tab from it and media is copied and saved. It opens on a
-	right click, the keyboard's context menu key and a long press on touch screens.
+	text (the one it shows: its translation, or the text as written). An item that is no post (its
+	source's `linkTo` says what its link is to) has its link alone, named for that: "Copy
+	repository link". One menu serves the whole list (a menu per row would cost every row a Bits
+	UI state): the list is its trigger, and the row under the pointer, found as the menu opens, is
+	the post it acts on. On a link in a post (a mention, a hashtag, a person's name), on a picture
+	or video, and outside a row (the list's footer), the browser's own menu shows, so a link opens
+	in a new tab from it and media is copied and saved. It opens on a right click, the keyboard's
+	context menu key and a long press on touch screens.
 -->
 <script lang="ts">
 	import Copy from '@lucide/svelte/icons/copy';
@@ -16,17 +18,20 @@
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.ts';
 	import { copyText } from '#lib/sources/kit/clipboard.ts';
 	import { useTranslations } from '#lib/sources/kit/translated.svelte.ts';
+	import type { SourceDefinition } from '#lib/sources/types.ts';
 	import { toasts } from '#lib/toasts.ts';
 	import { postCopy, rowIdAt, type PostCopy } from './post-menu';
 
 	interface Props {
 		/** The list's items, to find the one a row shows. */
 		items: readonly FeedItem[];
+		/** What an item's link is to, when the source's items are not posts (`SourceDefinition`). */
+		linkTo?: SourceDefinition['linkTo'];
 		/** The list; spread `props` onto its element, which becomes the menu's trigger. */
 		children: Snippet<[{ props: Record<string, unknown> }]>;
 	}
 
-	let { items, children }: Props = $props();
+	let { items, linkTo, children }: Props = $props();
 
 	/** Which text each post of the widget shows: its translation, or the text as written. */
 	const translations = useTranslations();
@@ -92,11 +97,16 @@
 	<ContextMenu.Content bind:ref={content} class="min-w-44" onCloseAutoFocus={restoreFocus}>
 		<ContextMenu.Item disabled={!post?.link} onSelect={() => post?.link && copy(post.link, 'Link')}>
 			<Link aria-hidden="true" />
-			Copy post link
+			Copy {(item && linkTo?.(item)) ?? 'post'} link
 		</ContextMenu.Item>
-		<ContextMenu.Item disabled={!post?.text} onSelect={() => post?.text && copy(post.text, 'Text')}>
-			<Copy aria-hidden="true" />
-			Copy post text
-		</ContextMenu.Item>
+		{#if !linkTo}
+			<ContextMenu.Item
+				disabled={!post?.text}
+				onSelect={() => post?.text && copy(post.text, 'Text')}
+			>
+				<Copy aria-hidden="true" />
+				Copy post text
+			</ContextMenu.Item>
+		{/if}
 	</ContextMenu.Content>
 </ContextMenu.Root>

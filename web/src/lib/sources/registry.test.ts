@@ -13,6 +13,8 @@ describe('getSourceDefinition', () => {
 		expect(getSourceDefinition('x_search').rowHeight).toBe(POST_ROW_HEIGHT);
 		expect(getSourceDefinition('x_home').rowHeight).toBe(POST_ROW_HEIGHT);
 		expect(getSourceDefinition('github_activity').item).not.toBe(GenericItem);
+		expect(getSourceDefinition('github_activity').linkTo).toBeTypeOf('function');
+		expect(getSourceDefinition('x_search').linkTo).toBeUndefined();
 	});
 
 	it('falls back to the generic renderer and its row height', () => {

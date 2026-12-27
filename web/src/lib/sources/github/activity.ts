@@ -1,5 +1,5 @@
-// Validation and wording of what someone did on GitHub (`ActivityItem.svelte`), and which stars
-// share a header. Pure, so it is unit-tested.
+// Validation and wording of what someone did on GitHub (`ActivityItem.svelte`), what
+// its link is to and which stars share a header. Pure, so it is unit-tested.
 
 import type { GitHubAction } from '#lib/api/bindings/GitHubAction.ts';
 import type { FeedItem } from '#lib/api/types.ts';
@@ -140,6 +140,15 @@ export function shownActivity(payload: unknown): ShownActivity {
 		if (title) activity.subject = number === undefined ? { title } : { title, number };
 	}
 	return activity;
+}
+
+/** What an item's link is to, as the feed's context menu names it ("Copy repository link"). */
+export function linkTo(item: FeedItem): string {
+	const action = shownActivity(item.payload).action;
+	if (action === 'released') return 'release';
+	if (action?.startsWith('issue_')) return 'issue';
+	if (action?.startsWith('pull_request_')) return 'pull request';
+	return 'repository';
 }
 
 /** What the header over `count` stars says was done. */

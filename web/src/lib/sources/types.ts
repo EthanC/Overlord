@@ -92,6 +92,12 @@ export interface SourceDefinition<P = unknown> {
 	 * above one then previews that post (`kit/PostPreview.svelte`). It previews none without it.
 	 */
 	posts?: string;
+	/**
+	 * What an item's link is to ("repository"), for a source whose items are not posts: the
+	 * feed's context menu then says "Copy repository link", and offers no text to copy
+	 * (`widgets/feed/PostMenu.svelte`). Without it an item is a post, with a link and a text.
+	 */
+	linkTo?: (item: FeedItem) => string;
 }
 
 /** The `rowHeight` of a source that gives none: a short item of `GenericItem`'s. */

@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use super::{
     ProfileOutcome, XApi,
+    hashflags::Hashflags,
     post::{http, user},
     text::{TextContext, feed_text, with_emails},
     tweet::{Affiliation, TextLink, User, lenient, nullable},
@@ -61,8 +62,9 @@ struct Account {
     followers_count: Option<u64>,
 }
 
-/// The profile of the account `told` of, or `None` when it is of none.
-pub(super) fn profile(told: Value) -> Option<FeedProfile> {
+/// The profile of the account `told` of, or `None` when it is of none; the
+/// hashtags of its bio have their `hashflags`.
+pub(super) fn profile(told: Value, hashflags: &Hashflags) -> Option<FeedProfile> {
     let account: Account = serde_json::from_value(told).ok()?;
     if account.user.username.is_empty() {
         return None;
@@ -75,6 +77,7 @@ pub(super) fn profile(told: Value) -> Option<FeedProfile> {
         &account.raw_description,
         TextContext {
             links: &account.description_links,
+            hashflags: Some(hashflags),
             ..TextContext::default()
         },
     );
@@ -135,6 +138,10 @@ mod tests {
 
     /// An account as the bridge passes it on: `User.dict()` of twscrape, with
     /// the label.
+    fn profile(told: Value) -> Option<FeedProfile> {
+        super::profile(told, &Hashflags::default())
+    }
+
     fn told() -> Value {
         json!({
             "_type": "snscrape.modules.twitter.User",
@@ -207,6 +214,19 @@ mod tests {
                 "followers_url": "https://x.com/ada_byte/followers"
             })
         );
+    }
+
+    #[test]
+    fn a_hashtag_of_the_bio_has_its_hashflag() {
+        let flags = Hashflags::running(&["womenintech"]);
+        let bio = super::profile(told(), &flags).unwrap().bio;
+        let Some(crate::sources::FeedText::Rich(spans)) = bio else {
+            panic!("expected spans, got {bio:?}");
+        };
+        let last = spans.last().unwrap();
+        assert_eq!(last.text, "#WomenInTech");
+        assert!(last.icon.is_some());
+        assert_eq!(spans.iter().filter(|span| span.icon.is_some()).count(), 1);
     }
 
     #[test]

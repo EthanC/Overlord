@@ -6,7 +6,7 @@ import { isSafeImageUrl } from '#lib/sources/kit/gallery.ts';
 import { httpUrl } from '#lib/sources/kit/link.ts';
 import { clamp } from '#lib/sources/kit/note.ts';
 import { hueFor } from '#lib/sources/kit/post-context.ts';
-import { feedLine, type ShownSpan } from '#lib/sources/kit/rich-text.ts';
+import { feedLine, shownIcon, type ShownIcon, type ShownSpan } from '#lib/sources/kit/rich-text.ts';
 
 /** Most actions a row shows. Mirrors `MAX_LIST_ACTIONS` in `server/src/sources/list.rs`. */
 export const MAX_ACTIONS = 3;
@@ -68,6 +68,8 @@ export interface ShownRow {
 	id: string;
 	media?: ShownMedia;
 	title?: string;
+	/** A small picture after the title; none without one. */
+	titleIcon?: ShownIcon;
 	/** Where the title links to (`http(s)`); none without a title. */
 	url?: string;
 	/** One line of formatted text (`feedLine`). */
@@ -134,6 +136,8 @@ export function shownRow(value: unknown): ShownRow | undefined {
 	const row: ShownRow = { id: value.id, actions };
 	if (media) row.media = media;
 	if (title) row.title = title;
+	const titleIcon = title ? shownIcon(value.title_icon) : undefined;
+	if (titleIcon) row.titleIcon = titleIcon;
 	const url = title ? httpUrl(value.url) : undefined;
 	if (url) row.url = url;
 	if (description) row.description = description;

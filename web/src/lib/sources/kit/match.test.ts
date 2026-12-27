@@ -284,4 +284,20 @@ describe('markMatches', () => {
 		expect(markMatches(blocks, matcher)).toBe(blocks);
 		expect(markMatches([], matcher)).toEqual([]);
 	});
+
+	it('leaves the picture after a word on its last piece', () => {
+		const icon = { url: 'https://example.com/a.png' };
+		const pieces = (text: string, term: string) => {
+			const [block] = markMatches(feedText([{ text, icon }]), termMatcher([term])!);
+			return block?.type === 'paragraph' ? block.spans : [];
+		};
+		expect(pieces('go vols', 'go')).toEqual([
+			{ text: 'go', match: true },
+			{ text: ' vols', icon }
+		]);
+		expect(pieces('go vols', 'vols')).toEqual([
+			{ text: 'go ' },
+			{ text: 'vols', icon, match: true }
+		]);
+	});
 });

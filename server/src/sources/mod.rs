@@ -58,7 +58,7 @@ pub use post_context::{FeedReply, FeedRepost, FeedUser};
 pub use profile::{FeedProfile, MAX_HANDLE, ProfileResolver, Profiled, profile_handle};
 pub use quote::{FeedQuote, FeedQuoteKind, FeedQuoteUnavailable, MAX_QUOTE_TEXT, MAX_QUOTE_TITLE};
 pub use resolve::{MediaResolver, Resolved};
-pub use rich_text::{FeedBlock, FeedListItem, FeedSpan, FeedText};
+pub use rich_text::{FeedBlock, FeedIcon, FeedListItem, FeedSpan, FeedText};
 pub use schema::{ConfigField, FieldInput, SelectOption, TermsJoin};
 pub use stock::{
     FeedStock, MAX_STOCK_NAME, MAX_STOCK_POINTS, MAX_STOCK_SYMBOL, Quoted, StockQuote,

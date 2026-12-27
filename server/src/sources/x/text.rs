@@ -8,13 +8,14 @@
 //!   it and leads to the real page;
 //! - the `t.co` links in `hidden` are dropped;
 //! - leading `@handles` covered by the post's display range are dropped;
-//! - `@handles`, `#hashtags` and `$CASHTAGS` link to X;
+//! - `@handles`, `#hashtags` and `$CASHTAGS` link to X, a hashtag with its
+//!   hashflag, if it has one;
 //! - email addresses, which X leaves as text, become `mailto:` links.
 //!
 //! twscrape gives entities without their positions, so the text is scanned.
 
-use super::tweet::TextLink;
-use crate::sources::{FeedSpan, FeedText};
+use super::{hashflags::Hashflags, tweet::TextLink};
+use crate::sources::{FeedIcon, FeedSpan, FeedText};
 
 /// What [`feed_text`] reads besides the text itself.
 #[derive(Debug, Clone, Copy, Default)]
@@ -26,6 +27,8 @@ pub struct TextContext<'a> {
     /// Where X starts displaying the text, in code points; what precedes it in
     /// a reply are the handles it answers.
     pub display_start: usize,
+    /// The pictures X shows after some hashtags, where known.
+    pub hashflags: Option<&'a Hashflags>,
 }
 
 /// The text to show, or `None` when nothing is left of it.
@@ -88,6 +91,11 @@ pub fn feed_text(raw: &str, context: TextContext<'_>) -> Option<FeedText> {
             if let Some((name, url)) = entity {
                 let len = 1 + name.len();
                 out.link(&rest[..len], &url);
+                if c == '#'
+                    && let Some(icon) = context.hashflags.and_then(|flags| flags.icon(name))
+                {
+                    out.icon(icon);
+                }
                 previous = name.chars().next_back();
                 rest = &rest[len..];
                 continue;
@@ -169,6 +177,13 @@ impl Builder {
             self.spans.push(FeedSpan::new(text).link(url));
         } else {
             self.plain.push_str(text);
+        }
+    }
+
+    /// Shows `icon` after the link just added.
+    fn icon(&mut self, icon: FeedIcon) {
+        if let Some(span) = self.spans.last_mut() {
+            span.icon = Some(icon);
         }
     }
 
@@ -395,6 +410,30 @@ mod tests {
     }
 
     #[test]
+    fn a_hashtag_has_its_hashflag() {
+        let flags = Hashflags::running(&["GoVols", "嵐"]);
+        let context = TextContext {
+            hashflags: Some(&flags),
+            ..TextContext::default()
+        };
+        let Some(FeedText::Rich(spans)) = feed_text(
+            "GoVols #govols, #Rust @GoVols #嵐 $GoVols a#GoVols",
+            context,
+        ) else {
+            panic!("expected spans");
+        };
+        let with: Vec<&str> = spans
+            .iter()
+            .filter(|span| span.icon.is_some())
+            .map(|span| span.text.as_str())
+            .collect();
+        assert_eq!(with, ["#govols", "#嵐"]);
+        let icon = spans[1].icon.as_ref().unwrap();
+        assert_eq!(icon.url, "https://abs.twimg.com/hashflags/GoVols.png");
+        assert!(icon.until.is_some());
+    }
+
+    #[test]
     fn expands_links_and_hides_the_given_ones() {
         let links = [
             link(
@@ -411,7 +450,7 @@ mod tests {
         let context = TextContext {
             links: &links,
             hidden: &["https://t.co/quote", "https://t.co/media"],
-            display_start: 0,
+            ..TextContext::default()
         };
         assert_eq!(
             feed_text(

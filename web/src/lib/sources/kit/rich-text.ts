@@ -3,11 +3,21 @@
 // `server/src/sources/rich_text.rs`. Every form is read as blocks. Pure, so it is unit-tested.
 
 import type { FeedText, JsonValue } from '#lib/api/types.ts';
+import { isSafeImageUrl } from './gallery';
 import { isHttp } from './link';
 
 /** The marks a span can carry, in any mix. */
 export const MARKS = ['bold', 'italic', 'underline', 'strike', 'code'] as const;
 export type Mark = (typeof MARKS)[number];
+
+/**
+ * A small picture shown after a word (`FeedIcon`: the one X shows after a campaign's hashtag),
+ * and the moment it stops showing, in milliseconds.
+ */
+export interface ShownIcon {
+	url: string;
+	until?: number;
+}
 
 /**
  * A span ready to show: text that is not empty, the marks that are on, a link
@@ -22,6 +32,8 @@ export type ShownSpan = {
 	text: string;
 	link?: string;
 	time?: string;
+	/** Shown right after the text (`TextIcon.svelte`). */
+	icon?: ShownIcon;
 	match?: true;
 	mention?: string;
 } & {
@@ -57,9 +69,22 @@ const isSpanLink = (url: string) => isHttp(url) || MAILTO.test(url);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	!!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Whether `span` has neither marks nor a link, and states no time. */
+/**
+ * The picture of a `FeedIcon`, or `undefined` without one that is safe to show. An end that is no
+ * date is taken as passed: it was meant to have one.
+ */
+export function shownIcon(value: unknown): ShownIcon | undefined {
+	if (!isRecord(value) || typeof value.url !== 'string') return undefined;
+	const url = value.url.trim();
+	if (!url || !isSafeImageUrl(url)) return undefined;
+	if (value.until === undefined || value.until === null) return { url };
+	const until = typeof value.until === 'string' ? Date.parse(value.until) : Number.NaN;
+	return Number.isFinite(until) ? { url, until } : undefined;
+}
+
+/** Whether `span` has neither marks nor a link nor a picture, and states no time. */
 export const isPlain = (span: ShownSpan) =>
-	!span.link && !span.time && MARKS.every((mark) => !span[mark]);
+	!span.link && !span.time && !span.icon && MARKS.every((mark) => !span[mark]);
 
 /** The spans of a string or an array of `FeedSpan`s, as they are: empty and unknown ones dropped. */
 function rawSpans(value: unknown): ShownSpan[] {
@@ -74,13 +99,20 @@ function rawSpans(value: unknown): ShownSpan[] {
 		if (link && isSpanLink(link)) span.link = link;
 		const time = typeof entry.time === 'string' ? entry.time.trim() : '';
 		if (time && Number.isFinite(Date.parse(time))) span.time = time;
+		const icon = shownIcon(entry.icon);
+		if (icon) span.icon = icon;
 		spans.push(span);
 	}
 	return spans;
 }
 
 const sameFormat = (a: ShownSpan, b: ShownSpan) =>
-	a.link === b.link && a.time === b.time && MARKS.every((mark) => a[mark] === b[mark]);
+	a.link === b.link &&
+	a.time === b.time &&
+	// A picture ends its span: what follows it is another.
+	!a.icon &&
+	!b.icon &&
+	MARKS.every((mark) => a[mark] === b[mark]);
 
 /** `spans` with adjacent spans of the same format joined. */
 function joined(spans: ShownSpan[]): ShownSpan[] {
@@ -222,7 +254,11 @@ function fitSpans(spans: ShownSpan[], budget: Budget): { spans: ShownSpan[]; cut
 			budget.left -= chars.length;
 			continue;
 		}
-		if (budget.left > 0) out.push({ ...span, text: chars.slice(0, budget.left).join('') });
+		if (budget.left > 0) {
+			// Its picture goes with the whole word.
+			const { icon: _, ...rest } = span;
+			out.push({ ...rest, text: chars.slice(0, budget.left).join('') });
+		}
 		budget.left = 0;
 		const last = out.at(-1);
 		if (last && isPlain(last)) last.text += '…';
@@ -278,7 +314,8 @@ function fitBlocks(blocks: ShownBlock[], budget: Budget): { blocks: ShownBlock[]
  *
  * - A string, or an array of spans, is one paragraph. In spans, entries without text are
  *   dropped, marks other than `true` are off, a link that is neither `http(s)` nor an
- *   email address (`mailto:`) is none and so is a time that is no date.
+ *   email address (`mailto:`) is none and so is a time that is no date or a picture that is not
+ *   safe to show.
  * - An array whose entries have a `type` is blocks. Unknown types are dropped, and so are
  *   paragraphs and headings without text, lists without items, block quotes without blocks,
  *   lists and block quotes nested deeper than `MAX_NESTING` and code without text. A heading level is rounded into 1 to 6.

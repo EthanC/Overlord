@@ -134,7 +134,12 @@ function markRun(run: readonly ShownSpan[], pattern: RegExp): ShownSpan[] | unde
 		const piece = (to: number, match: boolean) => {
 			if (to <= at) return;
 			const text = span.text.slice(at - offset, to - offset);
-			out.push(match ? { ...span, text, match: true } : { ...span, text });
+			const { icon, ...rest } = span;
+			const cut: ShownSpan = { ...rest, text };
+			// The picture after a span is after its last piece.
+			if (icon && to === end) cut.icon = icon;
+			if (match) cut.match = true;
+			out.push(cut);
 			at = to;
 		};
 		// Every match that reaches into this span; one that goes on past it stays for the next.

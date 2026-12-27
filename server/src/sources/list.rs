@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::FeedText;
+use super::{FeedIcon, FeedText};
 
 /// Most items a list holds; a push with more keeps the first ones.
 pub const MAX_LIST_ITEMS: usize = 100;
@@ -43,6 +43,11 @@ pub struct ListItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub title: Option<String>,
+    /// A small picture after the title, as a [`FeedSpan`](super::FeedSpan) has
+    /// one; it stays when the title is cut short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub title_icon: Option<FeedIcon>,
     /// Where the title links to (it opens in a new tab): `http(s)`; the web app
     /// drops anything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,6 +116,7 @@ impl ListItem {
             id: id.into(),
             media: None,
             title: None,
+            title_icon: None,
             url: None,
             description: None,
             actions: Vec::new(),
@@ -119,6 +125,12 @@ impl ListItem {
 
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// Shows `icon` after the title.
+    pub fn title_icon(mut self, icon: FeedIcon) -> Self {
+        self.title_icon = Some(icon);
         self
     }
 

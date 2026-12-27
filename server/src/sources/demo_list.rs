@@ -14,7 +14,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use super::{
     FeedContext, FeedSpan, FeedText, ListAvatar, ListImage, ListItem, Source, SourceMeta,
     SourceOutput,
-    demo::{ARTICLES, AUTHORS, avatar, avatar_hue, picture_sized, profile_url},
+    demo::{ARTICLES, AUTHORS, avatar, avatar_hue, hashtag_icon, picture_sized, profile_url},
 };
 
 pub struct DemoListSource;
@@ -146,10 +146,12 @@ fn list(trends: &[Trend], now: DateTime<Utc>) -> Vec<ListItem> {
             match &trend.subject {
                 Subject::Topic(i) => {
                     let (topic, category) = TOPICS[*i];
-                    ListItem::new(format!("topic:{i}"))
+                    let mut item = ListItem::new(format!("topic:{i}"))
                         .title(format!("{rank}. {topic}"))
                         .description(format!("{category} · {count} posts"))
-                        .action("Search", search_url(topic))
+                        .action("Search", search_url(topic));
+                    item.title_icon = topic.strip_prefix('#').and_then(hashtag_icon);
+                    item
                 }
                 Subject::Person(i) => {
                     let (name, handle) = AUTHORS[*i];
@@ -285,6 +287,8 @@ mod tests {
         assert_eq!(items[0].title.as_deref(), Some("1. Ada Byte"));
         assert_eq!(items[0].description, Some("@adabyte · 3K mentions".into()));
         assert_eq!(items[2].description, Some("Technology · 10 posts".into()));
+        // `#RustLang` has a picture.
+        assert!(items[2].title_icon.is_some());
 
         let article = items[1].description.as_ref().unwrap();
         let FeedText::Rich(spans) = article else {

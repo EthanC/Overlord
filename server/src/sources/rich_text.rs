@@ -4,7 +4,8 @@
 //! - a plain string;
 //! - a list of [`FeedSpan`]s, runs of text that are each bold, italic,
 //!   underlined, struck through, inline code and/or a link, in any mix, and
-//!   may state a time ("6 hours ago"), told in full when pointed at;
+//!   may state a time ("6 hours ago"), told in full when pointed at, or have a
+//!   small picture after them (a hashtag's [`FeedIcon`]);
 //! - a list of [`FeedBlock`]s: paragraphs and headings of spans, bulleted and
 //!   numbered lists (whose items hold blocks, so lists nest), block quotes
 //!   (which hold blocks too) and code blocks.
@@ -107,6 +108,25 @@ pub struct FeedSpan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub time: Option<DateTime<Utc>>,
+    /// A small picture shown right after the text, as large as an emoji: what
+    /// a network adds to some hashtags.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub icon: Option<FeedIcon>,
+}
+
+/// A small picture that goes with a word, such as the one X shows after a
+/// campaign's hashtag. It is decoration: whoever cannot see it, or copies the
+/// text, gets the text alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FeedIcon {
+    /// `http(s)`, an image `data:` URL or a path on the server.
+    pub url: String,
+    /// When it stops showing, in stored items too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub until: Option<DateTime<Utc>>,
 }
 
 impl FeedText {
@@ -292,6 +312,27 @@ impl FeedSpan {
         self.time = Some(at);
         self
     }
+
+    /// Shows `icon` after the text.
+    pub fn icon(mut self, icon: FeedIcon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+}
+
+impl FeedIcon {
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            until: None,
+        }
+    }
+
+    /// Shows it no longer than until `at`.
+    pub fn until(mut self, at: DateTime<Utc>) -> Self {
+        self.until = Some(at);
+        self
+    }
 }
 
 impl From<&str> for FeedSpan {
@@ -354,6 +395,25 @@ mod tests {
         );
         assert_eq!(serde_json::from_value::<FeedText>(value).unwrap(), text);
         assert_eq!(text.to_plain(), "16 hours ago · News");
+    }
+
+    #[test]
+    fn a_span_has_a_picture_after_it() {
+        let ends = DateTime::from_timestamp(1_801_195_140, 0).unwrap();
+        let text = FeedText::rich([
+            FeedSpan::new("#a").icon(FeedIcon::new("https://example.com/a.png").until(ends)),
+            FeedSpan::new("#b").icon(FeedIcon::new("/b.png")),
+        ]);
+        let value = serde_json::to_value(&text).unwrap();
+        assert_eq!(
+            value,
+            json!([
+                {"text": "#a", "icon": {"url": "https://example.com/a.png", "until": "2027-01-29T03:59:00Z"}},
+                {"text": "#b", "icon": {"url": "/b.png"}}
+            ])
+        );
+        assert_eq!(serde_json::from_value::<FeedText>(value).unwrap(), text);
+        assert_eq!(text.to_plain(), "#a#b");
     }
 
     #[test]

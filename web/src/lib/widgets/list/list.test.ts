@@ -204,6 +204,19 @@ const pictureOf = (item: Record<string, unknown>) => {
 	return shown ? rowPicture(shown) : undefined;
 };
 
+describe('title icons', () => {
+	const icon = { url: 'https://example.com/a.png' };
+
+	it('go with a title, when they are safe to show', () => {
+		expect(shownRow({ id: 'a', title: '#a', title_icon: icon })?.titleIcon).toEqual(icon);
+		const none = [
+			{ id: 'a', title: '#a', title_icon: { url: 'javascript:alert(1)' } },
+			{ id: 'a', description: 'a', title_icon: icon }
+		];
+		for (const item of none) expect(shownRow(item)).not.toHaveProperty('titleIcon');
+	});
+});
+
 describe('rowPicture', () => {
 	const image = { type: 'image', src: 'https://example.com/a.png' };
 

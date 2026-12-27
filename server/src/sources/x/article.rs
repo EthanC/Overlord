@@ -8,23 +8,29 @@
 //! - consecutive `unordered-list-item`s or `ordered-list-item`s to a list;
 //! - `Bold`, `Italic`, `Underline`, `Strikethrough` and `Code` styles to marks;
 //! - `LINK` entities, and the addresses, hashtags and mentions X found in the
-//!   text, to links, and so are the email addresses in it;
+//!   text, to links, and so are the email addresses in it; a hashtag has its
+//!   hashflag;
 //! - a `MARKDOWN` entity (a fenced code block) to a code block.
 //!
 //! Pictures, dividers and embedded posts are left out: the article shows as a
 //! preview, its cover above its text.
 
 use super::{
+    hashflags::Hashflags,
     post::http,
     text::{emails, mailto, percent_encode},
     tweet::{ArticleBlock, ContentState},
 };
-use crate::sources::{FeedBlock, FeedListItem, FeedSpan, FeedText};
+use crate::sources::{FeedBlock, FeedIcon, FeedListItem, FeedSpan, FeedText};
 
 /// The article's text, from the start until it has run past `max_chars`
 /// characters (the block that runs past is kept whole, so whoever shows it
 /// knows to cut it short), or `None` when it has no text.
-pub fn article_text(state: &ContentState, max_chars: usize) -> Option<FeedText> {
+pub fn article_text(
+    state: &ContentState,
+    max_chars: usize,
+    hashflags: &Hashflags,
+) -> Option<FeedText> {
     let mut out = Builder::default();
     for block in &state.blocks {
         if out.chars > max_chars {
@@ -44,7 +50,7 @@ pub fn article_text(state: &ContentState, max_chars: usize) -> Option<FeedText> 
                 }
             }
             kind => {
-                let spans = spans(block, state);
+                let spans = spans(block, state, hashflags);
                 if spans.iter().all(|span| span.text.trim().is_empty()) {
                     continue;
                 }
@@ -175,10 +181,11 @@ struct Marks {
     strike: bool,
     code: bool,
     link: Option<String>,
+    icon: Option<FeedIcon>,
 }
 
 /// A block's text as spans: runs of characters with the same marks.
-fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
+fn spans(block: &ArticleBlock, state: &ContentState, hashflags: &Hashflags) -> Vec<FeedSpan> {
     let chars: Vec<char> = block.text.chars().collect();
     let mut marks = vec![Marks::default(); chars.len()];
     let mut mark = |from: usize, to: usize, set: &dyn Fn(&mut Marks)| {
@@ -204,12 +211,13 @@ fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
     let found = data
         .urls
         .iter()
-        .filter_map(|url| Some((url, address(&url.text)?)))
+        .filter_map(|url| Some((url, address(&url.text)?, None)))
         .chain(data.hashtags.iter().map(|tag| {
             let name = tag.text.trim_start_matches('#');
             (
                 tag,
                 format!("https://x.com/hashtag/{}", percent_encode(name)),
+                hashflags.icon(name),
             )
         }))
         .chain(data.mentions.iter().filter_map(|mention| {
@@ -218,18 +226,20 @@ fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
                 && handle
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_');
-            valid.then(|| (mention, format!("https://x.com/{handle}")))
+            valid.then(|| (mention, format!("https://x.com/{handle}"), None))
         }));
-    for (range, url) in found {
+    for (range, url, icon) in found {
         mark(range.from_index, range.to_index, &|m: &mut Marks| {
-            m.link = Some(url.clone())
+            m.link = Some(url.clone());
+            m.icon = icon.clone();
         });
     }
     // An address over the domain X may have found in it.
     for (start, address) in emails(&block.text) {
         let from = block.text[..start].chars().count();
         mark(from, from + address.len(), &|m: &mut Marks| {
-            m.link = Some(mailto(address))
+            m.link = Some(mailto(address));
+            m.icon = None;
         });
     }
     for range in &block.entity_ranges {
@@ -245,7 +255,10 @@ fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
         mark(
             range.offset,
             range.offset + range.length,
-            &|m: &mut Marks| m.link = Some(url.clone()),
+            &|m: &mut Marks| {
+                m.link = Some(url.clone());
+                m.icon = None;
+            },
         );
     }
 
@@ -254,6 +267,12 @@ fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
         match out.last_mut() {
             Some((text, last)) if *last == marks => text.push(c),
             _ => out.push((c.to_string(), marks)),
+        }
+    }
+    // A hashtag set in more than one style has its picture once, at its end.
+    for index in 1..out.len() {
+        if out[index].1.link == out[index - 1].1.link {
+            out[index - 1].1.icon = None;
         }
     }
     out.into_iter()
@@ -265,6 +284,7 @@ fn spans(block: &ArticleBlock, state: &ContentState) -> Vec<FeedSpan> {
             span.strike = marks.strike;
             span.code = marks.code;
             span.link = marks.link;
+            span.icon = marks.icon;
             span
         })
         .collect()
@@ -291,7 +311,44 @@ mod tests {
     }
 
     fn text(value: serde_json::Value) -> serde_json::Value {
-        serde_json::to_value(article_text(&state(value), 1000)).unwrap()
+        serde_json::to_value(article_text(&state(value), 1000, &Hashflags::default())).unwrap()
+    }
+
+    #[test]
+    fn a_hashtag_has_its_hashflag_once() {
+        let state = state(json!({
+            "blocks": [{
+                "type": "unstyled",
+                "text": "Go #GoVols and #Rust",
+                "inlineStyleRanges": [{"offset": 0, "length": 5, "style": "Bold"}],
+                "data": {"hashtags": [
+                    {"fromIndex": 3, "toIndex": 10, "text": "GoVols"},
+                    {"fromIndex": 15, "toIndex": 20, "text": "Rust"}
+                ]}
+            }],
+            "entityMap": {}
+        }));
+        let text = article_text(&state, 1000, &Hashflags::running(&["GoVols"]));
+        let Some(FeedText::Blocks(blocks)) = text else {
+            panic!("expected blocks, got {text:?}");
+        };
+        let FeedBlock::Paragraph { spans } = &blocks[0] else {
+            panic!("expected a paragraph");
+        };
+        let shown: Vec<(&str, bool)> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.icon.is_some()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Go ", false),
+                ("#G", false),
+                ("oVols", true),
+                (" and ", false),
+                ("#Rust", false)
+            ]
+        );
     }
 
     #[test]
@@ -418,7 +475,8 @@ mod tests {
             .map(|i| json!({"type": "unstyled", "text": format!("{i}{}", "x".repeat(99))}))
             .collect();
         let state = state(json!({ "blocks": blocks }));
-        let Some(FeedText::Blocks(blocks)) = article_text(&state, 250) else {
+        let Some(FeedText::Blocks(blocks)) = article_text(&state, 250, &Hashflags::default())
+        else {
             panic!("expected blocks");
         };
         // 300 characters: the third block runs past 250 and is kept whole.
@@ -427,7 +485,10 @@ mod tests {
 
     #[test]
     fn nothing_to_show_is_none() {
-        assert_eq!(article_text(&ContentState::default(), 1000), None);
+        assert_eq!(
+            article_text(&ContentState::default(), 1000, &Hashflags::default()),
+            None
+        );
         let only_media = state(json!({
             "blocks": [
                 {"type": "unstyled", "text": ""},
@@ -435,7 +496,7 @@ mod tests {
             ],
             "entityMap": {"0": {"type": "DIVIDER", "data": {}}}
         }));
-        assert_eq!(article_text(&only_media, 1000), None);
+        assert_eq!(article_text(&only_media, 1000, &Hashflags::default()), None);
     }
 
     #[test]

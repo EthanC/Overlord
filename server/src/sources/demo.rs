@@ -51,7 +51,7 @@ use ts_rs::TS;
 
 use super::{
     FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedDisclosure,
-    FeedDisclosureKind, FeedImage, FeedLinkPreview, FeedListItem, FeedMedia, FeedNote,
+    FeedDisclosureKind, FeedIcon, FeedImage, FeedLinkPreview, FeedListItem, FeedMedia, FeedNote,
     FeedNoteTone, FeedPoll, FeedPollOption, FeedPost, FeedProfile, FeedQuote, FeedQuoteKind,
     FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText, FeedTranslation,
     FeedUser, FeedVideo, MAX_MEDIA, NewItem, PostResolver, Posted, ProfileResolver, Profiled,
@@ -650,6 +650,50 @@ fn mention(author: usize, text: FeedText) -> FeedText {
     let end = words(fastrand::usize(2..=5)).to_lowercase();
     spans.push(FeedSpan::new(format!(" {end}. ")));
     spans.extend(rest);
+    FeedText::rich(spans)
+}
+
+/// The demo hashtags that have a picture after them, and its hue.
+pub(super) const FLAGGED: &[(&str, u16)] = &[("RustLang", 18), ("ShipItFriday", 210)];
+
+/// The picture of the [`FLAGGED`] hashtag `tag` (without its `#`), if it is
+/// one: its first letter on a disc, as an SVG data URL.
+pub(super) fn hashtag_icon(tag: &str) -> Option<FeedIcon> {
+    let (tag, hue) = FLAGGED.iter().find(|(name, _)| *name == tag)?;
+    let letter = tag.chars().next()?;
+    Some(FeedIcon::new(svg_data_url(&format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'>\
+         <circle cx='36' cy='36' r='34' fill='hsl({hue},75%,42%)'/>\
+         <text x='36' y='38' text-anchor='middle' dominant-baseline='middle' \
+         font-family='sans-serif' font-size='44' font-weight='600' fill='white'>{letter}</text></svg>"
+    ))))
+}
+
+/// The hashtag `tag` (without its `#`): a link to its page, with its picture
+/// if it has one.
+fn hashtag_span(tag: &str) -> FeedSpan {
+    let mut span =
+        FeedSpan::new(format!("#{tag}")).link(format!("https://example.com/hashtag/{tag}"));
+    span.icon = hashtag_icon(tag);
+    span
+}
+
+/// `text`, which about one time in eight ends with a hashtag: a [`FLAGGED`]
+/// one, or one without a picture. Text in blocks is left as it is.
+fn hashtag(text: FeedText) -> FeedText {
+    if fastrand::u8(..8) != 0 {
+        return text;
+    }
+    let mut spans = match text {
+        FeedText::Plain(text) => vec![FeedSpan::new(text)],
+        FeedText::Rich(spans) => spans,
+        FeedText::Blocks(_) => return text,
+    };
+    let tag = FLAGGED
+        .get(fastrand::usize(..=FLAGGED.len()))
+        .map_or("LoremIpsum", |(tag, _)| *tag);
+    spans.push(" ".into());
+    spans.push(hashtag_span(tag));
     FeedText::rich(spans)
 }
 
@@ -1442,7 +1486,7 @@ fn quoted_post(authors: &[usize], published_at: DateTime<Utc>) -> Option<(usize,
         .url(url);
     let written = |quote: FeedQuote| match foreign() {
         Some((text, translation)) => quote.text(text).translation(translation),
-        None => quote.text(mention(author, body())),
+        None => quote.text(mention(author, hashtag(body()))),
     };
     let quote = match fastrand::u8(..10) {
         0..=5 => written(quote),
@@ -1644,6 +1688,8 @@ enum Bio {
     Text(&'static str),
     /// The handle of another author.
     Mention(&'static str),
+    /// A hashtag, without its `#`.
+    Hashtag(&'static str),
     /// A link: its text, and where it leads.
     Link(&'static str, &'static str),
 }
@@ -1656,6 +1702,8 @@ const TOLD: &[Told] = &[
         bio: &[
             Bio::Text("Writes the first program for every machine. Notes at "),
             Bio::Link("example.com/notes", "https://example.com/notes"),
+            Bio::Text(" "),
+            Bio::Hashtag("RustLang"),
         ],
         location: Some("London"),
         joined: (2009, 12),
@@ -1802,6 +1850,7 @@ fn profile_of(handle: &str) -> Option<FeedProfile> {
         .map(|run| match run {
             Bio::Text(text) => FeedSpan::new(*text),
             Bio::Mention(handle) => handle_span(handle),
+            Bio::Hashtag(tag) => hashtag_span(tag),
             Bio::Link(text, url) => FeedSpan::new(*text).link(*url),
         })
         .collect();
@@ -1892,7 +1941,7 @@ fn parent_post(url: &str) -> Option<FeedPost> {
         if post.media.is_empty() || fastrand::u8(..4) != 0 {
             (post.body, post.translation) = match foreign() {
                 Some((text, translation)) => (Some(text), Some(translation)),
-                None => (Some(mention(author, body())), None),
+                None => (Some(mention(author, hashtag(body()))), None),
             };
         }
         post
@@ -1971,7 +2020,8 @@ fn generate_after(
         Vec::new()
     };
     // About one post with a gallery in four is media-only: it has no text.
-    let mut body = (media.is_empty() || fastrand::u8(..4) != 0).then(|| mention(author, body()));
+    let mut body =
+        (media.is_empty() || fastrand::u8(..4) != 0).then(|| mention(author, hashtag(body())));
     // About one post with text in ten is in another language, and translated.
     let mut translation = None;
     if body.is_some()
@@ -2706,6 +2756,27 @@ mod tests {
         // A text in blocks is left as it is.
         let blocks = FeedText::blocks([FeedBlock::code("ls", None)]);
         assert!((0..50).all(|_| mention(2, blocks.clone()) == blocks));
+    }
+
+    #[test]
+    fn some_texts_end_with_a_hashtag_that_may_have_a_picture() {
+        let tags: Vec<FeedSpan> = (0..2000)
+            .filter_map(|_| match hashtag("Lorem ipsum.".into()) {
+                FeedText::Rich(mut spans) => spans.pop(),
+                _ => None,
+            })
+            .collect();
+        assert!((150..370).contains(&tags.len()), "{} of 2000", tags.len());
+        assert!(tags.iter().any(|tag| tag.icon.is_none()));
+        for (name, _) in FLAGGED {
+            let tag = tags.iter().find(|tag| tag.text[1..] == **name).unwrap();
+            let svg = &tag.icon.as_ref().unwrap().url;
+            assert!(svg.starts_with("data:image/svg+xml,"));
+            assert!(!svg.contains(['<', '>', '#', '"', ' ']), "{svg}");
+        }
+        // One bio has one too.
+        let bio = profile_of("adabyte").unwrap().bio;
+        assert!(matches!(bio, Some(FeedText::Rich(spans)) if spans.last().unwrap().icon.is_some()));
     }
 
     #[test]

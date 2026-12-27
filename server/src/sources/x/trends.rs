@@ -23,14 +23,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     RATE_LIMITED, TrendsOutcome, TrendsRequest, XApi,
+    hashflags::Hashflags,
     image::original,
     pace::{AUTO, AUTO_HELP, Schedule},
     places::PLACES,
     tweet::{lenient, nullable},
 };
 use crate::sources::{
-    ConfigField, FeedContext, FeedSpan, FeedText, ListImage, ListItem, Source, SourceMeta,
-    SourceOutput,
+    ConfigField, FeedContext, FeedIcon, FeedSpan, FeedText, ListImage, ListItem, Source,
+    SourceMeta, SourceOutput,
 };
 
 /// Related topics named in a ranked trend's description.
@@ -146,6 +147,9 @@ pub struct Trend {
     /// How many posts a place's trend has (`1.1/trends/place.json`), if X
     /// says.
     pub tweet_volume: Option<u64>,
+    /// The hashflag of a trend that is a hashtag ([`Trend::attach_hashflags`]).
+    #[serde(skip)]
+    pub icon: Option<FeedIcon>,
 }
 
 /// Where a trend leads in X's app: `twitter://search/?query=...` or
@@ -172,6 +176,9 @@ pub struct TrendMetadata {
 pub struct GroupedTrend {
     #[serde(deserialize_with = "nullable")]
     pub name: String,
+    /// The hashflag of a topic that is a hashtag ([`Trend::attach_hashflags`]).
+    #[serde(skip)]
+    pub icon: Option<FeedIcon>,
 }
 
 /// A story's context line: "16 hours ago · News · 78K posts".
@@ -271,6 +278,15 @@ fn context(line: &str, made: Option<DateTime<Utc>>) -> FeedText {
 }
 
 impl Trend {
+    /// Gives the trend, and the topics trending with it, the hashflags of
+    /// those that are hashtags.
+    pub fn attach_hashflags(&mut self, hashflags: &Hashflags) {
+        self.icon = hashflags.named(&self.name);
+        for topic in &mut self.grouped_trends {
+            topic.icon = hashflags.named(&topic.name);
+        }
+    }
+
     fn target(&self) -> Target {
         Target::of(self.trend_url.as_ref(), &self.name)
     }
@@ -296,11 +312,11 @@ impl Trend {
             parts.push(posts(volume));
         }
 
-        let grouped: Vec<&str> = self
+        let grouped: Vec<(&str, &GroupedTrend)> = self
             .grouped_trends
             .iter()
-            .map(|trend| trend.name.trim())
-            .filter(|name| !name.is_empty())
+            .map(|trend| (trend.name.trim(), trend))
+            .filter(|(name, _)| !name.is_empty())
             .take(MAX_GROUPED)
             .collect();
         if grouped.is_empty() {
@@ -315,11 +331,13 @@ impl Trend {
 
         parts.push("Trending with ".to_owned());
         let mut spans = vec![FeedSpan::new(parts.join(SEPARATOR))];
-        for (index, name) in grouped.into_iter().enumerate() {
+        for (index, (name, topic)) in grouped.into_iter().enumerate() {
             if index > 0 {
                 spans.push(", ".into());
             }
-            spans.push(FeedSpan::new(name).link(search_url(name)));
+            let mut span = FeedSpan::new(name).link(search_url(name));
+            span.icon = topic.icon.clone();
+            spans.push(span);
         }
         Some(FeedText::rich(spans))
     }
@@ -386,6 +404,7 @@ fn list(trends: &[Trend], now: DateTime<Utc>) -> Vec<ListItem> {
                     None => name.to_owned(),
                 })
                 .url(target.url());
+            item.title_icon = trend.icon.clone();
             if let Some(description) = trend.description(target.made(now)) {
                 item = item.description(description);
             }
@@ -573,6 +592,29 @@ mod tests {
         );
         // Without one it is plain text.
         assert_eq!(items[3].description, Some("Sports · Trending".into()));
+    }
+
+    #[test]
+    fn hashtags_have_their_hashflags() {
+        let mut trend: Trend = serde_json::from_value(json!({
+            "name": "#GoVols",
+            "rank": 1,
+            "grouped_trends": [{"name": "#GoPackGo"}, {"name": "GoVols"}, {"name": "#govols"}]
+        }))
+        .unwrap();
+        trend.attach_hashflags(&Hashflags::running(&["GoVols"]));
+        let items = list(&[trend], now());
+        assert_eq!(items[0].title.as_deref(), Some("1. #GoVols"));
+        assert!(items[0].title_icon.is_some());
+        let Some(FeedText::Rich(spans)) = &items[0].description else {
+            panic!("expected spans");
+        };
+        let with: Vec<&str> = spans
+            .iter()
+            .filter(|span| span.icon.is_some())
+            .map(|span| span.text.as_str())
+            .collect();
+        assert_eq!(with, ["#govols"]);
     }
 
     #[test]

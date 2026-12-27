@@ -22,6 +22,7 @@
 	import { listStore } from '#lib/feeds/list.svelte.ts';
 	import Avatar from '#lib/sources/kit/Avatar.svelte';
 	import RichSpans from '#lib/sources/kit/RichSpans.svelte';
+	import TextIcon from '#lib/sources/kit/TextIcon.svelte';
 	import { mediaViewer } from '#lib/sources/kit/viewer.svelte.ts';
 	import LiveBody from '../LiveBody.svelte';
 	import { keepLive } from '../status.svelte';
@@ -105,18 +106,24 @@
 									{#if row.title}
 										<!-- Underlined on hover like a post's display name: at the default offset, since
 												the title's own (4px) falls below its clipped line. -->
-										<Item.Title class="block w-full min-w-0 truncate">
-											{#if row.url}
-												<a
-													href={row.url}
-													target="_blank"
-													rel="noopener noreferrer"
-													class="rounded-sm underline-offset-auto hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-												>
+										<Item.Title class="line-clamp-none flex w-full min-w-0 items-center gap-0">
+											<span class="min-w-0 truncate">
+												{#if row.url}
+													<a
+														href={row.url}
+														target="_blank"
+														rel="noopener noreferrer"
+														class="rounded-sm underline-offset-auto hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+													>
+														<EmojiText text={row.title} />
+													</a>
+												{:else}
 													<EmojiText text={row.title} />
-												</a>
-											{:else}
-												<EmojiText text={row.title} />
+												{/if}
+											</span>
+											<!-- Outside the clipped line, so it stays when that is cut short. -->
+											{#if row.titleIcon}
+												<TextIcon icon={row.titleIcon} class="shrink-0" />
 											{/if}
 										</Item.Title>
 									{/if}

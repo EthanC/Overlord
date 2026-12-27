@@ -248,6 +248,7 @@ fn text(tweet: &Tweet, hidden: &[&str]) -> Option<FeedText> {
             links: &tweet.links,
             hidden,
             display_start,
+            hashflags: Some(&tweet.hashflags),
         },
     )
 }
@@ -291,6 +292,7 @@ fn translation(
             // X translates the text it displays: the handles a reply starts
             // with are not in it, and the ones it keeps are the text's own.
             display_start: 0,
+            hashflags: Some(&tweet.hashflags),
         },
     )?;
     if &text == original {
@@ -621,7 +623,7 @@ fn article(tweet: &Tweet) -> Option<FeedQuote> {
     let text = article
         .content_state
         .as_ref()
-        .and_then(|state| article_text(state, MAX_QUOTE_TEXT))
+        .and_then(|state| article_text(state, MAX_QUOTE_TEXT, &tweet.hashflags))
         .or_else(|| filled(&article.preview_text).map(with_emails));
     let cover = article.cover_media.as_ref().and_then(|cover| {
         let info = &cover.media_info;

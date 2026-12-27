@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.25 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
+**Version:** 0.26 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -668,6 +668,21 @@ the maker's words: "Add support for users tagged in media within the feed widget
 | Its drawing *(proposed)* | One line in `meta`, `muted-foreground`, after a 12 px icon (lucide's `user-round`, `users-round` for several), the names a comma apart. A name underlines when pointed at. No box, no fill |
 | Motion | None |
 
+### Hashflags
+
+A hashtag that X gives a small picture while a campaign runs shows it. **Decided** in kind,
+2026-12-26, in the maker's words: "Add support for X hashflags (aka hashtag emoji) within post
+bodies", "Confirmed, no toggle", "Hashflag should only appear while the campaign is active",
+"Support in bios, articles, and trend lists".
+
+| | Rule |
+|---|---|
+| What shows | The source's own picture, in its own colours, right after the hashtag. Overlord picks none |
+| Where | In a post's text and translation, a quoted or parent post, a profile's bio, an article, and a list row's title and description |
+| When | While the campaign runs, in a post read earlier too |
+| Its drawing *(proposed)* | As large as an emoji (1.2em) and set like one, inside the hashtag's link and never on another line than its end. No tooltip, box or fill. After a list row's title it stays when the title is cut short |
+| Motion | None: X's animations are left out |
+
 ### Stock cards
 
 A post that names a traded asset by its cashtag shows the asset as its source's own client
@@ -1297,5 +1312,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.23 | 2026-12-25 | The numbers of a profile preview's Following and Followers link to those pages (**decided**: the maker's words are under "Profile previews"). |
 | 0.24 | 2026-12-25 | Resting on an organization's badge beside a member's name previews the organization's profile (**decided**: the maker's words are under "Profile previews"). |
 | 0.25 | 2026-12-26 | An organization's badge links to the organization's account, beside the author's own link rather than in it (**decided**). |
+| 0.26 | 2026-12-26 | A hashtag shows the picture X gives it while its campaign runs (**decided** in kind: the maker's words are under "Hashflags"). The drawing is *proposed*. |
 
 **Sign-off:** none yet.

@@ -178,6 +178,11 @@ MAX_HANDLE = 15
 # X's operation for a post by its id (`tweet_details_raw`), which names its
 # queue: the posts that quoted posts quote are asked for on it, too.
 POST_QUEUE = "TweetDetail"
+# X's hashflags (the pictures its client shows after some hashtags while a
+# campaign runs), which it sends with no post: the list its web client reads.
+# twscrape has no operation for it; the queue is Overlord's name for it.
+HASHFLAGS_QUEUE = "Hashflags"
+HASHFLAGS_URL = "https://x.com/i/api/1.1/hashflags.json"
 # The most digits of a post's id: a 64-bit number.
 MAX_ID_DIGITS = 20
 
@@ -600,6 +605,26 @@ async def post(args: str) -> str:
         reply["affiliations"] = {kept["author"]: kept["label"]} if kept["label"] else {}
         reply["polls"] = {id: kept["poll"]} if kept["poll"] else {}
     return json.dumps(reply, default=_json_default)
+
+
+async def hashflags(args: str) -> str:
+    """X's hashflags that show now: `{"hashflags": [...]}`, each as X gives it
+    (a `hashtag`, its `asset_url`, and when its campaign starts and ends). One
+    request. An answer that is no list is an error, of this alone: it does not
+    go through twscrape's `QueueClient.get`, which would take the account out
+    of use for a refusal."""
+    from twscrape.queue_client import QueueClient
+
+    async with _lock:
+        queue = QueueClient(_api.pool, HASHFLAGS_QUEUE, _api.debug, proxy=_api.proxy)
+        async with queue as client:
+            reply = await client.ctx.clt.request("GET", HASHFLAGS_URL)
+    if reply.status_code != 200:
+        raise RuntimeError(f"X answered {reply.status_code}")
+    found = reply.json()
+    if not isinstance(found, list):
+        raise RuntimeError("X answered with no list")
+    return json.dumps({"hashflags": found})
 
 
 async def trends(args: str) -> str:

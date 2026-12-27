@@ -338,6 +338,50 @@ describe('feedText', () => {
 	});
 });
 
+/** The spans of a text that is one paragraph. */
+const spans = (value: unknown, max?: number) => {
+	const [block] = feedText(value as never, max);
+	return block?.type === 'paragraph' ? block.spans : [];
+};
+
+describe('icons', () => {
+	const icon = { url: 'https://example.com/a.png' };
+	const tag = (more: object = {}) => ({ text: '#a', link: 'https://example.com/a', icon, ...more });
+
+	it('are read with their end, and dropped when they are not safe to show', () => {
+		const until = '2027-01-28T23:59:00Z';
+		expect(spans([tag({ icon: { ...icon, until } })])[0]?.icon).toEqual({
+			...icon,
+			until: Date.parse(until)
+		});
+		expect(spans([tag()])[0]?.icon).toEqual(icon);
+		const odd = [
+			{ url: 'javascript:alert(1)' },
+			{ url: ' ' },
+			{ url: 7 },
+			{ ...icon, until: 'soon' },
+			{ ...icon, until: 7 },
+			'x',
+			null
+		];
+		for (const value of odd) expect(spans([tag({ icon: value })])[0]).not.toHaveProperty('icon');
+	});
+
+	it('are never joined with what follows', () => {
+		expect(spans([tag(), tag()])).toHaveLength(2);
+		expect(spans([{ text: 'a', icon }, { text: 'b' }])).toHaveLength(2);
+	});
+
+	it('go with the whole word when the text is cut', () => {
+		const long = [tag({ text: '#hashtag' }), { text: ' and more' }];
+		expect(spans(long, 5)).toEqual([
+			{ text: '#has', link: 'https://example.com/a' },
+			{ text: '…' }
+		]);
+		expect(spans(long, 9)[0]).toEqual({ ...tag({ text: '#hashtag' }) });
+	});
+});
+
 describe('plainText', () => {
 	it('puts blocks and items on lines of their own', () => {
 		expect(

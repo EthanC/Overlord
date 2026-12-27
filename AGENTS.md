@@ -150,7 +150,8 @@ server/                      Rust crate `overlord` (lib + bin)
                              stock.rs (the asset a cashtag names, and what X says it trades at),
                              profile.rs (an account as a profile preview shows it), parent.rs (a
                              post as a parent post preview shows it), kept.rs (X's answers to what
-                             cards ask, kept for a while)
+                             cards ask, kept for a while), hashflags.rs (the pictures X shows
+                             after some hashtags)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -772,14 +773,18 @@ Rules for source authors:
     address alone, which the browser handles), in any mix: one span can be
     bold, italic and a link at once. A span may also state a `time`: the moment its text
     names ("6 hours ago", "Yesterday"). The web app shows the text as it is and tells the date
-    and time in a tooltip, as a post's timestamp does;
+    and time in a tooltip, as a post's timestamp does. And it may have an `icon` (a `FeedIcon`:
+    a `url` and, optionally, the moment `until` which it shows): a small picture right after its
+    text, such as the one X shows after a campaign's hashtag. It is decoration, so the text
+    must say everything without it;
   - a list of `FeedBlock`s, tagged by `type`: `paragraph` and `heading` (`level` 1 to 6) hold
     spans, `list` (bulleted, or numbered with `ordered` and an optional `start`) holds items
     that are each a list of blocks (so lists nest), `blockquote` holds blocks too, and `code` is
     a code block (`text`, optional `language` label).
 
   Build it with `FeedText::rich(["Read ".into(), FeedSpan::new("docs").bold().italic().link(..)])`
-  (a time with `FeedSpan::new("6 hours ago").time(at)`)
+  (a time with `FeedSpan::new("6 hours ago").time(at)`, a picture with
+  `.icon(FeedIcon::new(url).until(at))`)
   or `FeedText::blocks([FeedBlock::heading(2, [..]), FeedBlock::paragraph([..]),
   FeedBlock::bullets(["one", "two"]), FeedBlock::numbered(1, [..]), FeedBlock::blockquote([..]),
   FeedBlock::code(text, Some("rust"))])`
@@ -1151,7 +1156,8 @@ one.
    the list may have changed. Each item has an `id` (stable for the same upstream thing and
    unique in the list, so a row keeps its identity while the list is reordered) and, all
    optional, `media` (a round `ListAvatar`: a `name` for its initials, a picture `src` and a
-   `hue`; or a square `ListImage`: `src`, `alt`), a `title` (one line), a `url` (`http(s)`: the
+   `hue`; or a square `ListImage`: `src`, `alt`), a `title` (one line), a `title_icon` (a `FeedIcon`, as a
+   `FeedSpan` has one, after the title), a `url` (`http(s)`: the
    title links to it, in a new tab), a `description` (two lines; a `FeedText`: plain text,
    or spans whose links open in a new tab, as `x_trends` links related topics, and whose
    `time` tells a date when pointed at, as `x_trends` gives a story's age) and `actions`
@@ -1341,7 +1347,12 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   and does not wait for the lock. `post({id})` returns the post
   with that id in a reply like `search`'s: `"tweets"` holds it alone, or nothing when X shows
   none, beside its `"translations"`, its author's `"affiliations"` and its `"polls"`. It is looked up as the posts that quoted posts quote are (`_look_up`, `TweetDetail`) and shares their memory of a day, but one
-  not to be had is asked for again, and so is a translation X can make and did not send; or `rate_limited` and `unauthorized`. The id must be digits. One lock serializes searches, home timelines, trends and these, since one account serves one request
+  not to be had is asked for again, and so is a translation X can make and did not send; or `rate_limited` and `unauthorized`. The id must be digits. `hashflags({})` returns
+  `{"hashflags": [...]}`: X's list of the hashtags that have a picture now, each with its
+  `asset_url` and when its campaign starts and ends, as X gives them (`1.1/hashflags.json`, one
+  request, about 500 of them in 124 KB when measured on 2026-12-26; X names none in a post). It goes past
+  twscrape's `QueueClient.get`, as translations do, so a refusal is an error and never takes the
+  account out of use. One lock serializes searches, home timelines, trends and these, since one account serves one request
   at a time. `trends({category, place})` returns `{"status": "ok", "trends": [...]}` in X's
   order, as X gives them (not twscrape's `Trend` model, which drops a story's picture and
   context line): with a `place` (a WOEID), that place's top trends from
@@ -1669,6 +1680,19 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   (`POST_KEPT`, 500 posts at most, "no such post" too). Nested quoted posts are looked up on the
   same queue, so previews can use up what those need for a window; what the feeds poll on is
   counted apart. Past the limit the route answers 503 until it resets.
+- **Hashflags** (`x/hashflags.rs`). X shows a small picture after some hashtags while a
+  campaign runs (a team's logo after `#GoVols`). `Hashflags` is X's list, by hashtag in any
+  case; `icon(tag)` is the picture while the campaign runs, as a `FeedIcon` with the
+  campaign's end as `until`, so a stored post stops showing it then. It goes on the hashtag's
+  span in a post's text and translation, in a quoted, reposted or parent post, in a bio
+  (`x/text.rs`) and in an article (`x/article.rs`: where formatting splits a hashtag, on its
+  last piece), and in trends on a title that is a hashtag (`title_icon`) and on the topics a
+  description names. `TwscrapeApi::refresh_hashflags` reads the list before a search, a home
+  timeline or trends are read, unless the one held is fresh: 30 minutes (`HASHFLAGS_KEPT`, the
+  `max-age` X gives it). A failed read costs the pictures alone: it is logged, the list held
+  stays and X is asked again after 5 minutes (`HASHFLAGS_RETRY`). Profiles and parent posts,
+  which a reader waits for, use the list held and ask for none. Posts stored before gain a picture only when they
+  are read again. X's animations when a post with one is liked are left out.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
@@ -2154,7 +2178,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   initials without a picture) or square picture (`list/ListImage.svelte`: a button, "View
   picture of …", `cursor-zoom-in`, that opens it in the media viewer; an `image-off` icon and
   no button if it fails to load), a
-  title (one line; with the item's `url` a link that opens in a new tab, underlined on hover),
+  title (one line; with the item's `url` a link that opens in a new tab, underlined on hover) with its small picture after it, if it has one
+  (`titleIcon`, a `TextIcon` outside the clipped text, so it stays when a long title is cut),
   a description (two lines of `RichSpans`: text with links, and an age that tells its date
   and time in a tooltip, where the source gave its time) and actions (outline buttons,
   links that open in a new tab, at most three). `shownRows` (`list.ts`) skips items without an id or anything
@@ -2459,11 +2484,16 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   description alike. A span that states a time (`time`)
   is a `<time datetime>` in a `SimpleTooltip` that tells the date and time (`formatDateTime`,
   as a post's timestamp does); it looks like the text around it and is no tab stop, and a
-  link goes around it. Its template has whitespace
+  link goes around it. A span with a picture (`icon`) has it after its text, inside its link
+  (`kit/TextIcon.svelte`: 1.2em, like an emoji, `alt=""`), in one unbroken piece with the text's
+  last character, so the two are never on different lines while a long hashtag still wraps. It
+  goes when the shared clock reaches its `until`, and for good once it fails to load. A search
+  highlight that cuts the span leaves it on the last piece, and a text cut inside the span
+  drops it. The template has whitespace
   only at the edges of blocks and tags, which Svelte drops: between two it would show between spans. `feedText` (`kit/rich-text.ts`)
   reads a string or spans as one paragraph and an array whose entries have a `type` as blocks;
   it drops empty spans and blocks, unknown block types, marks that are not `true`,
-  links that are neither `http(s)` nor `mailto:` and an address alone, a `time` that is no date and lists and block quotes nested deeper than `MAX_NESTING` (4, counted
+  links that are neither `http(s)` nor `mailto:` and an address alone, a `time` that is no date, an `icon` whose address is unsafe or whose end is no date (`shownIcon`) and lists and block quotes nested deeper than `MAX_NESTING` (4, counted
   together), rounds heading levels into 1 to 6, joins adjacent spans of the same format, trims
   each paragraph, heading and item (code keeps its indentation) and can cut the whole to a
   length (quoted posts: `MAX_QUOTE_TEXT`), ending it with an ellipsis where it overruns.
@@ -3015,7 +3045,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   organization's logo (an SVG data URL; `LAB`, which has a profile and posts nothing); some carry none. One author's name ends with an emoji.
   Each has a made-up profile, told by the `demo` profile resolver (`DemoProfiles`, `TOLD` in
   `demo.rs`: one without a banner, one without a bio and a location), and about one text in six
-  mentions one or two other demo authors by a link to their profile.
+  mentions one or two other demo authors by a link to their profile. About one text in eight
+  ends with a hashtag, two of the three with a generated picture (`FLAGGED` in `demo.rs`), as
+  have one bio and the demo's `#RustLang` trend.
 About one post (and quoted post) in three has one or two runs of emoji between its words and
 about one in four ends with some (`EMOJI` in `demo.rs`: skin tones, ZWJ sequences, a flag). About
 one post (and quoted post) in three formats one to three runs of words with one to three marks

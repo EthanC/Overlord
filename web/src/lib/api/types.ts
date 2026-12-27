@@ -22,6 +22,7 @@ export type { FeedItemsPage } from './bindings/FeedItemsPage';
 export type { FeedItemsQuery } from './bindings/FeedItemsQuery';
 export type { FeedLinkPreview } from './bindings/FeedLinkPreview';
 export type { FeedList } from './bindings/FeedList';
+export type { FeedIcon } from './bindings/FeedIcon';
 export type { FeedListItem } from './bindings/FeedListItem';
 export type { FeedMedia } from './bindings/FeedMedia';
 export type { FeedDisclosure } from './bindings/FeedDisclosure';

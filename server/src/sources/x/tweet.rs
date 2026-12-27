@@ -9,6 +9,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use super::hashflags::Hashflags;
+
 /// A post. `id_str` is the id: X's ids exceed what a JSON number holds safely.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -88,6 +90,10 @@ pub struct Tweet {
     /// ([`Tweet::attach_tagged`]).
     #[serde(skip)]
     pub tagged: Vec<Tagged>,
+    /// The pictures X shows after some hashtags, for those in the post's text,
+    /// its translation and its article ([`Tweet::attach_hashflags`]).
+    #[serde(skip)]
+    pub hashflags: Hashflags,
 }
 
 impl Tweet {
@@ -261,6 +267,18 @@ impl Tweet {
             .flatten()
         {
             inner.attach_tagged(tagged);
+        }
+    }
+
+    /// Gives this post, and every post inside it (the one it reposts, the
+    /// one it quotes, and theirs), X's hashflags.
+    pub fn attach_hashflags(&mut self, hashflags: &Hashflags) {
+        self.hashflags = hashflags.clone();
+        for inner in [&mut self.retweeted_tweet, &mut self.quoted_tweet]
+            .into_iter()
+            .flatten()
+        {
+            inner.attach_hashflags(hashflags);
         }
     }
 }

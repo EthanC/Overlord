@@ -27,6 +27,7 @@
 //! and rebuilds it from `X_COOKIES` at every start.
 
 mod article;
+pub mod hashflags;
 mod home;
 mod image;
 mod kept;
@@ -68,6 +69,7 @@ pub use stream::XStreams;
 pub use trends::{Trend, TrendCategory, XTrendsSource};
 pub use tweet::Tweet;
 
+use hashflags::Hashflags;
 use kept::{Kept, Known};
 
 use crate::{
@@ -119,6 +121,13 @@ const POST_TIMEOUT: Duration = Duration::from_secs(75);
 const POST_KEPT: Duration = Duration::from_secs(15 * 60);
 /// The most such posts kept.
 const MAX_POSTS_KEPT: usize = 500;
+
+/// X's hashflags are one request, which the read of posts after it waits for.
+const HASHFLAGS_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long the list is kept: as long as X tells its own client to keep it.
+const HASHFLAGS_KEPT: Duration = Duration::from_secs(30 * 60);
+/// How long until it is asked for again when that failed.
+const HASHFLAGS_RETRY: Duration = Duration::from_secs(5 * 60);
 
 /// The tab of X's search results to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +357,11 @@ pub struct TwscrapeApi {
     /// The posts asked for by their id ([`POST_KEPT`]), by it and
     /// whether a translation was asked for.
     parents: Kept<PostOutcome>,
+    /// X's hashflags as last read ([`TwscrapeApi::refresh_hashflags`]).
+    hashflags: Mutex<Hashflags>,
+    /// When they are read again; held while they are, so that the reads of
+    /// posts that start together cost one request and all have them.
+    hashflags_due: tokio::sync::Mutex<Option<Instant>>,
 }
 
 struct Bridge {
@@ -368,6 +382,8 @@ impl TwscrapeApi {
             stocks: Kept::new(STOCK_KEPT, MAX_STOCKS_KEPT),
             profiles: Kept::new(PROFILE_KEPT, MAX_PROFILES_KEPT),
             parents: Kept::new(POST_KEPT, MAX_POSTS_KEPT),
+            hashflags: Mutex::default(),
+            hashflags_due: tokio::sync::Mutex::default(),
         }
     }
 
@@ -443,9 +459,51 @@ impl TwscrapeApi {
         }
     }
 
+    /// Reads X's hashflags unless the ones held are fresh: before posts and
+    /// trends are read, which show them. Profiles and parent posts, which a
+    /// reader waits for, take the ones held; a feed has read some by then. A
+    /// failure costs the pictures alone: the ones held stay (each says when it
+    /// ends), and X is asked again after [`HASHFLAGS_RETRY`]. It fails only
+    /// where nothing can be asked of X.
+    async fn refresh_hashflags(&self) -> anyhow::Result<()> {
+        self.bridge().await?;
+        let mut due = self.hashflags_due.lock().await;
+        if due.is_some_and(|due| Instant::now() < due) {
+            return Ok(());
+        }
+        let doing = "reading X's hashflags";
+        let read = self
+            .ask("hashflags", &json!({}), HASHFLAGS_TIMEOUT, doing)
+            .await
+            .and_then(|reply| read_hashflags_reply(&reply));
+        let wait = match read {
+            Ok(hashflags) => {
+                *self.hashflags.lock().unwrap() = hashflags;
+                HASHFLAGS_KEPT
+            }
+            Err(err) => {
+                tracing::warn!("{err:#}");
+                HASHFLAGS_RETRY
+            }
+        };
+        *due = Some(Instant::now() + wait);
+        Ok(())
+    }
+
+    /// X's hashflags as last read.
+    fn hashflags(&self) -> Hashflags {
+        self.hashflags.lock().unwrap().clone()
+    }
+
     /// Reads the reply to a read of posts on `queue`.
     fn posts(&self, queue: Queue, reply: &str) -> anyhow::Result<SearchOutcome> {
-        let (outcome, budget) = read_search_reply(reply)?;
+        let (mut outcome, budget) = read_search_reply(reply)?;
+        if let SearchOutcome::Tweets(tweets) = &mut outcome {
+            let hashflags = self.hashflags();
+            for tweet in tweets {
+                tweet.attach_hashflags(&hashflags);
+            }
+        }
         let limited = match &outcome {
             SearchOutcome::RateLimited { retry_after } => Some(*retry_after),
             SearchOutcome::Tweets(_) => None,
@@ -458,6 +516,7 @@ impl TwscrapeApi {
 #[async_trait]
 impl XApi for TwscrapeApi {
     async fn search(&self, request: &SearchRequest) -> anyhow::Result<SearchOutcome> {
+        self.refresh_hashflags().await?;
         let reply = self
             .ask("search", request, SEARCH_TIMEOUT, "searching X")
             .await?;
@@ -465,15 +524,23 @@ impl XApi for TwscrapeApi {
     }
 
     async fn home(&self, request: &HomeRequest) -> anyhow::Result<SearchOutcome> {
+        self.refresh_hashflags().await?;
         let doing = "reading the home timeline on X";
         let reply = self.ask("home", request, HOME_TIMEOUT, doing).await?;
         self.posts(request.timeline.queue(), &reply)
     }
 
     async fn trends(&self, request: &TrendsRequest) -> anyhow::Result<TrendsOutcome> {
+        self.refresh_hashflags().await?;
         let doing = "reading X's trends";
         let reply = self.ask("trends", request, TRENDS_TIMEOUT, doing).await?;
-        let (outcome, budget) = read_trends_reply(&reply)?;
+        let (mut outcome, budget) = read_trends_reply(&reply)?;
+        if let TrendsOutcome::Trends(trends) = &mut outcome {
+            let hashflags = self.hashflags();
+            for trend in trends {
+                trend.attach_hashflags(&hashflags);
+            }
+        }
         let limited = match &outcome {
             TrendsOutcome::RateLimited { retry_after } => Some(*retry_after),
             TrendsOutcome::Trends(_) => None,
@@ -577,7 +644,7 @@ impl XApi for TwscrapeApi {
             )
             .await
             .context(doing)?;
-        let mut outcome = read_profile_reply(&reply)?;
+        let mut outcome = read_profile_reply(&reply, &self.hashflags())?;
         if outcome == ProfileOutcome::Missing {
             let _asking = self.profiles.turn().await;
             // Another card may have asked the same while this one waited.
@@ -593,7 +660,7 @@ impl XApi for TwscrapeApi {
             let reply = self
                 .ask("profile", &request, PROFILE_TIMEOUT, doing)
                 .await?;
-            outcome = read_profile_reply(&reply)?;
+            outcome = read_profile_reply(&reply, &self.hashflags())?;
         }
         match &outcome {
             ProfileOutcome::RateLimited { retry_after } => self.profiles.hold(*retry_after),
@@ -631,7 +698,7 @@ impl XApi for TwscrapeApi {
         let request = json!({ "id": id, "translate": translate });
         let doing = "asking X for a post";
         let reply = self.ask("post", &request, POST_TIMEOUT, doing).await?;
-        let outcome = read_post_reply(&reply)?;
+        let outcome = read_post_reply(&reply, &self.hashflags())?;
         match &outcome {
             PostOutcome::RateLimited { retry_after } => self.parents.hold(*retry_after),
             // That X shows no such post is kept too.
@@ -862,14 +929,31 @@ fn read_translate_reply(reply: &str) -> anyhow::Result<Translations> {
 }
 
 /// Reads `bridge.py`'s reply to `post`: a search that found that post, or none.
-fn read_post_reply(reply: &str) -> anyhow::Result<PostOutcome> {
+fn read_post_reply(reply: &str, hashflags: &Hashflags) -> anyhow::Result<PostOutcome> {
     Ok(match read_search_reply(reply)?.0 {
-        SearchOutcome::Tweets(tweets) => match tweets.first().and_then(parent::post) {
-            Some(post) => PostOutcome::Post(Box::new(post)),
-            None => PostOutcome::Missing,
-        },
+        SearchOutcome::Tweets(mut tweets) => {
+            let post = tweets.first_mut().and_then(|tweet| {
+                tweet.attach_hashflags(hashflags);
+                parent::post(tweet)
+            });
+            match post {
+                Some(post) => PostOutcome::Post(Box::new(post)),
+                None => PostOutcome::Missing,
+            }
+        }
         SearchOutcome::RateLimited { retry_after } => PostOutcome::RateLimited { retry_after },
     })
+}
+
+/// Reads `bridge.py`'s reply to `hashflags`.
+fn read_hashflags_reply(reply: &str) -> anyhow::Result<Hashflags> {
+    #[derive(Deserialize)]
+    struct Reply {
+        hashflags: Vec<Value>,
+    }
+    let Reply { hashflags } =
+        serde_json::from_str(reply).context("reading the X bridge's reply")?;
+    Ok(Hashflags::read(hashflags))
 }
 
 /// What `bridge.py`'s `trends` returns.
@@ -1012,12 +1096,14 @@ enum ProfileReply {
 }
 
 /// Reads `bridge.py`'s reply to `known_profile` or `profile`.
-fn read_profile_reply(reply: &str) -> anyhow::Result<ProfileOutcome> {
+fn read_profile_reply(reply: &str, hashflags: &Hashflags) -> anyhow::Result<ProfileOutcome> {
     match serde_json::from_str(reply).context("reading the X bridge's reply")? {
-        ProfileReply::Ok { profile } => Ok(match profile.and_then(profile::profile) {
-            Some(profile) => ProfileOutcome::Profile(Box::new(profile)),
-            None => ProfileOutcome::Missing,
-        }),
+        ProfileReply::Ok { profile } => Ok(
+            match profile.and_then(|told| profile::profile(told, hashflags)) {
+                Some(profile) => ProfileOutcome::Profile(Box::new(profile)),
+                None => ProfileOutcome::Missing,
+            },
+        ),
         ProfileReply::RateLimited { retry_after } => Ok(ProfileOutcome::RateLimited {
             retry_after: retry_wait(retry_after),
         }),
@@ -1417,9 +1503,11 @@ mod tests {
         );
         assert!(read_stock_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
         // Who an account is.
-        let ProfileOutcome::Profile(profile) =
-            read_profile_reply(r#"{"status": "ok", "profile": {"username": "ada"}}"#).unwrap()
-        else {
+        let ProfileOutcome::Profile(profile) = read_profile_reply(
+            r#"{"status": "ok", "profile": {"username": "ada"}}"#,
+            &Hashflags::default(),
+        )
+        .unwrap() else {
             panic!("expected a profile");
         };
         assert_eq!(profile.user.handle.as_deref(), Some("ada"));
@@ -1428,15 +1516,28 @@ mod tests {
             r#"{"status": "ok"}"#,
             r#"{"status": "ok", "profile": {}}"#,
         ] {
-            assert_eq!(read_profile_reply(nobody).unwrap(), ProfileOutcome::Missing);
+            assert_eq!(
+                read_profile_reply(nobody, &Hashflags::default()).unwrap(),
+                ProfileOutcome::Missing
+            );
         }
         assert_eq!(
-            read_profile_reply(r#"{"status": "rate_limited", "retry_after": 30}"#).unwrap(),
+            read_profile_reply(
+                r#"{"status": "rate_limited", "retry_after": 30}"#,
+                &Hashflags::default()
+            )
+            .unwrap(),
             ProfileOutcome::RateLimited {
                 retry_after: Some(Duration::from_secs(30))
             }
         );
-        assert!(read_profile_reply(r#"{"status": "unauthorized", "message": "gone"}"#).is_err());
+        assert!(
+            read_profile_reply(
+                r#"{"status": "unauthorized", "message": "gone"}"#,
+                &Hashflags::default()
+            )
+            .is_err()
+        );
         // The states of broadcasts: one that cannot be read is left out.
         let states = read_states_reply(
             r#"{"status": "ok", "broadcasts": {"a": {"state": "ENDED"}, "b": 7}, "spaces": {}}"#,
@@ -1517,7 +1618,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "translatable": {}, "made": {}, "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "translatable": {}, "made": {}, "hashflags": [], "limit": None}
 CALLS = []
 GQL_FEATURES = {"articles_preview_enabled": True}
 
@@ -1702,6 +1803,10 @@ class Http:
     """The HTTP client under a `QueueClient`."""
     async def request(self, method, url, json=None):
         CALLS.append({"asked": url, "method": method, "json": json})
+        if "hashflags" in url:
+            reply = Json(SCRIPT["hashflags"])
+            reply.status_code = 200 if isinstance(reply.body, list) else reply.body
+            return reply
         made = SCRIPT["made"].get(json["id"], 500)
         reply = Json(None)
         reply.status_code = made if isinstance(made, int) else 200
@@ -2280,7 +2385,8 @@ async def calls(args):
             runtime.call(&bridge, "post", request, WAIT).await
         };
         let reply = ask_post(json!("950")).await.unwrap();
-        let PostOutcome::Post(post) = read_post_reply(&reply).unwrap() else {
+        let PostOutcome::Post(post) = read_post_reply(&reply, &Hashflags::default()).unwrap()
+        else {
             panic!("expected a post");
         };
         let told = serde_json::to_value(&post).unwrap();
@@ -2300,13 +2406,15 @@ async def calls(args):
         // once, and only where it is wanted.
         let request = json!({ "id": "955" }).to_string();
         let plain = runtime.call(&bridge, "post", request, WAIT).await.unwrap();
-        let PostOutcome::Post(plain) = read_post_reply(&plain).unwrap() else {
+        let PostOutcome::Post(plain) = read_post_reply(&plain, &Hashflags::default()).unwrap()
+        else {
             panic!("expected a post");
         };
         assert_eq!(plain.translation, None);
         for _ in 0..2 {
             let reply = ask_post(json!("955")).await.unwrap();
-            let PostOutcome::Post(post) = read_post_reply(&reply).unwrap() else {
+            let PostOutcome::Post(post) = read_post_reply(&reply, &Hashflags::default()).unwrap()
+            else {
                 panic!("expected a post");
             };
             let told = serde_json::to_value(&post).unwrap();
@@ -2331,14 +2439,19 @@ async def calls(args):
         script(json!({ "quotes": {} })).await;
         for _ in 0..2 {
             let reply = ask_post(json!("952")).await.unwrap();
-            assert_eq!(read_post_reply(&reply).unwrap(), PostOutcome::Missing);
+            assert_eq!(
+                read_post_reply(&reply, &Hashflags::default()).unwrap(),
+                PostOutcome::Missing
+            );
         }
         assert_eq!(details().await, [json!(952), json!(952)]);
         // What twscrape cannot read is a failure, and X's limit is one that
         // ends.
         assert!(ask_post(json!("954")).await.is_err());
         let reply = ask_post(json!("953")).await.unwrap();
-        let PostOutcome::RateLimited { retry_after } = read_post_reply(&reply).unwrap() else {
+        let PostOutcome::RateLimited { retry_after } =
+            read_post_reply(&reply, &Hashflags::default()).unwrap()
+        else {
             panic!("expected a rate limit");
         };
         let wait = retry_after.unwrap().as_secs();
@@ -2354,7 +2467,10 @@ async def calls(args):
             json!(7),
         ] {
             let reply = ask_post(odd).await.unwrap();
-            assert_eq!(read_post_reply(&reply).unwrap(), PostOutcome::Missing);
+            assert_eq!(
+                read_post_reply(&reply, &Hashflags::default()).unwrap(),
+                PostOutcome::Missing
+            );
         }
         assert_eq!(calls().await, json!([]));
         script(json!({
@@ -3475,7 +3591,7 @@ async def calls(args):
                 .await
                 .unwrap()
         };
-        let found = |reply: &str| match read_profile_reply(reply).unwrap() {
+        let found = |reply: &str| match read_profile_reply(reply, &Hashflags::default()).unwrap() {
             ProfileOutcome::Profile(profile) => {
                 let badges = profile.user.badges.into_iter().map(|badge| badge.label);
                 Some((profile.user.handle.unwrap(), badges.collect::<Vec<_>>()))
@@ -3511,7 +3627,8 @@ async def calls(args):
         );
         // X's limit on the queue: how long for comes from its lock.
         let reply = look_up("profile", json!("user904")).await;
-        let ProfileOutcome::RateLimited { retry_after } = read_profile_reply(&reply).unwrap()
+        let ProfileOutcome::RateLimited { retry_after } =
+            read_profile_reply(&reply, &Hashflags::default()).unwrap()
         else {
             panic!("expected a rate limit");
         };
@@ -3529,6 +3646,29 @@ async def calls(args):
         }
         assert_eq!(calls().await, json!([]));
         script(json!({ "accounts": [], "limit": null })).await;
+
+        // X's hashflags: the list as X gives it, asked past twscrape's own
+        // client. A refusal is an error, and touches no account.
+        let list = json!([{
+            "hashtag": "GoVols", "starting_timestamp_ms": 0,
+            "ending_timestamp_ms": 4_102_444_800_000u64,
+            "asset_url": "https://abs.twimg.com/hashflags/a.png"
+        }]);
+        script(json!({ "hashflags": list })).await;
+        let hashflags = async || runtime.call(&bridge, "hashflags", "{}".into(), WAIT).await;
+        let reply = hashflags().await.unwrap();
+        let icon = read_hashflags_reply(&reply).unwrap().icon("govols");
+        assert_eq!(icon.unwrap().url, "https://abs.twimg.com/hashflags/a.png");
+        assert_eq!(
+            calls().await,
+            json!([
+                {"queue": "Hashflags"},
+                {"asked": "https://x.com/i/api/1.1/hashflags.json", "method": "GET", "json": null}
+            ])
+        );
+        script(json!({ "hashflags": 403 })).await;
+        assert!(hashflags().await.unwrap_err().to_string().contains("403"));
+        assert!(read_hashflags_reply(r#"{"hashflags": {}}"#).is_err());
 
         // No page at all.
         script(json!({ "trends": [] })).await;

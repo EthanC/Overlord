@@ -1231,6 +1231,13 @@ async fn spaces_x_had_not_told_of_fill_in_from_the_newest_post_down(pool: PgPool
         })
         .await
     );
+    // The last asking comes after the posts of the one before are stored.
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            x.state_requests.lock().unwrap().len() >= 3
+        })
+        .await
+    );
 
     // Asked about ten at a time, the newest post's first; the one X did not
     // tell of waits behind those not asked yet, and ends the asking once it

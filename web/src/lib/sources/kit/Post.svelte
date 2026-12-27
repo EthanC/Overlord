@@ -210,6 +210,7 @@
 									value={metric.value}
 									label={metric.label}
 									singular={metric.singular}
+									animation={metric.animation}
 								/>
 							</span>
 						{:else}
@@ -218,6 +219,7 @@
 								value={metric.value}
 								label={metric.label}
 								singular={metric.singular}
+								animation={metric.animation}
 							/>
 						{/if}
 					{/each}

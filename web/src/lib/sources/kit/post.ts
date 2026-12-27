@@ -20,6 +20,7 @@ import { galleryMedia } from './gallery';
 import { httpUrl } from './link';
 import { feedLinkPreview, type ShownLinkPreview } from './link-preview';
 import { feedNote, type ShownNote } from './note';
+import type { ShownAnimation } from './metric-animation';
 import { feedPoll, type ShownPoll } from './poll';
 import { feedUser, postContexts, type ShownPostContext, type ShownUser } from './post-context';
 import { feedQuote, quoteTranslations, type ShownQuote } from './quote';
@@ -71,6 +72,11 @@ export interface PostMetric {
 	 * 18rem, the `second` under 14rem. A row with such a metric also closes up under 18rem.
 	 */
 	drop?: 'first' | 'second';
+	/**
+	 * What the count plays over its icon (`feedAnimation`): when the post is first seen, when the
+	 * count changes and when it is pointed at.
+	 */
+	animation?: ShownAnimation;
 }
 
 /** A post ready to show: every part checked, and absent (or empty) when it has nothing safe. */

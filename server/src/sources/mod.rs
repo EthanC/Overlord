@@ -10,6 +10,7 @@
 //! To add a source, see "Adding a data source" in AGENTS.md: implement
 //! `Source` in `sources/<id>.rs`, then register it in [`SourceRegistry::builtin`].
 
+pub mod animation;
 pub mod badge;
 pub mod context;
 pub mod demo;
@@ -42,6 +43,7 @@ use ts_rs::TS;
 
 pub use crate::db::items::NewItem;
 use crate::{config::Config, models::Feed};
+pub use animation::FeedAnimation;
 pub use badge::{FeedBadge, FeedBadgeIcon, FeedBadgeTone, MAX_BADGE_LABEL, MAX_BADGES};
 pub use context::FeedContext;
 pub use disclosure::{FeedDisclosure, FeedDisclosureKind, MAX_DISCLOSURE_LABEL, MAX_DISCLOSURES};

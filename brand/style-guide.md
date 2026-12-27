@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.26 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
+**Version:** 0.27 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -681,7 +681,7 @@ bodies", "Confirmed, no toggle", "Hashflag should only appear while the campaign
 | Where | In a post's text and translation, a quoted or parent post, a profile's bio, an article, and a list row's title and description |
 | When | While the campaign runs, in a post read earlier too |
 | Its drawing *(proposed)* | As large as an emoji (1.2em) and set like one, inside the hashtag's link and never on another line than its end. No tooltip, box or fill. After a list row's title it stays when the title is cut short |
-| Motion | None: X's animations are left out |
+| Motion | None. The animation X gives some campaigns' likes is under [Like animations](#like-animations) |
 
 ### Stock cards
 
@@ -871,7 +871,8 @@ the live light, the tally, and what comes after them. They are not applied backw
 | `linear` | | Everything that only fades |
 
 Nothing added eases in, overshoots, springs or bounces. Nothing blinks. There is no logo
-animation, splash, page transition or celebration. The `ease-out` token is not Tailwind's
+animation, splash, page transition or celebration, with one stated exception, which is not
+Overlord's own drawing: a source's [like animation](#like-animations). The `ease-out` token is not Tailwind's
 `ease-out` class, which is another curve; the six places that use the class keep it.
 
 ### Existing motion
@@ -922,6 +923,25 @@ dashboard's "Animate New Items" is on (**decided** in kind, 2026-12-25; drawing 
 | Length, curve | The dashboard's `arrival_ms`, `ease-out`. No fade: the figures pass at full strength, clipped to their line |
 | Colour | None. A rise and a fall look alike but for the direction |
 | Reduced motion | The new count is there at once |
+
+### Like animations
+
+Some campaigns on X replace the animation of a like on the posts that name them. Such a post
+plays it on its likes. **Decided** in kind, 2026-12-26, in the maker's words: "Add these to
+posts from X in the feed widget", played "when the post first appears", "whenever its like count
+changes" and "when the likes metric is hovered". It is the one exception to "no celebration"
+and to the rules on curves above: the animation is the source's, shown as it is, like the media
+of a post. Overlord draws none of its own (the demo's stands in for a source's).
+
+| Part | Rule |
+|---|---|
+| What plays | The source's own animation, in its own colours, once, over the heart in the metrics row |
+| When | The first time the post's likes are in view in a widget, and when the count changes while they are: both while the dashboard's "Animate New Items" is on. When the mouse comes to the count: always. Never by touch, and never once the campaign is over |
+| Its drawing *(proposed)* | At the size its source draws it: 224.5% of the icon, centred on it, under the count. It takes no room, and nothing around it moves |
+| Its end *(proposed)* | It fades into the grey heart in `motion-fast`, linear. Nobody liked anything, so no colour stays |
+| Beside the rolling count | Both at once. The count rolls as it always does |
+| How many | Eight at once at most *(proposed)*. A trigger while it plays does not start it over |
+| Reduced motion | None. The heart stays as it is |
 
 ### The tally
 
@@ -1173,6 +1193,7 @@ Drawn in [`style-guide/style-guide.png`](style-guide/style-guide.png), in the sa
 |---|---|
 | Move the posts | Move the chrome at rest |
 | Light one frame when a critical feed fires, then let it fade | Blink, pulse, stack or flash |
+| Play a source's [like animation](#like-animations) on its own post, once | A celebration of Overlord's own |
 | `ease-out` for travel, `linear` for fades | Ease in, overshoot, spring or bounce |
 | Leave what moves in the app today as it moves | Retime, recurve or remove existing motion to match the tokens |
 | Use the tokens for motion that is added | Add chrome that zooms, or slides in from an edge |
@@ -1245,6 +1266,10 @@ Where this guide had to pick, or could not.
       what opens it (2026-12-25). The build chose the rest: its width, its place beside the
       line, when it opens above it, the scrolling, and the words for a post that cannot be
       shown or has nothing to show. All of it is the maker's to confirm or change.
+- [ ] **How a like animation is drawn.** The maker asked for the animation and named what
+      plays it (2026-12-26), and accepted with the plan that a post "appears" once a widget,
+      that "Animate New Items" governs all but the hover, and that it ends in the grey heart.
+      The size, the 150 ms fade and the eight at once are the build's, to confirm or change.
 
 ## Not verified
 
@@ -1313,5 +1338,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.24 | 2026-12-25 | Resting on an organization's badge beside a member's name previews the organization's profile (**decided**: the maker's words are under "Profile previews"). |
 | 0.25 | 2026-12-26 | An organization's badge links to the organization's account, beside the author's own link rather than in it (**decided**). |
 | 0.26 | 2026-12-26 | A hashtag shows the picture X gives it while its campaign runs (**decided** in kind: the maker's words are under "Hashflags"). The drawing is *proposed*. |
+| 0.27 | 2026-12-26 | A post from X that names a campaign with a like animation plays it on its likes (**decided** in kind: the maker's words are under "Like animations"): the one exception to "no celebration". Hashflags said X's animations are left out. The drawing is *proposed*. |
 
 **Sign-off:** none yet.

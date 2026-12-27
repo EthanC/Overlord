@@ -38,6 +38,7 @@
 		"gridstack": "^14.1.1",
 		"jsdom": "^31.3.0",
 		"layerchart": "^2.17.1",
+		"lottie-web": "^5.13.0",
 		"lowlight": "^3.3.0",
 		"oxfmt": "^0.84.0",
 		"oxlint": "^1.99.0",

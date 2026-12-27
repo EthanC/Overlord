@@ -179,7 +179,8 @@ MAX_HANDLE = 15
 # queue: the posts that quoted posts quote are asked for on it, too.
 POST_QUEUE = "TweetDetail"
 # X's hashflags (the pictures its client shows after some hashtags while a
-# campaign runs), which it sends with no post: the list its web client reads.
+# campaign runs, and the animations some campaigns give their posts' likes),
+# which it sends with no post: the list its web client reads.
 # twscrape has no operation for it; the queue is Overlord's name for it.
 HASHFLAGS_QUEUE = "Hashflags"
 HASHFLAGS_URL = "https://x.com/i/api/1.1/hashflags.json"
@@ -609,10 +610,10 @@ async def post(args: str) -> str:
 
 async def hashflags(args: str) -> str:
     """X's hashflags that show now: `{"hashflags": [...]}`, each as X gives it
-    (a `hashtag`, its `asset_url`, and when its campaign starts and ends). One
-    request. An answer that is no list is an error, of this alone: it does not
-    go through twscrape's `QueueClient.get`, which would take the account out
-    of use for a refusal."""
+    (a `hashtag`, its `asset_url`, its `animations`, and when its campaign
+    starts and ends). One request. An answer that is no list is an error, of
+    this alone: it does not go through twscrape's `QueueClient.get`, which
+    would take the account out of use for a refusal."""
     from twscrape.queue_client import QueueClient
 
     async with _lock:

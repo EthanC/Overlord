@@ -18,8 +18,8 @@ use super::{
     },
 };
 use crate::sources::{
-    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedDisclosure, FeedDisclosureKind, FeedImage,
-    FeedLinkPreview, FeedMedia, FeedPoll, FeedPollOption, FeedQuote, FeedQuoteKind,
+    FeedAnimation, FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedDisclosure, FeedDisclosureKind,
+    FeedImage, FeedLinkPreview, FeedMedia, FeedPoll, FeedPollOption, FeedQuote, FeedQuoteKind,
     FeedQuoteUnavailable, FeedReply, FeedRepost, FeedStock, FeedText, FeedTranslation, FeedUser,
     FeedVideo, MAX_MEDIA, MAX_QUOTE_TEXT, NewItem,
 };
@@ -96,6 +96,11 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stock: Option<FeedStock>,
+    /// What the likes play in place of X's usual animation, while a campaign
+    /// whose word or phrase is in the post's text runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub like_animation: Option<FeedAnimation>,
     pub metrics: XMetrics,
 }
 
@@ -183,6 +188,7 @@ pub fn post(tweet: &Tweet) -> XPost {
             _ => None,
         },
         stock: stock::card(&shown.stocks, &shown.raw_content),
+        like_animation: shown.hashflags.like_animation(&shown.raw_content),
         metrics: XMetrics {
             replies: shown.reply_count,
             reposts: shown.retweet_count,
@@ -2492,6 +2498,33 @@ mod tests {
         // And a post without one is stored without the field.
         let plain = item(&by_id("1900000000000000008")).unwrap().payload;
         assert_eq!(plain.get("translation"), None);
+    }
+
+    #[test]
+    fn a_post_with_a_campaigns_phrase_has_its_like_animation() {
+        use crate::sources::x::hashflags::Hashflags;
+
+        let flags = Hashflags::running(&["Original Thought"]);
+        // A repost shows the original, and goes by the original's text.
+        let mut repost = by_id("1900000000000000004");
+        repost.attach_hashflags(&flags);
+        let animation = post(&repost).like_animation.unwrap();
+        assert_eq!(
+            animation.url,
+            "https://abs.twimg.com/hashflags/Original Thought.json"
+        );
+        assert!(animation.until.unwrap() > Utc::now());
+        repost.raw_content = "RT @graceloop: original thought".into();
+        repost.retweeted_tweet.as_mut().unwrap().raw_content = "Another".into();
+        assert_eq!(post(&repost).like_animation, None);
+
+        // What a quoted post says is not the post's own.
+        let mut quoting = by_id("1900000000000000011");
+        quoting.quoted_tweet.as_mut().unwrap().raw_content = "original thought".into();
+        quoting.attach_hashflags(&flags);
+        assert_eq!(post(&quoting).like_animation, None);
+        let payload = serde_json::to_value(post(&quoting)).unwrap();
+        assert!(payload.get("like_animation").is_none());
     }
 
     #[test]

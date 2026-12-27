@@ -3,7 +3,7 @@
 	it rolls: the characters that changed give way to the new ones, upward when the count grew
 	and downward when it fell, over the dashboard's `arrival_ms`. At rest it is plain text, so a
 	feed's rows carry nothing for it. Nothing rolls as the count first shows, when a change is
-	too small to show ("34.1K" either way) or under reduced motion.
+	too small to show ("34.1K" either way), in a feed's row out of view or under reduced motion.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -13,10 +13,12 @@
 	import { getDashboard, hasDashboard } from '#lib/dashboard/store.svelte.ts';
 	import { formatCount } from '#lib/time.svelte.ts';
 	import { countRoll, type CountRoll } from './count';
+	import { useRowView } from './row-view';
 
 	let { value }: { value: number } = $props();
 
 	const dashboard = hasDashboard() ? getDashboard() : null;
+	const row = useRowView();
 	const text = $derived(formatCount(value));
 
 	/** The change being shown; none at rest. */
@@ -29,7 +31,7 @@
 		const next = text;
 		untrack(() => {
 			if (next === shown.text) return;
-			const animate = dashboard?.animateArrivals && !prefersReducedMotion.current;
+			const animate = dashboard?.animateArrivals && row.drawn && !prefersReducedMotion.current;
 			roll = animate ? countRoll(shown.text, next, value > shown.value) : null;
 			shown = { text: next, value };
 		});

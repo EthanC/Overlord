@@ -3,26 +3,29 @@ export const DEFAULT_ROW_ESTIMATE = 96;
 
 export type ProximityListener = (entry: IntersectionObserverEntry) => void;
 
+/** How far beyond the viewport a row is near it: it renders before it scrolls into view. */
+const NEAR = '150% 0px';
+/**
+ * How far beyond the viewport a row is drawn: the browser scrolls before the page is told, so
+ * with less a fast scroll would show rows empty for a frame or two.
+ */
+const DRAWN = '25% 0px';
+
 /**
  * Reports rows coming near a scroll container's viewport and moving away from it, so a list
- * renders only the rows a reader can reach soon. One observer serves every row of the list.
- * "Near" reaches `margin` beyond the viewport (1.5 viewport heights each way by default), so
- * a row renders before it scrolls into view.
+ * renders only the rows a reader can reach soon (`observe`) and draws only those in view
+ * (`observeDrawn`). One observer of each kind serves every row of the list.
  */
 export class Proximity {
 	readonly root: HTMLElement;
-	#observer: IntersectionObserver;
-	#listeners = new Map<Element, ProximityListener>();
+	#near: Rows;
+	#drawn: Rows;
 	#heights = new RowHeights();
 
-	constructor(root: HTMLElement, margin = '150% 0px') {
+	constructor(root: HTMLElement) {
 		this.root = root;
-		this.#observer = new IntersectionObserver(
-			(entries) => {
-				for (const entry of entries) this.#listeners.get(entry.target)?.(entry);
-			},
-			{ root, rootMargin: margin }
-		);
+		this.#near = new Rows(root, NEAR);
+		this.#drawn = new Rows(root, DRAWN);
 	}
 
 	/**
@@ -30,12 +33,12 @@ export class Proximity {
 	 * (`entry.isIntersecting`), first right after it is observed. Returns the stop function.
 	 */
 	observe(element: Element, listener: ProximityListener): () => void {
-		this.#listeners.set(element, listener);
-		this.#observer.observe(element);
-		return () => {
-			this.#listeners.delete(element);
-			this.#observer.unobserve(element);
-		};
+		return this.#near.observe(element, listener);
+	}
+
+	/** Likewise, whenever `element` comes into view (or is about to) or has left it. */
+	observeDrawn(element: Element, listener: ProximityListener): () => void {
+		return this.#drawn.observe(element, listener);
 	}
 
 	/** Records the rendered height of a row, refining `estimate`. */
@@ -46,6 +49,35 @@ export class Proximity {
 	/** The height to reserve for a row that has not rendered yet. */
 	get estimate(): number {
 		return this.#heights.average;
+	}
+
+	disconnect(): void {
+		this.#near.disconnect();
+		this.#drawn.disconnect();
+	}
+}
+
+/** The rows of a list within `margin` of its viewport, each told of its own coming and going. */
+class Rows {
+	#observer: IntersectionObserver;
+	#listeners = new Map<Element, ProximityListener>();
+
+	constructor(root: HTMLElement, margin: string) {
+		this.#observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) this.#listeners.get(entry.target)?.(entry);
+			},
+			{ root, rootMargin: margin }
+		);
+	}
+
+	observe(element: Element, listener: ProximityListener): () => void {
+		this.#listeners.set(element, listener);
+		this.#observer.observe(element);
+		return () => {
+			this.#listeners.delete(element);
+			this.#observer.unobserve(element);
+		};
 	}
 
 	disconnect(): void {

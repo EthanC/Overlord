@@ -91,7 +91,8 @@ pub struct Tweet {
     #[serde(skip)]
     pub tagged: Vec<Tagged>,
     /// The pictures X shows after some hashtags, for those in the post's text,
-    /// its translation and its article ([`Tweet::attach_hashflags`]).
+    /// its translation and its article, and the animations of campaigns' likes
+    /// ([`Tweet::attach_hashflags`]).
     #[serde(skip)]
     pub hashflags: Hashflags,
 }

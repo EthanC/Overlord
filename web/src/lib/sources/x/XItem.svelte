@@ -5,7 +5,8 @@
 	is on (X Search offers it), the words its feed's search found the post by are marked. A post
 	X sent its translation with shows that in place of its text while the dashboard translates
 	posts. A post whose cashtag names an asset shows its stock card unless the widget's
-	`stock_cards` option is off. A post of a thread its feed shows as one post is laid out by
+	`stock_cards` option is off. A post of a campaign that has a like animation plays it on its
+	likes. A post of a thread its feed shows as one post is laid out by
 	its place in it (`thread`).
 -->
 <script lang="ts">
@@ -17,6 +18,7 @@
 
 	import type { XPost } from '#lib/api/bindings/XPost.ts';
 	import { termMatcher } from '../kit/match';
+	import { feedAnimation } from '../kit/metric-animation';
 	import Post from '../kit/Post.svelte';
 	import type { PostMetric } from '../kit/post';
 	import type { SourceItemProps } from '../types';
@@ -33,7 +35,13 @@
 			{ icon: MessageCircle, value: replies, label: 'replies', singular: 'reply' },
 			// A quote is a repost with a comment; X counts them apart, its own page together.
 			{ icon: Repeat2, value: reposts + quotes, label: 'reposts', singular: 'repost' },
-			{ icon: Heart, value: likes, label: 'likes', singular: 'like' },
+			{
+				icon: Heart,
+				value: likes,
+				label: 'likes',
+				singular: 'like',
+				animation: feedAnimation(payload.like_animation)
+			},
 			// X reports no views for old posts.
 			...(views === undefined
 				? []

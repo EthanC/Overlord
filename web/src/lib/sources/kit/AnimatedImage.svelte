@@ -19,6 +19,7 @@
 	import { imageFrame } from './download';
 	import { canDecodeImages } from './frame-decoder';
 	import { nativeMenu } from './native-menu';
+	import { useRowView } from './row-view';
 
 	interface Props extends Omit<HTMLImgAttributes, 'src'> {
 		src: string;
@@ -45,6 +46,8 @@
 		onload,
 		...rest
 	}: Props = $props();
+
+	const row = useRowView();
 
 	let image = $state<HTMLImageElement | null>(null);
 	/** The `src` that has loaded: a new one is not drawn before it has. */
@@ -97,7 +100,8 @@
 
 	$effect(() => {
 		if (!shownPlayer) return;
-		if (playing) shownPlayer.play();
+		// Not in a feed's row out of view: browsers leave an `<img>` still there by themselves.
+		if (playing && row.drawn) shownPlayer.play();
 		else shownPlayer.pause();
 	});
 

@@ -6,5 +6,5 @@
 	"printWidth": 100,
 	"svelte": true,
 	"sortTailwindcss": { "stylesheet": "./src/app.css" },
-	"ignorePatterns": ["src/lib/api/bindings/**", "pnpm-lock.yaml"]
+	"ignorePatterns": ["src/lib/api/bindings/**", "static/demo/*.json", "pnpm-lock.yaml"]
 }

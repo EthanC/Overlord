@@ -50,7 +50,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{
-    FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedDisclosure,
+    FeedAnimation, FeedBadge, FeedBadgeIcon, FeedBadgeTone, FeedBlock, FeedContext, FeedDisclosure,
     FeedDisclosureKind, FeedIcon, FeedImage, FeedLinkPreview, FeedListItem, FeedMedia, FeedNote,
     FeedNoteTone, FeedPoll, FeedPollOption, FeedPost, FeedProfile, FeedQuote, FeedQuoteKind,
     FeedQuoteUnavailable, FeedReply, FeedRepost, FeedSpan, FeedStock, FeedText, FeedTranslation,
@@ -158,6 +158,11 @@ pub struct DemoPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note: Option<FeedNote>,
+    /// What the likes play in place of their plain heart (about one post in
+    /// eight); absent on every other post.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub like_animation: Option<FeedAnimation>,
     pub metrics: DemoMetrics,
 }
 
@@ -652,6 +657,10 @@ fn mention(author: usize, text: FeedText) -> FeedText {
     spans.extend(rest);
     FeedText::rich(spans)
 }
+
+/// What the likes of some demo posts play: a star that turns into a heart, a
+/// file of the web app's (`web/static/demo/`).
+const LIKE_ANIMATION: &str = "/demo/like.json";
 
 /// The demo hashtags that have a picture after them, and its hue.
 pub(super) const FLAGGED: &[(&str, u16)] = &[("RustLang", 18), ("ShipItFriday", 210)];
@@ -2081,6 +2090,7 @@ fn generate_after(
         poll,
         stock,
         note: note(),
+        like_animation: (fastrand::u8(..8) == 0).then(|| FeedAnimation::new(LIKE_ANIMATION)),
         metrics: DemoMetrics {
             replies: fastrand::u32(0..10),
             reposts: fastrand::u32(0..30),
@@ -2756,6 +2766,30 @@ mod tests {
         // A text in blocks is left as it is.
         let blocks = FeedText::blocks([FeedBlock::code("ls", None)]);
         assert!((0..50).all(|_| mention(2, blocks.clone()) == blocks));
+    }
+
+    #[test]
+    fn some_likes_have_an_animation_of_the_web_apps() {
+        let posts: Vec<DemoPost> = (0..2000)
+            .map(|n| generate_after(n, Utc::now(), None).1)
+            .collect();
+        let animated: Vec<&FeedAnimation> = posts
+            .iter()
+            .filter_map(|post| post.like_animation.as_ref())
+            .collect();
+        assert!((150..=350).contains(&animated.len()), "{}", animated.len());
+        // A path of the web app's, whose file is there.
+        for animation in animated {
+            assert_eq!(animation.url, LIKE_ANIMATION);
+            assert_eq!(animation.until, None);
+        }
+        let file = format!(
+            "{}/../web/static{LIKE_ANIMATION}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let lottie: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert!(lottie["layers"].is_array());
     }
 
     #[test]

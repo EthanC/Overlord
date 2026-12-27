@@ -3652,13 +3652,20 @@ async def calls(args):
         let list = json!([{
             "hashtag": "GoVols", "starting_timestamp_ms": 0,
             "ending_timestamp_ms": 4_102_444_800_000u64,
-            "asset_url": "https://abs.twimg.com/hashflags/a.png"
+            "asset_url": "https://abs.twimg.com/hashflags/a.png",
+            "animations": [{
+                "asset_url": "https://abs.twimg.com/hashflags/a.json",
+                "context": "Like", "priority": 1
+            }]
         }]);
         script(json!({ "hashflags": list })).await;
         let hashflags = async || runtime.call(&bridge, "hashflags", "{}".into(), WAIT).await;
         let reply = hashflags().await.unwrap();
-        let icon = read_hashflags_reply(&reply).unwrap().icon("govols");
-        assert_eq!(icon.unwrap().url, "https://abs.twimg.com/hashflags/a.png");
+        let read = read_hashflags_reply(&reply).unwrap();
+        let icon = read.icon("govols").unwrap();
+        assert_eq!(icon.url, "https://abs.twimg.com/hashflags/a.png");
+        let animation = read.like_animation("Go #GoVols!").unwrap();
+        assert_eq!(animation.url, "https://abs.twimg.com/hashflags/a.json");
         assert_eq!(
             calls().await,
             json!([

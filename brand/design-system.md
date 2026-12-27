@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.29 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.26), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.30 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.27), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -102,7 +102,8 @@ writes it inline.
 - **Not created until something uses them:** `--signal-foreground` (no text is set on amber),
   `--motion-base` (it is `ARRIVAL_MS.default` in `dashboard/arrival.ts`, and each dashboard
   overrides it), `--motion-fast` and a variable for the guide's easing curve (existing motion
-  keeps its own values, and nothing new travels or answers in 150 ms yet).
+  keeps its own values, nothing new travels, and the one new 150 ms, a like animation's fade,
+  is timed in script: `FADE_MS` in `kit/MetricAnimation`).
 
 ### Colour
 
@@ -388,6 +389,8 @@ overlay, and its decay is what is left of `--motion-tally`.
   a name that is not Tailwind's, when something new travels.
 - **An arrival's length is not a variable:** it is the dashboard's `arrival_ms`. A rolling
   count (`kit/RollingCount`) takes the same length, and the guide's curve.
+- **A like animation has its file's timing** (`kit/MetricAnimation`; the guide's "Like
+  animations"). Overlord times its end alone: a linear fade of `motion-fast`.
 - **The tokens are not applied backwards.** The table is what exists, not a list of work.
 
 | Today | Count | |
@@ -537,7 +540,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | People | `Avatar`, `ViewableAvatar`, `ProfileLink`, `UserBadges`, `PostContext` | Nothing |
 | Profile previews | `ProfilePreview` | Since 0.19, resting on a person's name or an `@mention` opens a card with their profile (the guide's "Profile previews", **decided** in kind 2026-12-25; drawing *proposed*): a shadcn `HoverCard` 20 rem wide without padding, `popover` on its own ring and shadow. The banner is `aspect-3/1` on `muted`, the plain band where there is none; the avatar 56 px over its lower edge in a `ring-4 ring-popover`; the name `font-semibold`, the handle and the location `text-xs text-muted-foreground`, the bio `text-sm` at most six lines, the month `type-figure`, the counts `type-figure text-foreground` before their `text-xs` words. Since 0.25, the banner (a `cursor-zoom-in` button) and the avatar (`ViewableAvatar`) open in the media viewer. Since 0.26, each count's number is a link, `hover:underline`. Since 0.28, an organization's badge (`UserBadges`) opens the organization's card in place of its tooltip. A failed lookup is a `type-report` line. No new token, role or type style |
 | Parent post previews | `PostPreview` | Since 0.20, resting on the "Replying to" line above a post opens a card with the post replied to (the guide's "Parent post previews", **decided** in kind 2026-12-25; drawing *proposed*): the profile preview's card (`HoverPreviewCard`, shared), 24 rem wide, `px-4 py-3`, as tall as the room at most and scrolling past it. A 36 px avatar beside the name (`font-semibold`), the handle (`text-xs text-muted-foreground`) and the `Timestamp`; then `PostText`, `Gallery` and `PollResults` as in a post, `gap-2` apart. Since 0.24, a post with a translation has `TranslateButton` at the end of the author's line. Since 0.25, the avatar is a `ViewableAvatar`. A failed lookup, or a post with none of those, is a `type-report` line. No new token, role or type style |
-| Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground`. Since 0.18, a metric's count (`RollingCount`) rolls when it is updated, while the dashboard animates new items |
+| Figures | `Timestamp`, `Metric` | `type-figure text-dim-foreground` (**decided**: mono inside posts). A metric's icon stays `muted-foreground`. Since 0.18, a metric's count (`RollingCount`) rolls when it is updated, while the dashboard animates new items. Since 0.30, the likes of a post may have their source's animation (`MetricAnimation`; the guide's "Like animations", **decided** in kind 2026-12-26; drawing *proposed*): a canvas of 224.5% of the 14 px icon, centred on it and under the count, which hides the icon while it plays and takes no room and no pointer events |
 | Media | `Gallery`, `GalleryVideo`, `AnimatedImage`, `MediaViewer`, `ViewerVideo`, `ZoomableImage`, `VideoControls`, `AnimationControls`, `VolumeMenu`, `SpeedMenu`, `LoopButton`, `ExplicitLabel` | Times and the volume the player shows are figures: `type-figure`, in the colour they had (they sit on a video or a panel). Since 0.10, media its source marked explicit is blurred until clicked (the guide's "Explicit media", **decided** 2026-12-22): `explicit-veil` (`app.css`) is a `filter: blur()` of 8% of the shorter side of the box, `8cqmin` in a tile (`explicit-box`, a size container; the media is scaled 1.4 so the tile clips the blur's soft edge) and a pixel value in the viewer (`veilRadius`), never a `backdrop-filter`; `ExplicitLabel` is the word, `type-label` in `popover-foreground` on `popover` at 85%, a video tile's length badge's pair, so no new colour. Nothing animates. Since 0.21, an animated image has a video's row of controls in the viewer (`AnimationControls`): the same ghost icon buttons, slider and speed menu, the frame shown of how many ("12 / 40") a `type-figure` in `muted-foreground` where a video's time is, then the format's badge. On a panel narrower than 28 rem the slider takes a line of its own over the rest, and under 18 rem the badge gives way (20 rem since 0.22). Since 0.22, both rows have a loop button before the speed menu (`LoopButton`): a ghost icon button like the rest, `repeat` while the item loops and `repeat-off` while it does not, so its state is told by shape and not by colour; a video's time and slider take a line of their own on a panel narrower than 28 rem, as an animated image's slider does. Nothing else |
 | Embedded | `QuotedPost`, `UnavailableQuote`, `LinkPreview`, `PollResults`, `Note` | A poll's votes, percentages, total and end, and a quoted post's age, are figures. Inside a poll's row they are `muted-foreground`: the row is a fill, where `dim-foreground` is 4.36 on the light theme. A leading option's percentage is `foreground`, not bold: mono has no 600. The post a quoted post quotes in turn shows inside its card behind a rule at its start, the one a block quote in a post's text has (`border-muted-foreground/40`, 2 px), with a 16 px avatar and three lines of text: no second box, and no new colour (*proposed*, 2026-12-21: the build's choice, after X's own, awaiting the maker) |
 | Tagged people | `TaggedPeople` | Since 0.16, the people tagged in a post's media: a line of `text-xs text-muted-foreground` with a 12 px icon, right below the gallery of a post or a quoted post, each name a link (the guide's "Tagged people", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no new colour |
@@ -815,6 +818,8 @@ maker started as written ("Start the plan", 2026-12-14).
       build's. See the style guide's "Decisions needed".
 - [ ] **The parent post preview** (0.20): the card's width, its place and side, its scrolling and
       its four lines are the build's. See the style guide's "Decisions needed".
+- [ ] **The like animation** (0.30): its size, its fade and how many play at once are the
+      build's. See the style guide's "Decisions needed".
 - [ ] **The 10 px tags** (`TermsInput`'s joiner, the gallery's badge, a user badge's tag):
       `type-label`, or left.
 - [ ] **The check in `pnpm verify`.**
@@ -898,5 +903,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.27 | 2026-12-25 | Pointing at an emoji in a text shows its name in a tooltip (`emoji/EmojiTooltip`), drawn as every tooltip is. No new primitive, token, role or type style. |
 | 0.28 | 2026-12-25 | An organization's badge opens the organization's profile preview in place of its tooltip. No new primitive, token, role or type style. |
 | 0.29 | 2026-12-26 | A hashtag, and a list row's title, may have a small picture after it (`kit/TextIcon`), an emoji's size. No new primitive, token, role or type style. |
+| 0.30 | 2026-12-26 | The likes of a post that names a campaign may play their source's animation (`kit/MetricAnimation`), once, over the heart. No new primitive, token, role or type style. |
 
 **Sign-off:** none yet.

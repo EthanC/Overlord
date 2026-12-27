@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Dashboard } from '#lib/api/types.ts';
 import { DashboardStore, setDashboard } from '#lib/dashboard/store.svelte.ts';
 import RollingCount from './RollingCount.svelte';
+import { provideRowView } from './row-view';
 
 interface FakeAnimation {
 	keyframes: Keyframe[];
@@ -17,12 +18,13 @@ let animations: FakeAnimation[] = [];
 const original = Element.prototype.animate;
 
 /** Shows a count on a dashboard that animates new items or not; returns how to change it. */
-function show(value: number, animate: boolean) {
+function show(value: number, animate: boolean, drawn = true) {
 	const dashboard = new DashboardStore();
 	dashboard.dashboard = { id: 'd1', animate_arrivals: animate, arrival_ms: 700 } as Dashboard;
 	const props = $state({ value });
 	const Counted = ((anchor: never, own: never) => {
 		setDashboard(dashboard);
+		provideRowView(() => drawn);
 		return RollingCount(anchor, own);
 	}) as unknown as Component<{ value: number }>;
 	app = mount(Counted, { target: document.body, props });
@@ -57,6 +59,13 @@ afterEach(async () => {
 });
 
 describe('RollingCount', () => {
+	it('rolls nothing in a row out of view', () => {
+		const change = show(1200, true, false);
+		change(1300);
+		expect(animations).toHaveLength(0);
+		expect(document.body.textContent).toBe('1.3K');
+	});
+
 	it('rolls what changed over the dashboard’s arrival time, then is plain text', () => {
 		const change = show(1200, true);
 		expect(animations).toHaveLength(0);

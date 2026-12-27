@@ -151,7 +151,7 @@ server/                      Rust crate `overlord` (lib + bin)
                              profile.rs (an account as a profile preview shows it), parent.rs (a
                              post as a parent post preview shows it), kept.rs (X's answers to what
                              cards ask, kept for a while), hashflags.rs (the pictures X shows
-                             after some hashtags)
+                             after some hashtags, and the animations it gives some likes)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -982,6 +982,17 @@ Rules for source authors:
   N". Re-emit the item to update the counts. `GenericItem` shows such a field with no web code;
   your own renderer passes `feedPoll(payload.poll)` (`kit/poll.ts`, `undefined` without an
   option) to `<PollResults poll={...} />`.
+- **An animation of a count goes in a field of its own, a `FeedAnimation`**
+  (`sources/animation.rs`), such as `like_animation: Option<FeedAnimation>` on `XPost` and
+  `DemoPost`: a Lottie file the source gives the likes of some posts, which the web app plays
+  once over the count's icon (see "Like animations" under
+  [Front-end behaviour](#front-end-behaviour-worth-knowing)). It has the file's `url`
+  (`http(s)` from a host that answers CORS, or a server path) and, optionally, the moment `until` which
+  it plays: `FeedAnimation::new(url).until(at)`. The web app plays no file longer than 5 s or
+  larger than 1 MB, and none that needs a picture or a font from elsewhere (`isPlayable`,
+  `kit/metric-animation.ts`). Left out of the JSON when absent, so stored items need no
+  migration. The renderer passes `feedAnimation(payload.like_animation)` as the `animation` of
+  the count's `PostMetric`.
 - **A traded asset an item names goes in `stock: Option<FeedStock>`** (`sources/stock.rs`): a
   stock, a fund or a coin its text names by its ticker, shown inside the item below its text,
   gallery and poll as a card. It has a `symbol` (the ticker without its `$`, in capitals: a
@@ -1115,8 +1126,8 @@ field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what i
 unsafe) and lays the post out: the context lines, the author line, the text, gallery,
 the people tagged in it, disclosures, poll, stock card, link preview and quoted post, the metrics, the note. `metrics` lists the counts
 below it, in order (`PostMetric`: an `icon`, a `value`, a `label` in the plural with its
-`singular`, which a count of one is named by, "1 reply", and, for one that gives way where
-the post is narrow, `drop`). `stocks={options.stock_cards}` has the post leave its
+`singular`, which a count of one is named by, "1 reply", for one that gives way where
+the post is narrow, `drop`, and for one its source gave an animation, `animation`). `stocks={options.stock_cards}` has the post leave its
 stock card out where the widget turned them off. What "Rules for source authors" says a renderer of your own passes to
 each part, `Post` does.
 
@@ -1692,7 +1703,19 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `max-age` X gives it). A failed read costs the pictures alone: it is logged, the list held
   stays and X is asked again after 5 minutes (`HASHFLAGS_RETRY`). Profiles and parent posts,
   which a reader waits for, use the list held and ask for none. Posts stored before gain a picture only when they
-  are read again. X's animations when a post with one is liked are left out.
+  are read again.
+- **Like animations** (`x/hashflags.rs`). Some campaigns replace the animation X plays when a
+  post is liked. They come in the same list, at no request more: an entry's `animations` with
+  the `context` `Like`, each with a Lottie file (`asset_url`) and a `priority`. An entry may
+  have one and no picture. `like_animation(text)` is a post's, by the rule of X's web client
+  (read from its script on 2026-12-26): the campaign's word or phrase is anywhere in the post's text, in any
+  case, with or without a `#` ("kickoffs" has "Kickoff"), while the campaign runs; of several, the
+  lowest `priority` wins, and one without a priority comes last. The text is X's own
+  (`rawContent`), so a word found only in a link's target counts for nothing. It goes in
+  `XPost.like_animation` with the campaign's end as `until`; a repost goes by the original's
+  text, and a quoted or parent post, which shows no likes, has none. Posts stored before gain
+  one only when they are read again. Of 60 posts found by "touchdown" that day, 58 had one: the
+  other two did not say the word in their text.
 - **Web.** `sources/x/XItem.svelte` renders an `XPost` (`kit/Post.svelte` with X's counts:
   views and bookmarks too); each X source's `sources/<id>/index.ts` points at it (`x_search/index.ts`).
   With the widget's `highlight_matches` option on (only `x_search` offers it), it passes
@@ -2083,6 +2106,35 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   cost no more for it; another change during a roll starts a new one from the count it was
   going to. The count's tooltip has it in full, grouped as the reader's locale writes it
   (`formatNumber`: "1,234 likes").
+- **Like animations.** A post whose likes have an animation (`like_animation`: X's, of a
+  campaign's posts, or the demo's) plays it over the heart in its metrics row
+  (`kit/MetricAnimation.svelte`, around a `Metric` with an `animation`). Nobody likes anything:
+  once over, it fades (150 ms) into the grey heart. It plays
+  - when the post first appears: the first time its likes are in view in a widget, on opening,
+    arriving or scrolled to. Once a post and widget until the page is loaded again
+    (`RowView.seen`, `kit/row-view.ts`, which `FeedRow` keeps while its content comes and goes);
+  - when the count changes, up or down, though the compact form reads the same, while it is in
+    view. The count rolls beside it;
+  - when the mouse comes to the count, once a visit. `watchPointer` tells the mouse's own move
+    from a row sliding in under a still one, which plays nothing, and does not wait for the
+    `pointermove`: `SimpleTooltip` renders its trigger anew as the pointer enters it, and the
+    move that brought it is lost. A touch plays nothing.
+
+  The first two are the dashboard's "Animate New Items"; the third plays either way. Under
+  reduced motion and past its `until` none does. A trigger while it plays changes nothing.
+  - **The drawing.** As X draws it: centred on the icon, at 224.5% of its size, under the count.
+    It takes no room and no pointer events, and the icon is hidden while it shows.
+  - **The player** is lottie-web's light build that draws on a canvas (`lottie_light_canvas`,
+    without the part that runs a file's scripts), a chunk of its own, loaded with the file when
+    a post in view first needs them, and never otherwise
+    (`kit/metric-animation-player.ts`). Files are kept by address; one that cannot be had or
+    played leaves the heart alone and is not asked for again.
+  - **The cost.** At most 8 play by themselves at once on a page (`MAX_PLAYING`): a post
+    appearing meanwhile waits for its turn while it is in view, and a changed count is passed over. A post that
+    leaves the view stops at once. With 7 busy feeds side by side whose every post had X's
+    football file, the main thread was busy 26% of the time, against 12% without, and no frame
+    was late (production build, headless Chromium, 2026-12-26). The same player drawing SVG
+    took 56%: each of its frames had the browser go over all that is painted on the page.
 - **Term lists.** A `terms` field (`FieldInput` `terms`, `components/TermsInput.svelte`) is
   edited one term at a time: a text box with an Add button (or Enter) adds what is typed, split
   into terms by `splitTerms` (`components/terms.ts`: spaces and commas outside double quotes and
@@ -2230,6 +2282,14 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     the window's height as the browser last saved it (`dashboard.initialView`, from the
     `view_height` cookie; 1080 px before the first visit); the rest render once the page runs. In the phone's deck only the feeds on the first two pages render
     rows at first; another renders its rows once its page is reached (see "Phones"). A row holding focus or the text selection stays rendered. Find-in-page only sees rendered rows.
+  - Of the rows rendered, only those in view are drawn, and those within a quarter of the
+    viewport of it (`Proximity.observeDrawn`), so that a scroll finds them drawn. The rest are fully transparent, which
+    the browser does not paint, and keep their height and their place in the tab order. A row's
+    content knows (`useRowView().drawn`, `kit/row-view.ts`): out of view no count rolls and no
+    animated image plays. Anything new that moves in a post must ask it. On a screen of 2 device
+    pixels or more to a CSS pixel this left out 4 in 10 of the runs of text painted; at 1 the browser had left
+    the same rows out by itself. `content-visibility: auto` is no substitute: Chromium went on
+    drawing every rendered row, over 1300 px out of view.
   - On reconnect or `resync` the store pages from the newest item until it reaches the items
     it already holds, so the list has no hole. More than 1000 behind, it starts over from
     the newest. Pushed updates to items older than the loaded window are dropped; paging
@@ -3037,7 +3097,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   options with generated 600x600 SVGs: one every option, one every option but its last ("None
   of these"). Open polls gain votes with the engagement updates: every
   second, one to three of the 20 newest posts, mostly the top few, gain likes, reposts and
-  replies (`engage` in `demo.rs`), so rolling counts are always there to see. Every demo post, quoted post and author links to a made-up `example.com` page
+  replies (`engage` in `demo.rs`), so rolling counts are always there to see. About one demo
+  post in eight has a like animation (`LIKE_ANIMATION`: `web/static/demo/like.json`, a star that
+  turns into a heart, drawn for the demo). Every demo post, quoted post and author links to a made-up `example.com` page
   (`https://example.com/@handle` and `.../posts/<id>`), and every demo author has an avatar
   picture: their initials on a gradient of their hue (a 256 px SVG data URL). Most demo authors
   carry badges (`badges` in `demo.rs`): a verified check (blue, or amber for an organization), a

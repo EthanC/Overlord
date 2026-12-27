@@ -33,7 +33,13 @@ export const CONTEXT_LINK_LABEL: Record<PostContextKind, string> = {
 
 /** Someone a line names, ready to show. */
 export interface ShownUser {
+	/** Their display name; their handle when they are `nameless`. */
 	name: string;
+	/**
+	 * Set when only their handle is known. A `name` equal to the handle does not say so: many
+	 * people's display name is their handle.
+	 */
+	nameless?: true;
 	/** Without the `@`. */
 	handle?: string;
 	avatar?: string;
@@ -80,6 +86,7 @@ export function feedUser(value: unknown): ShownUser | undefined {
 			? ((value.avatar_hue % 360) + 360) % 360
 			: hueFor(handle ?? name!);
 	const user: ShownUser = { name: name ?? handle!, hue };
+	if (!name) user.nameless = true;
 	if (handle) user.handle = handle;
 	const avatar = typeof value.avatar === 'string' ? value.avatar.trim() : '';
 	if (avatar && isSafeImageUrl(avatar)) user.avatar = avatar;
@@ -132,7 +139,7 @@ export function postContexts(payload: unknown): ShownPostContext[] {
 
 /** How a person is named in the line: their name, else (with only a handle) `@handle`. */
 export const contextTarget = (user: ShownUser): string =>
-	user.handle && user.name === user.handle ? `@${user.handle}` : user.name;
+	user.nameless ? `@${user.name}` : user.name;
 
 /** "and 2 others" for everyone after the first; empty for a line naming one person. */
 export function contextOthers(context: ShownPostContext): string {

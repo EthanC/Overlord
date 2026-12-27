@@ -50,9 +50,12 @@ pub struct FeedRepost {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct FeedUser {
-    /// Display name; the avatar's initials and its accessible name.
+    /// Display name; the avatar's initials and its accessible name. Empty for
+    /// someone known by their `handle` alone: never the handle in its place,
+    /// since a display name may be the same word.
     pub name: String,
-    /// Handle without the `@`; shown as `@handle`, else the name is shown.
+    /// Handle without the `@`. A context line and the line of those tagged in
+    /// media name a person by it, as `@handle`, only without a `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub handle: Option<String>,

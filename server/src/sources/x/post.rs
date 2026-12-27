@@ -353,16 +353,14 @@ pub(super) fn user(user: &User) -> FeedUser {
     out.badges(badges(user))
 }
 
+/// Someone X names. One without a display name has an empty `name`, not their
+/// handle in its place: many accounts' name is their handle, and the web app
+/// must tell the two apart.
 fn person(name: &str, handle: &str) -> FeedUser {
-    let name = [name, handle]
-        .into_iter()
-        .find(|text| !text.trim().is_empty())
-        .unwrap_or("Unknown");
-    let user = FeedUser::new(name.trim());
-    if handle.is_empty() {
-        user
-    } else {
-        user.handle(handle)
+    match (name.trim(), handle) {
+        ("", "") => FeedUser::new("Unknown"),
+        (name, "") => FeedUser::new(name),
+        (name, handle) => FeedUser::new(name).handle(handle),
     }
 }
 
@@ -916,7 +914,10 @@ pub(super) fn playing_quote(playing: &Playing) -> Option<FeedQuote> {
         .or_else(|| card("title"))
         .map(str::to_owned)
         // X names a Space without a title after its host.
-        .or_else(|| space.then(|| format!("{}'s Space", author.name)));
+        .or_else(|| {
+            let host = filled(&author.name).or(author.handle.as_deref());
+            space.then(|| format!("{}'s Space", host.unwrap_or_default()))
+        });
     let (kind, path) = match playing.kind {
         PlayingKind::Broadcast => (FeedQuoteKind::Broadcast, "broadcasts"),
         PlayingKind::Space => (FeedQuoteKind::Space, "spaces"),
@@ -1409,9 +1410,7 @@ mod tests {
         // twscrape's placeholder author: known by handle only.
         assert_eq!(
             post.author,
-            FeedUser::new("ghost")
-                .handle("ghost")
-                .url("https://x.com/ghost")
+            FeedUser::new("").handle("ghost").url("https://x.com/ghost")
         );
     }
 
@@ -1591,14 +1590,21 @@ mod tests {
         };
         assert_eq!(shown(&repost)["tagged"], grey);
 
-        // Without a name the handle stands in; without a handle there is nobody.
+        // A name that is the handle too is a name, and one X does not tell is
+        // left empty; without a handle there is nobody.
         let mut tweet = by_id("1900000000000000005");
-        tweet.quoted_tweet.as_mut().unwrap().tagged =
-            tags(json!([{"name": null, "screen_name": "ada"}, {"name": "Nobody"}]));
+        tweet.quoted_tweet.as_mut().unwrap().tagged = tags(json!([
+            {"name": "GTANet", "screen_name": "GTANet"},
+            {"name": null, "screen_name": "ada"},
+            {"name": "Nobody"}
+        ]));
         assert!(shown(&tweet).get("tagged").is_none());
         assert_eq!(
             shown(&tweet)["quote"]["tagged"],
-            json!([{"name": "ada", "handle": "ada", "url": "https://x.com/ada"}])
+            json!([
+                {"name": "GTANet", "handle": "GTANet", "url": "https://x.com/GTANet"},
+                {"name": "", "handle": "ada", "url": "https://x.com/ada"}
+            ])
         );
     }
 
@@ -2183,6 +2189,12 @@ mod tests {
                 "url": "https://x.com/i/spaces/1NgEVLBlQMZQvj"
             })
         );
+        // Else after their handle.
+        let unnamed = space(
+            json!({"state": "Running", "media_key": "28_3"}),
+            json!({"id_str": "9", "username": "ada", "displayname": null}),
+        );
+        assert_eq!(quote_of(&unnamed)["title"], "ada's Space");
 
         let ended = space(
             json!({"state": "Ended", "title": "Office hours", "media_key": "28_3",

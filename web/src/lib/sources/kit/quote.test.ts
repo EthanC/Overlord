@@ -210,7 +210,7 @@ describe('feedQuote', () => {
 			feedQuote({ author: { handle: '@ada' }, media: [{ url: 'https://example.com/a.png' }] })
 		).toEqual({
 			kind: 'post',
-			author: { name: 'ada', handle: 'ada', hue: hueFor('ada') },
+			author: { name: 'ada', nameless: true, handle: 'ada', hue: hueFor('ada') },
 			media: [{ type: 'image', url: 'https://example.com/a.png' }]
 		});
 	});

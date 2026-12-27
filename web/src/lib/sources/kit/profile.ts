@@ -60,7 +60,7 @@ export function profilePath(
 /** What is known of someone `span` mentions: their handle and its link. None for another span. */
 export function mentionedUser(span: Pick<ShownSpan, 'mention' | 'link'>): ShownUser | undefined {
 	const { mention: handle, link: url } = span;
-	return handle ? { name: handle, handle, hue: hueFor(handle), url } : undefined;
+	return handle ? { name: handle, nameless: true, handle, hue: hueFor(handle), url } : undefined;
 }
 
 /** What is known of the account `badge` stands for (an organization). None for another badge. */
@@ -102,4 +102,4 @@ export function feedProfile(value: JsonValue | FeedProfile | undefined): ShownPr
 }
 
 /** Whether `user` is named by more than their handle: a mention knows only that. */
-export const isNamed = (user: ShownUser): boolean => user.name !== user.handle;
+export const isNamed = (user: ShownUser): boolean => !user.nameless;

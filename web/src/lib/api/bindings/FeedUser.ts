@@ -6,11 +6,14 @@ import type { FeedBadge } from "./FeedBadge";
  */
 export type FeedUser = { 
 /**
- * Display name; the avatar's initials and its accessible name.
+ * Display name; the avatar's initials and its accessible name. Empty for
+ * someone known by their `handle` alone: never the handle in its place,
+ * since a display name may be the same word.
  */
 name: string, 
 /**
- * Handle without the `@`; shown as `@handle`, else the name is shown.
+ * Handle without the `@`. A context line and the line of those tagged in
+ * media name a person by it, as `@handle`, only without a `name`.
  */
 handle?: string, 
 /**

@@ -898,7 +898,9 @@ Rules for source authors:
 - **Reply and repost context go in `reply: Option<FeedReply>` and `repost: Option<FeedRepost>`**
   (`sources/post_context.rs`). `FeedReply.to` lists the people the item replies to (the parent
   post's author first), `FeedRepost.by` those who reposted it (the one who brought it into the
-  feed first). Each person is a `FeedUser`: a `name` and optional `handle` (without `@`),
+  feed first). Each person is a `FeedUser`: a `name` (empty for someone known by handle alone,
+  never the handle in its place: a display name may be the same word, and these lines write
+  `@handle` only for want of a name) and optional `handle` (without `@`),
   `avatar` URL, `avatar_hue` and profile `url` (`http(s)`; the person's name links to it, as
   an author and as the one a context line names). Both take an optional `url` (`http(s)`): the parent post, or
   the repost or reposter. Build them with

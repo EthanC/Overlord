@@ -37,7 +37,7 @@ describe('feedReply', () => {
 		const reply = feedReply({ to: [{ name: ' Ada ' }, { handle: '@grace' }] });
 		expect(reply?.people).toEqual([
 			{ name: 'Ada', hue: hueFor('Ada') },
-			{ name: 'grace', handle: 'grace', hue: hueFor('grace') }
+			{ name: 'grace', nameless: true, handle: 'grace', hue: hueFor('grace') }
 		]);
 		expect(hueFor('grace')).toBe(hueFor('grace'));
 		expect(hueFor('grace')).toBeGreaterThanOrEqual(0);
@@ -138,6 +138,11 @@ describe('wording', () => {
 		expect(contextTarget(reply(1).people[0])).toBe('User 0');
 		expect(contextTarget(reply(2).people[1]!)).toBe('No Handle');
 		expect(contextTarget(reply(3).people[2]!)).toBe('@noname');
+	});
+
+	it('names a person by a name that is their handle too', () => {
+		const people = feedReply({ to: [{ name: 'GTANet', handle: 'GTANet' }] })!.people;
+		expect(contextTarget(people[0])).toBe('GTANet');
 	});
 
 	it('counts the others', () => {

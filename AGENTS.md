@@ -2746,9 +2746,12 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   text, gallery and poll and above a link preview: a shadcn `Item` (`variant="outline"`,
   `size="sm"`, `rounded-lg`) with the asset's logo (`Item.Media`, 32 px; the symbol's first
   character on `bg-muted` without one, or once it fails to load), its name (`Item.Title`, one
-  line, underlined while the card is hovered) and its ticker (`text-xs`, muted). With a `url`
-  the card is an `<a>` to it (new tab): a click on it opens that and not the post, and the
-  keyboard reaches it. A stock that names a resolver (`quotes`) also shows what the asset
+  line, underlined while the card is hovered) and its ticker (`text-xs`, muted). The logo is a
+  button that opens it alone in the media viewer ("View logo of Lumina Robotics",
+  `cursor-zoom-in`; the character that stands in for one is none), so the card is not an `<a>`:
+  with a `url` its name is the link to it, the keyboard's way there, and a click elsewhere on the
+  card opens it too (`postLink`, new tab), not the post. A stock that names a resolver
+  (`quotes`) also shows what the asset
   trades at: at the right the price (`type-figure`, `foreground`; `formatPrice` in
   `kit/stock.ts`: two decimals, or the digits that tell a price under 1) over the day's change
   (`type-figure`, muted, always with its sign: `formatChange`), and below them, across the
@@ -2776,8 +2779,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     day up, `destructive` for a day down, `muted-foreground` for a flat one. It is the one
     place the card is coloured. The change's text stays muted, since `success` is 3.30
     against a widget on the light theme, enough for a graphic and not for text, and its sign
-    says which way, so nothing is told by colour alone. A card that is a link takes no fill
-    of its own when hovered (`[a]:hover:bg-transparent`): on `muted` the light theme's
+    says which way, so nothing is told by colour alone. The card takes no fill
+    of its own when hovered: on `muted` the light theme's
     `success` line would be 2.89. The chart is still, takes no pointer events and is
     `aria-hidden`: the figures say what it shows. It is told its size (`bind:clientWidth`)
     instead of reading the layout as it mounts, and the prices go to it with its series, not

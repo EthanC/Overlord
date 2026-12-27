@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.32 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.28), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.33 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.29), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -217,7 +217,7 @@ Figures close to the line or under it:
   and 6.87 (dark); 9.45 and 8.47 (Obsidian). `destructive` (a day down) is 4.76 and 4.52;
   6.38 and 5.28; 7.26 and 6.51. `muted-foreground` (a flat day) is 6.16 or more everywhere.
   On `muted`, the fill an Item that is a link takes when hovered, the light theme's `success`
-  would be 2.89, so the card takes no fill of its own (`[a]:hover:bg-transparent`). The
+  would be 2.89, so the card takes no fill of its own. The
   change's text is not `success`: at 3.30 it fails as text on the light theme. It is
   `muted-foreground` (6.55 at rest, 6.21 on a hovered row, light; 7.45 and 6.16, dark; 8.47
   and 7.60, Obsidian) with its sign, so the way the day went is never told by colour alone.
@@ -548,7 +548,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | Tagged people | `TaggedPeople` | Since 0.16, the people tagged in a post's media: a line of `text-xs text-muted-foreground` with a 12 px icon, right below the gallery of a post or a quoted post, each name a link (the guide's "Tagged people", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no new colour |
 | Disclosures | `Disclosures` | Since 0.15, what a post's source discloses about it ("Made with AI"): a line of `text-xs text-muted-foreground` with 12 px icons, below the text and gallery of a post or a quoted post (the guide's "Disclosures", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no semantic colour |
 | Edited posts | `EditHistoryLink` | Since 0.23, a post that was edited has a pencil at the end of its author line, before `TranslateButton` (the guide's "Edited posts", **decided** in kind 2026-12-25): the button that ends a "Replying to" line (`variant="ghost"`, `size="icon-xs"`, `text-muted-foreground`) with lucide's `pencil`, a link to the post's edit history, in a `SimpleTooltip` that reads "Edited" |
-| Assets | `StockCard`, `StockChart` | Since 0.13, a post that names a traded asset shows its source's card (the guide's "Stock cards", **decided** in kind 2026-12-22; drawing *proposed*): a shadcn `Item` (`variant="outline"`, `size="sm"`, `rounded-lg`, as a link preview's), with the logo in `Item.Media` (the symbol's first character on `muted` without one), the name as `Item.Title`, the ticker `text-xs text-muted-foreground`, and in `Item.Actions` the price (`type-figure text-foreground`) over the day's change (`type-figure text-muted-foreground`, signed). `Item.Footer` holds `StockChart`: shadcn's `Chart.Container` around LayerChart's `AreaChart` with every axis, grid, rule, legend, highlight and tooltip off, 36 px high (`h-9`), one 1.5 px line over its colour at 12%, `success`, `destructive` or `muted-foreground` by the day ([Colour](#colour) has the contrast). `aria-hidden`, no pointer events, no motion. `Skeleton`s without their pulse hold the places while the price is asked. No new token, role or type style |
+| Assets | `StockCard`, `StockChart` | Since 0.13, a post that names a traded asset shows its source's card (the guide's "Stock cards", **decided** in kind 2026-12-22; drawing *proposed*): a shadcn `Item` (`variant="outline"`, `size="sm"`, `rounded-lg`, as a link preview's), with the logo in `Item.Media` (a `cursor-zoom-in` button that opens it in the media viewer, since 0.33; the symbol's first character on `muted` without one), the name as `Item.Title`, a link underlined while the card is hovered, the ticker `text-xs text-muted-foreground`, and in `Item.Actions` the price (`type-figure text-foreground`) over the day's change (`type-figure text-muted-foreground`, signed). `Item.Footer` holds `StockChart`: shadcn's `Chart.Container` around LayerChart's `AreaChart` with every axis, grid, rule, legend, highlight and tooltip off, 36 px high (`h-9`), one 1.5 px line over its colour at 12%, `success`, `destructive` or `muted-foreground` by the day ([Colour](#colour) has the contrast). `aria-hidden`, no pointer events, no motion. `Skeleton`s without their pulse hold the places while the price is asked. No new token, role or type style |
 | Repositories | `github/RepositoryCard`, `github/ActivityItem` | Since 0.32, a repository in GitHub's activity shows as a card (the guide's "Repository cards", the dot's colour **decided** 2026-12-26; the rest *proposed*): a shadcn `Item` as a stock card's (`variant="outline"`, `size="sm"`, `rounded-lg`, no fill when hovered), the owner's picture in `Item.Media` (`rounded-full` for a person; a `cursor-zoom-in` button that opens it in the media viewer), `owner/name` as `Item.Title`, a link underlined while the card is hovered, the description as `Item.Description`, the language `text-xs text-muted-foreground` after its dot and the stars a `Metric`. The row is a post's: `ViewableAvatar`, the name `font-semibold`, the handle `text-xs text-muted-foreground`, the `Timestamp`, then what was done as a post's text (`text-muted-foreground`, after a `size-3.5` icon); an issue's title is `font-medium`, as a card's. Over a fork, a `PostContext` line names the original (`git-fork`). No new token, role or type style |
 
 All of it in the app since step 2. Outside the kit, the same rule reaches `FeedWidget`'s
@@ -917,5 +917,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.30 | 2026-12-26 | The likes of a post that names a campaign may play their source's animation (`kit/MetricAnimation`), once, over the heart. No new primitive, token, role or type style. |
 | 0.31 | 2026-12-26 | A video in the media viewer has buttons that skip back and on 15 seconds (`rewind`, `fast-forward`). With two more buttons in the row, its time and slider stand over them on a panel narrower than 36 rem, no longer 28. No new primitive, token, role or type style. |
 | 0.32 | 2026-12-26 | GitHub's activity shows a repository as a card (`github/RepositoryCard`), its language with a dot in GitHub's colour, the one literal colour there is; one person's stars next to each other share a header. No new primitive, token, role or type style. |
+| 0.33 | 2026-12-27 | The logo of a stock card opens in the media viewer, so its name is the link in place of the whole card, as on a repository card. No new primitive, token, role or type style. |
 
 **Sign-off:** none yet.

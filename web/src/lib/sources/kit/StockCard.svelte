@@ -6,15 +6,20 @@
      (`StockChart.svelte`, loaded on demand). While the first answer is awaited, skeletons hold
      the figures' and the chart's places, so the row keeps its height; they are still (no
      pulse: nothing in a post moves by itself). Without an answer the card is the asset alone.
-     With a link, the card is a link to it (new tab). -->
+
+     The logo is a button that opens it in the media viewer, so the card is no `<a>`: with a
+     link, a click anywhere else on it opens that (`postLink`, new tab), and its name is the
+     link to it, the keyboard's way there. -->
 <script lang="ts">
 	import * as Item from '#lib/components/ui/item/index.ts';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
 	import { cn } from '#lib/utils.ts';
+	import { postLink } from './link';
 	import { formatChange, formatPrice, stockInitial, type ShownStock } from './stock';
 	import { loadStockChart, stockChart } from './stock-chart.svelte.ts';
 	import { stockQuotes } from './stock-quotes.svelte.ts';
+	import { mediaViewer } from './viewer.svelte.ts';
 
 	interface Props {
 		stock: ShownStock;
@@ -22,6 +27,8 @@
 	}
 
 	let { stock, class: className }: Props = $props();
+
+	const name = $derived(stock.name ?? stock.symbol);
 
 	/** What the asset trades at, shared with every card naming it; none when nothing tells. */
 	const watched = $derived(stockQuotes.of(stock));
@@ -43,29 +50,62 @@
 	let failedLogo = $state<string>();
 </script>
 
-{#snippet card()}
-	<Item.Media variant="image" class="bg-muted">
+<!-- No fill of its own when hovered: on the light theme the chart's `success` line would be 2.89
+     against `muted`, under the 3 a graphic needs. The row's hover fill and the underlined name
+     say it is a link. -->
+<Item.Root
+	variant="outline"
+	size="sm"
+	class={cn('rounded-lg', stock.url && 'cursor-pointer', className)}
+	{@attach postLink(stock.url)}
+>
+	<!-- Rounded and clipped inside, not by `Item.Media`, which would clip the button's focus
+	     outline too. -->
+	<Item.Media variant="image" class="overflow-visible">
 		{#if logo && logo !== failedLogo}
-			<!-- Decorative: the name and the ticker say what it is. -->
-			<img
-				src={logo}
-				alt=""
-				loading="lazy"
-				decoding="async"
-				referrerpolicy="no-referrer"
-				draggable="false"
-				onerror={() => (failedLogo = logo)}
-			/>
+			<button
+				type="button"
+				aria-label="View logo of {name}"
+				class="block size-full cursor-zoom-in overflow-hidden rounded-sm bg-muted"
+				onclick={() => mediaViewer.show([{ type: 'image', url: logo, alt: `Logo of ${name}` }])}
+			>
+				<!-- Decorative: the button is named for it. -->
+				<img
+					src={logo}
+					alt=""
+					loading="lazy"
+					decoding="async"
+					referrerpolicy="no-referrer"
+					draggable="false"
+					onerror={() => (failedLogo = logo)}
+				/>
+			</button>
 		{:else}
-			<span class="text-xs font-semibold text-muted-foreground" aria-hidden="true">
+			<span
+				class="flex size-full items-center justify-center rounded-sm bg-muted text-xs font-semibold text-muted-foreground"
+				aria-hidden="true"
+			>
 				{stockInitial(stock.symbol)}
 			</span>
 		{/if}
 	</Item.Media>
 	<Item.Content class="min-w-0 gap-0">
-		<!-- `underline-offset-auto`: any lower, `truncate` clips the underline. -->
-		<Item.Title class="block w-auto truncate underline-offset-auto group-hover/item:underline">
-			<EmojiText text={stock.name ?? stock.symbol} />
+		<!-- `underline-offset-auto`: any lower, `truncate` clips the underline. Clipped by what is
+		     in it, not by `Item.Title`, which would clip the link's focus outline too. -->
+		<Item.Title class="flex w-auto overflow-visible">
+			{#if stock.url}
+				<!-- Underlined while a click would open it: not over the logo, which opens itself. -->
+				<a
+					href={stock.url}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="truncate rounded-sm underline-offset-auto group-hover/item:underline group-has-[button:hover]/item:no-underline"
+				>
+					<EmojiText text={name} />
+				</a>
+			{:else}
+				<span class="truncate"><EmojiText text={name} /></span>
+			{/if}
 		</Item.Title>
 		<span class="truncate text-xs text-muted-foreground">{stock.symbol}</span>
 	</Item.Content>
@@ -99,21 +139,4 @@
 			</Item.Footer>
 		{/if}
 	{/if}
-{/snippet}
-
-<!-- No fill of its own when hovered (an Item that is a link takes `muted`): on the light theme
-     the chart's `success` line would be 2.89 against it, under the 3 a graphic needs. The row's
-     hover fill and the underlined name say it is a link. -->
-<Item.Root variant="outline" size="sm" class={cn('rounded-lg [a]:hover:bg-transparent', className)}>
-	{#snippet child({ props })}
-		{#if stock.url}
-			<!-- An <a>, so a click on it opens the asset's page rather than the post around it
-			     (`postLink` leaves links alone), and the keyboard reaches it. -->
-			<a {...props} href={stock.url} target="_blank" rel="noopener noreferrer">
-				{@render card()}
-			</a>
-		{:else}
-			<div {...props}>{@render card()}</div>
-		{/if}
-	{/snippet}
 </Item.Root>

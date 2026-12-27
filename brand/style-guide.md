@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.28 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
+**Version:** 0.29 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -698,11 +698,14 @@ does: a card with its name, what it trades at and a chart of its day. **Decided*
   whether every post with a recognised cashtag shows its first ticker, behind a widget's
   "Show stock cards" switch that is on at first: "Yes". Asked whether the build may write
   the chart's rule: "You can add it".
+- "In the feed widget, make the icons for stock tickers clickable to open them in the media
+  viewer" (2026-12-27).
 
 | | Rule |
 |---|---|
 | What shows | The first asset a post's text names, where its source knows one by that cashtag: its logo, its name and its ticker, what it trades at, the change over the day and a chart of the day's prices. Every figure is the source's. Overlord computes none, scores nothing and draws no chart of its own ([Composition](#composition)) |
 | What does not | The source's background picture and its button to a broker: neither is the post |
+| Its logo | A click on it opens it in the media viewer (**decided**, 2026-12-27), as one on a repository card's picture does. The pointer says so (`zoom-in`). A click anywhere else on the card opens the asset's page |
 | The switch | "Show stock cards", a widget's setting, on at first. Off, the widget shows none and asks for no price |
 | Its drawing *(proposed)* | A card like a link preview's: a hairline box, the name in `body`, the ticker in `meta`. The price and the change are figures, measured and not written: `figure`, the price `foreground`, the change `muted-foreground`, always with its sign |
 | The chart *(proposed)* | One line, 1.5 px, over a fill of its colour at 12%, 36 px high, from the day's low to its high. No axis, grid, label or tooltip: the figures say what it shows. Its colour is a post's own, as a note's and a badge's are: `success` for a day up, `destructive` for a day down, `muted-foreground` for a flat one. The change's text takes no colour: `success` on the light theme is 3.30, enough for a graphic and not for text, and the sign says which way |
@@ -1379,5 +1382,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.26 | 2026-12-26 | A hashtag shows the picture X gives it while its campaign runs (**decided** in kind: the maker's words are under "Hashflags"). The drawing is *proposed*. |
 | 0.27 | 2026-12-26 | A post from X that names a campaign with a like animation plays it on its likes (**decided** in kind: the maker's words are under "Like animations"): the one exception to "no celebration". Hashflags said X's animations are left out. The drawing is *proposed*. |
 | 0.28 | 2026-12-26 | A feed of GitHub's activity shows repositories as cards, each language with a dot in GitHub's own colour (**decided**: "Accepted, use GitHub's color"), the one colour that is no token. The owner's picture opens in the media viewer, people show as display name and `@username`, what was done stands where a post has its text, a fork names its original in a line like "Replying to", and the row is no link (all **decided**). The rest of the drawing is *proposed*. |
+| 0.29 | 2026-12-27 | The logo of a stock card opens in the media viewer (**decided**: the maker's words are under "Stock cards"). |
 
 **Sign-off:** none yet.

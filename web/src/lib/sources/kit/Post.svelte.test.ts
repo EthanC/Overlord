@@ -1,6 +1,6 @@
 import Heart from '@lucide/svelte/icons/heart';
 import { flushSync, mount, unmount, type ComponentProps, type Snippet } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Dashboard, FeedItem } from '#lib/api/types.ts';
 import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
@@ -8,6 +8,7 @@ import { DashboardStore, setDashboard } from '#lib/dashboard/store.svelte.ts';
 import { termMatcher } from './match';
 import Post from './Post.svelte';
 import type { PostFields } from './post';
+import { mediaViewer } from './viewer.svelte.ts';
 
 const POST: PostFields = {
 	author: { name: 'rust belt city girl', handle: 'rust', url: 'https://example.com/@rust' },
@@ -106,6 +107,8 @@ const postLinks = () =>
 afterEach(async () => {
 	if (app) await unmount(app);
 	app = undefined;
+	mediaViewer.close();
+	vi.restoreAllMocks();
 	document.body.innerHTML = '';
 });
 
@@ -282,19 +285,55 @@ describe('Post', () => {
 		expect(swaps()).toEqual([]);
 	});
 
-	it('shows the asset a post names as a stock card, a link to its page', () => {
+	it('shows the asset a post names as a stock card, its name a link to its page', () => {
 		const stock = {
 			symbol: 'lmna',
 			name: 'Lumina Robotics',
 			url: 'https://example.com/stocks/LMNA'
 		};
 		show(undefined, { post: { ...POST, stock } });
-		const card = document.querySelector('a[href="https://example.com/stocks/LMNA"]');
+		const link = document.querySelector('a[href="https://example.com/stocks/LMNA"]');
+		expect(link?.textContent?.trim()).toBe('Lumina Robotics');
+		const card = link?.closest('[data-slot="item"]');
 		expect(card?.textContent?.replace(/\s+/g, ' ').trim()).toBe('L Lumina Robotics LMNA');
-		// Without a logo, the symbol's first character stands in (first in the text above);
-		// nothing tells its price.
+		// Without a logo, the symbol's first character stands in (first in the text above), which
+		// opens nothing; nothing tells its price.
 		expect(card?.querySelector('[data-slot="item-media"]')?.textContent?.trim()).toBe('L');
+		expect(card?.querySelector('button')).toBeNull();
 		expect(card?.querySelector('[data-slot="skeleton"]')).toBeNull();
+	});
+
+	it("opens a stock card's logo in the media viewer, not the asset's page or the post", () => {
+		const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+		const url = 'https://example.com/stocks/LMNA';
+		const logo = 'https://example.com/logos/LMNA.png';
+		const stock = { symbol: 'LMNA', name: 'Lumina Robotics', url, logo: { url: logo } };
+		show(undefined, { post: { ...POST, stock } });
+		const button = document.querySelector<HTMLElement>(
+			'[aria-label="View logo of Lumina Robotics"]'
+		)!;
+		button.click();
+		expect(mediaViewer.open).toBe(true);
+		expect(mediaViewer.media).toEqual([
+			{ type: 'image', url: logo, alt: 'Logo of Lumina Robotics' }
+		]);
+		expect(opened).not.toHaveBeenCalled();
+		// Anywhere else on the card opens the asset's page, and only that.
+		button
+			.closest('[data-slot="item"]')!
+			.querySelector<HTMLElement>('[data-slot="item-content"]')!
+			.click();
+		expect(opened.mock.calls.map(([page]) => page)).toEqual([url]);
+	});
+
+	it("has no button for a stock card's logo that fails to load", () => {
+		const stock = { symbol: 'LMNA', logo: { url: 'https://example.com/logos/LMNA.png' } };
+		show(undefined, { post: { ...POST, stock } });
+		const media = document.querySelector('[data-slot="item-media"]')!;
+		media.querySelector('img')!.dispatchEvent(new Event('error'));
+		flushSync();
+		expect(media.querySelector('button')).toBeNull();
+		expect(media.textContent?.trim()).toBe('L');
 	});
 
 	it('shows no stock card where the widget turned them off', () => {

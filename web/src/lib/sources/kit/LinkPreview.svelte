@@ -70,7 +70,10 @@
 					<EmojiText text={preview.site} />
 				</span>
 				{#if preview.title}
-					<Item.Title class="line-clamp-2 w-auto break-words group-hover/item:underline">
+					<!-- `underline-offset-auto`: any lower, the clamp clips the underline of the last line. -->
+					<Item.Title
+						class="line-clamp-2 w-auto break-words underline-offset-auto group-hover/item:underline"
+					>
 						<EmojiText text={preview.title} />
 					</Item.Title>
 				{/if}

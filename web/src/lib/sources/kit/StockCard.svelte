@@ -63,7 +63,8 @@
 		{/if}
 	</Item.Media>
 	<Item.Content class="min-w-0 gap-0">
-		<Item.Title class="block w-auto truncate group-hover/item:underline">
+		<!-- `underline-offset-auto`: any lower, `truncate` clips the underline. -->
+		<Item.Title class="block w-auto truncate underline-offset-auto group-hover/item:underline">
 			<EmojiText text={stock.name ?? stock.symbol} />
 		</Item.Title>
 		<span class="truncate text-xs text-muted-foreground">{stock.symbol}</span>

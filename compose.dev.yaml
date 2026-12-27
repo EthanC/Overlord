@@ -42,6 +42,8 @@ services:
       OVERLORD_ALLOWED_HOSTS: server
       # From .env: the X account the X sources read with (see README.md).
       X_COOKIES: ${X_COOKIES:-}
+      # Likewise the GitHub account the GitHub source reads for.
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     # twscrape's account file (the session in X_COOKIES), kept in memory.
     tmpfs:
       - /tmp

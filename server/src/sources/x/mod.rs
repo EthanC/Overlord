@@ -30,7 +30,6 @@ mod article;
 pub mod hashflags;
 mod home;
 mod image;
-mod kept;
 pub mod pace;
 pub mod parent;
 mod places;
@@ -70,12 +69,15 @@ pub use trends::{Trend, TrendCategory, XTrendsSource};
 pub use tweet::Tweet;
 
 use hashflags::Hashflags;
-use kept::{Kept, Known};
 
 use crate::{
     config::Secret,
     python::{PyModuleHandle, PyRuntime},
-    sources::{FeedPost, FeedProfile, StockQuote, stock_symbol},
+    sources::{
+        FeedPost, FeedProfile, StockQuote,
+        kept::{Kept, Known},
+        stock_symbol,
+    },
 };
 
 const BRIDGE: &str = include_str!("bridge.py");

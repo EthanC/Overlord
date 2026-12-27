@@ -15,6 +15,8 @@
 	leaves out what the first one says (`kit/Post.svelte`). It stays a row a post, so
 	everything here that is kept per row holds. A reply that goes on the newest thread
 	therefore comes in at the thread's foot, under its earlier posts, not at the top.
+	Likewise the items a source groups (`kit/group.ts`: one person's stars) show under one
+	header, that of the newest; they stay newest first.
 
 	New items pushed live are announced as the widget's `notify` setting asks (`notifier`).
 -->
@@ -42,12 +44,8 @@
 	import { providePosts } from '#lib/sources/kit/post-preview.svelte.ts';
 	import { provideProfiles } from '#lib/sources/kit/profile-preview.svelte.ts';
 	import { sourceOptions } from '#lib/sources/options.ts';
-	import {
-		continuesThread,
-		threadGoesOn,
-		threadOrder,
-		unthreaded
-	} from '#lib/sources/kit/thread.ts';
+	import { groupOrder } from '#lib/sources/kit/group.ts';
+	import { continuesThread, threadGoesOn, threadOrder } from '#lib/sources/kit/thread.ts';
 	import { getSourceDefinition } from '#lib/sources/registry.ts';
 	import type { WidgetProps } from '../types';
 	import LiveBody from '../LiveBody.svelte';
@@ -157,10 +155,10 @@
 	const items = $derived(store?.items ?? []);
 	/**
 	 * The items as the list shows them: newest first, each thread as it is read, where the
-	 * source has its threads merged. The item objects are the store's, so a row whose item is
-	 * unchanged does not render again.
+	 * source has its threads merged, with what it groups found. The item objects are the
+	 * store's, so a row whose item is unchanged does not render again.
 	 */
-	const rows = $derived(renderer.threads ? threadOrder(items) : unthreaded(items));
+	const rows = $derived(renderer.threads ? threadOrder(items) : groupOrder(items, renderer.groups));
 	/** Ids of items that arrived above the viewport and have not been scrolled into view. */
 	const unseen = new SvelteSet<number>();
 
@@ -394,7 +392,7 @@
 						<!-- `|global` plays the intro when the list itself is created, too: the first page. -->
 						{#each rows.items as item, index (item.id)}
 							{const place = $derived(rows.places.get(item.id))}
-							<!-- A rule under every row but the last, and none inside a thread. -->
+							<!-- A rule under every row but the last, and none inside a thread or a group. -->
 							<li
 								class={[
 									'hover:bg-accent/40',
@@ -412,6 +410,7 @@
 									{options}
 									renderer={renderer.item}
 									thread={place}
+									count={rows.counts?.get(item.id)}
 									{proximity}
 									eager={startsNear(index)}
 									{nativeAnchoring}

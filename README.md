@@ -60,6 +60,7 @@ All data is stored in Postgres, in `data/postgres` beside `compose.yaml`.
 | X Search | Feed | Posts on X that match a search, latest or top. |
 | X Home | Feed | The home timeline of the X account: Following or For You. |
 | X Trending | List | What is trending on X: for the account, by category or in a place. |
+| GitHub Activity | Feed | What the people and organizations a GitHub account follows are doing. |
 
 ### X
 
@@ -88,6 +89,26 @@ X has no free API for this. Overlord reads X as its website does, through [vladk
 - A post in another language shows X's own translation into English, where X sends one with the post. A button on the post switches it between the translation and the original, and its tooltip names the language. A post seconds old has none yet; it takes one when a later refresh reads it again. **Translate Posts**, in Dashboard Settings, turns it off: posts then show as written, and the button shows the translation. **Copy post text** copies the text that shows.
 - A post that names a stock or a coin by its cashtag shows X's card for it: the name, the price, the day's change and a chart of the day. The post's first such cashtag shows. The price is read from X when the card comes into view, once per ticker in 5 minutes, out of 50 such requests X allows in 15 minutes. At the limit, cards keep what they show. **Show stock cards**, in a widget's settings, turns it off.
 
+### GitHub
+
+GitHub Activity shows what GitHub's own home page does, for the account an access token belongs to.
+
+1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new). Under **Repository access**, **Public repositories** is enough. No permissions are needed.
+2. Put it in `.env`:
+
+   ```sh
+   GITHUB_TOKEN=github_pat_...
+   ```
+
+3. Run `docker compose up -d`.
+
+`GITHUB_TOKEN` is a password. When it expires, the GitHub widgets report an error until it is replaced.
+
+- Four switches, in a widget's settings, set what shows. **Stars** and **Repositories** are what the followed people star, create and fork, read every 5 minutes. **Releases** and **Repository activity** (issues and pull requests opened, closed, merged or reopened) are from the followed people and organizations, read every minute.
+- GitHub may report a release, an issue or a pull request up to 6 hours late.
+- Follows, sponsorships and recommendations are not available outside GitHub's website.
+- GitHub is read only while the dashboard is open somewhere, as X is.
+
 ## Configuration
 
 The configuration is `.env`, beside `compose.yaml`.
@@ -98,6 +119,7 @@ The configuration is `.env`, beside `compose.yaml`.
 | `POSTGRES_USER` / `POSTGRES_DB` | Database user and name. | `overlord` |
 | `PGHOST` / `PGUSER` / `PGPASSWORD` / `PGDATABASE` | The database connection. Left as in `.env.example`. | Required |
 | `X_COOKIES` | Session cookies of the X account the [X sources](#x) read with. | N/A |
+| `GITHUB_TOKEN` | Access token of the account the [GitHub source](#github) reads for. | N/A |
 | `OVERLORD_FEED_RETENTION` | Items stored per feed. Older items are dropped as new ones arrive. | `500` |
 | `OVERLORD_ALLOWED_HOSTS` | Host names Overlord is opened by, separated by commas. `*` allows any. | N/A |
 | `OVERLORD_ALLOWED_ORIGINS` | Other origins allowed to open the WebSocket, separated by commas. Their hosts are allowed too. | N/A |

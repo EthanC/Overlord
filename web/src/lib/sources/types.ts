@@ -2,6 +2,7 @@ import type { Component } from 'svelte';
 
 import type { Feed, FeedItem } from '#lib/api/types.ts';
 import type { IconComponent } from '#lib/widgets/types.ts';
+import type { Together } from './kit/group';
 import type { ThreadPlace } from './kit/thread';
 
 /**
@@ -37,9 +38,12 @@ export interface SourceItemProps<P = unknown> {
 	/**
 	 * Where the item stands in a thread, in a feed that shows it as part of one (only for a
 	 * source whose definition says `threads`): the feed then shows no rule between it and the
-	 * thread's other posts, so one that follows another shows no author of its own.
+	 * thread's other posts, so one that follows another shows no author of its own. The same for
+	 * a group (a source whose definition says `groups`), whose `start` shows the header.
 	 */
 	thread?: ThreadPlace;
+	/** How many items the group has that this one is the `start` of. */
+	count?: number;
 }
 
 /** Front-end half of a data source: its icon and how its items look. */
@@ -69,6 +73,13 @@ export interface SourceDefinition<P = unknown> {
 	 * `kit/Post.svelte` does. Not without it.
 	 */
 	threads?: boolean;
+	/**
+	 * Which items next to each other a feed shows under one header (`kit/group.ts`), such as the
+	 * stars one person gave one after another. Each stays an item of its own. Only for a source
+	 * whose `item` leaves the header out as its `thread` prop says; it has no `threads` then.
+	 * None do without it.
+	 */
+	groups?: Together;
 	/**
 	 * The name of the server's resolver that tells the profiles of the people its items name
 	 * (`ProfileResolver` in `server/src/sources/profile.rs`): resting on one then previews

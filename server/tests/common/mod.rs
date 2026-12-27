@@ -72,6 +72,7 @@ pub fn test_config(retention: i64) -> Config {
         allowed_hosts: overlord::config::AllowedHosts::default(),
         python_path: Vec::new(),
         x_cookies: None,
+        github_token: None,
     }
 }
 

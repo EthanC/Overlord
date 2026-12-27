@@ -1,6 +1,7 @@
 <!-- One line above a post (read with `postContexts`, `feedReply` or `feedRepost` in
      `post-context.ts`): "Replying to Ada Byte and 2 others" or "Reposted by Grace Loop", with the avatars
-     of the people named and an icon at the right (the parent post, or a repost). A shadcn Item.
+     of the people named and an icon at the right (the parent post, or a repost). GitHub's activity
+     has one above a fork, "Forked from engines/loom", which names the repository. A shadcn Item.
      The person named links to their profile when they have one, and resting on their name
      previews it (`profile-preview.svelte.ts`); an avatar picture opens in the
      media viewer (`ViewableAvatar`). With the line's own link, a
@@ -10,6 +11,7 @@
      the button once it has the keyboard's focus. -->
 <script lang="ts">
 	import CornerLeftUp from '@lucide/svelte/icons/corner-left-up';
+	import GitFork from '@lucide/svelte/icons/git-fork';
 	import Repeat2 from '@lucide/svelte/icons/repeat-2';
 
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
@@ -43,7 +45,7 @@
 	let line = $state<HTMLElement | null>(null);
 
 	/** The parent post's icon for a reply; the same as the repost metric's for a repost. */
-	const ICONS = { reply: CornerLeftUp, repost: Repeat2 };
+	const ICONS = { reply: CornerLeftUp, repost: Repeat2, fork: GitFork };
 	const Icon = $derived(ICONS[context.kind]);
 	const avatars = $derived(context.people.slice(0, MAX_CONTEXT_AVATARS));
 	const others = $derived(contextOthers(context));

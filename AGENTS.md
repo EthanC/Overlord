@@ -142,16 +142,21 @@ server/                      Rust crate `overlord` (lib + bin)
                              a source resolves when it is played), stock.rs (a traded asset an
                              item names, and who tells its price), profile.rs (the profile of a
                              person an item names, and who tells it), parent.rs (the post an item
-                             replies to, and who tells it), sources
+                             replies to, and who tells it), kept.rs (upstream's answers to what
+                             cards ask, kept for a while), sources
   src/sources/x/             the X sources: XApi, TwscrapeApi + bridge.py, x_search, x_home, x_trends,
                              XPost, timeline.rs (how a feed of posts is polled), pace.rs (how
                              often a feed on auto is), stream.rs (where a broadcast plays from),
                              image.rs (the size a picture is asked of X at: the original),
                              stock.rs (the asset a cashtag names, and what X says it trades at),
                              profile.rs (an account as a profile preview shows it), parent.rs (a
-                             post as a parent post preview shows it), kept.rs (X's answers to what
-                             cards ask, kept for a while), hashflags.rs (the pictures X shows
-                             after some hashtags, and the animations it gives some likes)
+                             post as a parent post preview shows it), hashflags.rs (the pictures X
+                             shows after some hashtags, and the animations it gives some likes)
+  src/sources/github/        the GitHub source: client.rs (GitHub: the requests, and why one was
+                             refused), activity.rs (`github_activity`), people.rs (what the
+                             followed people do), events.rs (releases, issues and pull
+                             requests from them and the followed organizations), details.rs (what a repository or a pull request is),
+                             profile.rs (an account as a profile preview shows it)
   src/web/                   the web app: its files, and pages passed on to the page renderer
                              (renderer.rs: runs `node index.js`, restarts it, proxies to it)
   tests/                     integration tests (need Postgres; see Commands)
@@ -284,6 +289,7 @@ Environment variables:
 |---|---|
 | `OVERLORD_PYTHON_PATH` | Folders of Python packages, separated like `PATH`; each is added with `site.addsitedir`. Not `PYTHONPATH`: on Windows CPython does not see variables that dotenvy sets after the process starts. |
 | `X_COOKIES` | The X session the X sources read with: `"auth_token=...; ct0=..."` (README.md says where to find them). A secret: it is a `config::Secret`, whose `Debug` output hides it; never log it or put it in an error. Without it the X sources report an error. |
+| `GITHUB_TOKEN` | The access token of the account the [GitHub source](#github-source) reads for. A secret like `X_COOKIES`. Without it that source reports an error. |
 
 Unit tests need Python but neither twscrape nor `X_COOKIES`: `python.rs` tests run inline
 modules, and the bridge test (`sources/x/mod.rs`) runs `bridge.py` against a stub `twscrape`.
@@ -333,7 +339,7 @@ While iterating:
 | `vite.config.ts` | `docker compose -f compose.dev.yaml restart web` |
 | `package.json` / `pnpm-lock.yaml` | `docker compose -f compose.dev.yaml restart web` (reinstalls on start) |
 | Anything else in `server/` (Rust, migrations, `bridge.py`, Python requirements) | `docker compose -f compose.dev.yaml --profile app up -d --build server` |
-| `X_COOKIES` in `.env` | `docker compose -f compose.dev.yaml --profile app up -d server` (compose passes it on) |
+| `X_COOKIES` or `GITHUB_TOKEN` in `.env` | `docker compose -f compose.dev.yaml --profile app up -d server` (compose passes it on) |
 
 **Always rebuild the server image after changing anything in `server/`**, before you look at
 the change in the app or call the work done. The `server` service runs the built image, not
@@ -1101,9 +1107,10 @@ export default defineSource<HackerNewsStory>({
 ```
 
 `StoryItem.svelte` receives `SourceItemProps<HackerNewsStory>`, which is
-`{ item, payload, feed, options, thread }`: the item, its payload, the feed it is shown from
-(its `source`, `config` and `match_terms`), the source's options as the widget has them and,
-only for a source whose definition says `threads`, the item's place in a thread (see below).
+`{ item, payload, feed, options, thread, count }`: the item, its payload, the feed it is shown
+from (its `source`, `config` and `match_terms`), the source's options as the widget has them
+and, only for a source whose definition says `threads` or `groups`, the item's place in a
+thread or a group and how many the group has (see below).
 
 A definition's `options` are switches the source gives every widget showing it
 (`SourceOption`: a `key`, a `label`, optional `help` and a `default`), for how a widget shows
@@ -1115,9 +1122,10 @@ them as `options`. `x_search` has `highlight_matches`; it, `x_home` and the demo
 `stock_cards` (`STOCK_CARDS`, `kit/stock-option.ts`, on by default).
 
 A definition's `profiles` names the resolver that tells the profiles of the people in its
-posts (`x` for `x_search` and `x_home`, `demo` for the demo). It is no option: names have a
-preview in every feed widget showing such a source, and in none without it. Its `posts` names
-the resolver that tells the posts its items reply to, likewise (the same three sources).
+posts (`x` for `x_search` and `x_home`, `github` for `github_activity`, `demo` for the demo).
+It is no option: names have a preview in every feed widget showing such a source, and in none
+without it. Its `posts` names the resolver that tells the posts its items reply to, likewise
+(`x_search`, `x_home` and the demo).
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
@@ -1142,6 +1150,14 @@ order, no rule between a thread's rows) and gives each of those rows its `thread
 the post out by; `{thread}` passed on to `Post` does. Say `threads` only for such a
 renderer: one that ignores `thread` would show whole posts with no rule between them.
 `GenericItem`, which shows no author, has none merged.
+
+A definition's `groups` says which items next to each other in a feed show under one header
+(`Together`, `kit/group.ts`: a function of a newer and an older item), as `github_activity`'s
+one person's stars do (`starsTogether`). `groupOrder` finds them. Unlike a thread, a group stays
+newest first: its newest item is its `start`, whose renderer is told the `count` for the header,
+and the renderer of a `middle` or an `end` leaves the header out. Each stays an item and a row
+of its own, so the context menu, the notifications and the counting of new items are each
+item's. A source has `threads` or `groups`, not both.
 
 A renderer with another layout reuses `sources/kit/` itself (`Avatar`, `ViewableAvatar`, `Timestamp`, `Metric`, `RichText`, `PostText`, `TranslateButton`, `Gallery`, `TaggedPeople`, `Disclosures`, `Note`, `PostContext`, `QuotedPost`, `LinkPreview`, `PollResults`, `StockCard`, `ProfileLink`, `UserBadges`, `postLink`) and follows
 `kit/Post.svelte` for tokens. For pictures and videos, pass
@@ -1664,7 +1680,7 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `TwscrapeApi` keeps each answer, a missing asset's too, for 5 minutes (`STOCK_KEPT`; 500
   symbols at most), asks for one asset at a time (cards waiting for the same one share the
   answer) and, once X's limit is met, asks nothing until it resets (a minute, `HELD`, where X
-  does not say when): `Kept` (`x/kept.rs`), as for profiles. A ticker therefore costs one request in 5 minutes however many
+  does not say when): `Kept` (`sources/kept.rs`), as for profiles. A ticker therefore costs one request in 5 minutes however many
   cards, tabs and feeds show it, and about 16 tickers on screen at once spend the whole
   limit; past it the route answers 503 and the cards keep what they show. A symbol that is
   none is never passed to X.
@@ -1750,6 +1766,74 @@ config form:
 4. `web/src/lib/sources/x_<kind>/index.ts`:
    `defineSource<XPost>({ id, icon, item: XItem, rowHeight: POST_ROW_HEIGHT, threads: true, profiles: 'x' })`.
 5. Extend the stub in the bridge test and add a supervised test.
+
+## GitHub source
+
+`github_activity` (`server/src/sources/github/`, "GitHub Activity") shows, read-only, what
+GitHub's own home page does: what the people and organizations an account follows
+are doing. The account is the one `GITHUB_TOKEN` is of; there is no setting for
+another. Its config is a switch for each kind: `stars` and `repositories` (created or forked),
+on by default, `releases` and `repository_activity` (issues and pull requests opened, closed,
+merged or reopened). `validate` refuses a config with all four off.
+
+The kinds come from two places, because `GET /users/{username}/received_events` tells what
+anyone does in the repositories of the *organizations* the account follows and some of what the
+*people* it follows do, but not most of their stars: of 300 events read on 2026-12-26 it had 52
+stars and 29 forks, and none of the stars GitHub's own page showed. The maker chose the followed
+people for Stars and Repositories (2026-12-26), which is what GitHub's page shows. Of the 123
+releases, issues and pull requests in those events, 99 were in a followed organization's
+repository and 24 by a followed person. Whether the account stars or watches a repository did not
+matter: 18 of the 23 repositories were not starred, and none was watched. So nothing in the app
+says "watched" of them, which on GitHub is another thing.
+
+- **People** (`people.rs`, for `stars` and `repositories`), every 5 minutes
+  (`PEOPLE_INTERVAL`): the account's `viewer.following` over GraphQL, then the 10 newest stars
+  and 5 newest repositories of each person, 10 people a request (`PEOPLE_A_REQUEST`) and 3
+  requests at once. GitHub gives up on a query after 10 s, which 20 people came near; 49 people
+  took 8 s this way, at a point of the 5,000 an hour a request. One that still takes too long
+  (a 502 or 504, `Refusal::TooSlow`) is asked again in halves (`GitHub::in_batches`). An
+  account that follows more than 100 (`PEOPLE_A_ROUND`) has them take turns, a hundred a round,
+  since GitHub also limits the time it spends on an account in a minute. A round brings the
+  100 newest things done; it keeps no cursor, since the `external_id`s
+  (`star:<user>:<repository>`, `repository:<id>`) are the same each time. Neither tells of a
+  private repository made public, nor of follows and sponsorships.
+- **Events** (`events.rs`, for `releases` and `repository_activity`): `received_events` as often
+  as GitHub's `X-Poll-Interval` allows (60 s at least), with the `ETag` of the last answer, so
+  that one that has not changed costs nothing. GitHub has 3 pages of 100. Neither the order nor
+  the ids of events follow time, so a poll reads pages until one holds an event of the first
+  page last read (`State::seen`, saved). GitHub may tell of an event hours late. Other people's
+  stars and forks, pushes, comments, reviews and labels are skipped. An event says of a pull
+  request its number and not its title.
+- **Details** (`details.rs`): what each repository is (description, language with GitHub's
+  colour, stars, its owner's picture and whether that is an organization) and the titles of
+  pull requests, up to 50 repositories a GraphQL request, and what the people of the events are
+  called, up to 100 a request (an event tells a login alone; `Happening::unnamed`), all kept for
+  an hour. What the token cannot see is kept as such, and shows by its name alone.
+- Both halves of a first poll go out in one `emit`, since what a feed's first emit brings is not
+  announced and what a second does is. A poll that fails stores nothing and moves no cursor.
+- **`GitHub`** (`client.rs`) makes every request; the feeds and the previews share one. A
+  refusal is a `RateLimited` (429, or a 403 that says so; GraphQL's `RATE_LIMITED`), which
+  stalls the feed until the limit resets, a `TooSlow` or a `Failed`. A token that is missing or
+  rejected fails the feed with a message that names the variable. `GitHub::at` takes the
+  address of another server: `tests/github.rs` runs the source against a fake.
+- **The payload** is a `GitHubActivity`: an `author` (a `FeedUser`: the name they have set, empty
+  without one, and their login as the `handle`; an app, `dependabot[bot]`, has its name, a "Bot"
+  badge and no handle, which could be a person's), the `action`, a `url`, a `summary` in words (for
+  notifications and "Copy post text"), the `subject` (an issue's, pull request's or release's
+  title and number) and the `repository`. When one was forked, `repository` is the fork and
+  `forked_from` the original (absent when it is gone or cannot be seen). A release's notes are left out: they are Markdown.
+- **Profiles** (`profile.rs`): the `github` profile resolver tells a person's name, picture, bio,
+  location, date and counts, one request each, kept for 15 minutes (`kept.rs`, as X's). GitHub
+  has no banner.
+- **Web** (`sources/github/`): `ActivityItem.svelte` lays an activity out as `Post` does a post:
+  the avatar, the name and `@handle` (the handle alone for someone who has set no name) and its
+  age, then what was done ("Starred a repository") where a post has its text, as the maker
+  decided (2026-12-26; in `text-muted-foreground` after a 14 px icon of the action, `ICONS`), then a repository card (`RepositoryCard.svelte`) or, of an issue, a pull
+  request or a release, the repository's name (and the number) over its title. GitHub has no
+  page for the event itself, so the row is no link (no `postLink`) and its age is none
+  either, as the maker decided (2026-12-26): the links are the person, the card, the title (and
+  the number, which goes where it does and is no tab stop) and the repository's name. `activity.ts` reads the payload and holds the words. See "Repository
+  cards" under [Front-end behaviour](#front-end-behaviour-worth-knowing).
 
 ## Recipe: add a widget type
 
@@ -2590,7 +2674,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   sit in it: with the line's own `url`, a click elsewhere on it opens that (`postLink`, so not
   the post below it; `hover:bg-muted`), and the icon becomes a ghost icon button linking there
   ("Open parent post", "Open repost"), the keyboard's way to it. Resting on a reply's line
-  previews the parent post (see "Parent post previews").
+  previews the parent post (see "Parent post previews"). GitHub's activity has a line of a third
+  kind over a fork, "Forked from engines/loom", which names a repository in a person's place and
+  previews nothing ("Open original repository").
 - **Quoted posts.** `sources/kit/QuotedPost.svelte` shows an item's `quote` as a bordered card
   (`rounded-lg border-border`, an `<article>` named "Quoted post by …") inside the item, below
   its text and gallery and above its metrics and note: a 20 px avatar, the author's name and
@@ -2708,6 +2794,25 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     demo) give each widget "Show stock cards" (`stock_cards`, on by default: `STOCK_CARDS`,
     `kit/stock-option.ts`), which their renderers pass to `Post` as `stocks`. Off, the widget
     shows no card and asks for no price.
+- **Repository cards.** `sources/github/RepositoryCard.svelte` shows a repository someone
+  starred, created or forked: a shadcn `Item` like a stock card's, with no fill of its own when
+  hovered. It has its owner's picture (32 px, round for a person and square for an organization,
+  as on GitHub; the first character without one), its `owner/name` (which breaks after the slash
+  where it must), its description (two lines), its language and its stars (a `Metric`). The
+  picture is a button that opens it alone in the media viewer, as the avatar of the person does
+  ("View rust-lang's avatar", `cursor-zoom-in`), so the card is not an `<a>`: its name is the link
+  to the repository, and a click elsewhere on the card opens it too (`postLink`). A fork's card is
+  of the fork; over the row, "Forked from engines/loom" links to the original, with its owner's
+  picture and a `git-fork` icon: a `PostContext` line of the `fork` kind (`forkedFrom` in
+  `activity.ts` makes it), as a reply has. The language has a dot in the colour GitHub gives it, set
+  inline: the one colour in the app that is no role. It is always beside the language's name, in
+  a hairline that keeps it apart from a surface of its own colour, and only a hex colour is
+  taken (`activity.ts`).
+  - **Grouped stars.** One person's stars next to each other in a feed, each at most a day after
+    the one below it (`TOGETHER_MS`), show under one header: "Starred 2 repositories" and the
+    age of the newest. The rows after the first are the card alone, in the text's column, 8 px
+    under the one before, with no rule between them; a screen reader hears whose each is. See
+    `groups` under [Recipe: add a data source](#recipe-add-a-data-source).
 - **Post and profile links.** `postLink(url)` (`sources/kit/link.ts`) is an attachment: it
   marks the element `data-post-link` and opens the URL with `window.open(url, '_blank',
   'noopener,noreferrer')` on a primary or middle click, unless `opensPost` says no: the click

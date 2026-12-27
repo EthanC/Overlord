@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.27 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
+**Version:** 0.28 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -46,7 +46,8 @@ Three marks are used throughout:
 | Explicit media, blurred until clicked | **Decided** in kind (2026-12-22); drawing *proposed* | Yes (2026-12-22): galleries and the media viewer, and a dashboard setting that turns it off. |
 | A post's translation, in place of its text | **Decided** (2026-12-22): the source's translations, a dashboard switch, a button on the post, the language in its tooltip. The button's icon and place *proposed* | Yes (2026-12-22): posts and quoted posts from X and the demo, a dashboard setting that turns it off, and a button on each such post. |
 | A stock card on a post that names a traded asset | **Decided** in kind (2026-12-22): the source's card, drawn with shadcn components, its price asked when it shows. Drawing *proposed* | Yes (2026-12-22): posts from X and the demo, and a widget setting that turns it off. |
-| A person's profile, previewed at their name in a post | **Decided** in kind (2026-12-25): with the banner, and no switch. Drawing *proposed* | Yes (2026-12-25): names and `@mentions` in posts from X and the demo. |
+| A person's profile, previewed at their name in a post | **Decided** in kind (2026-12-25): with the banner, and no switch. Drawing *proposed* | Yes (2026-12-25): names and `@mentions` in posts from X and the demo. Since 2026-12-26, people in GitHub's activity. |
+| A repository card in GitHub's activity | **Decided** (2026-12-26): GitHub's own colour for a language's dot. The rest of the drawing *proposed* | Yes (2026-12-26): what a followed person starred, created or forked. |
 
 ---
 
@@ -476,7 +477,8 @@ under deuteranopia (1.05).
    means failed, or about to destroy something.
 2. No colour per source, per widget or per dashboard.
 3. The chrome is grey. Colour inside a widget's body belongs to the posts.
-4. No new colour without a new token, and no new token without a decision.
+4. No new colour without a new token, and no new token without a decision. The one exception is
+   GitHub's colour for a language, a dot beside its name ([Repository cards](#repository-cards)).
 5. No blue, and no second accent.
 
 ---
@@ -706,6 +708,39 @@ does: a card with its name, what it trades at and a chart of its day. **Decided*
 | The chart *(proposed)* | One line, 1.5 px, over a fill of its colour at 12%, 36 px high, from the day's low to its high. No axis, grid, label or tooltip: the figures say what it shows. Its colour is a post's own, as a note's and a badge's are: `success` for a day up, `destructive` for a day down, `muted-foreground` for a flat one. The change's text takes no colour: `success` on the light theme is 3.30, enough for a graphic and not for text, and the sign says which way |
 | Loading *(proposed)* | Still blocks of `muted` hold the figures' and the chart's places until the price comes, so the post keeps its height. They do not pulse |
 | Motion | None. The chart is not there, then it is |
+
+### Repository cards
+
+A feed of GitHub's activity shows a repository someone starred, created or forked as a card,
+as GitHub's own page does. **Decided**, 2026-12-26: the feed itself ("Implement a new data
+source for feed widgets: GitHub Activity"), and the one colour in it, in the maker's words:
+"Accepted, use GitHub's color". On the build: "Allowing clicking the inner repository owner
+avatar to open it in the viewer, as you can for the event user". "Change the users to show as
+Display Name @username, as we do for X". "Don't make the outer container a link since we can't
+link to the event itself, only the inner container should be a link (to the repository, user,
+etc., as it already is)". "Move the action text, e.g. "Starred a repository" to where the post
+body of an X post would be". "For the forked repository event, move the resulting fork repo to the
+inner card, and use X's replying to element/design to link to the original repo". "For the Opened
+an issue events, the User/Repository #NUMBER line should be above the issue title", "same for the
+other events in that column". "Make the #NUMBER link to the issue/PR/etc. as well". "For the events in the activity column
+(forked, starred, etc.) let's try the darker text color for the "Starred a repository" etc text
+prefixed with an icon representing the action". "Do the same for "Opened an issue", "Opened a pull
+request", etc. in the other feed".
+
+| | Rule |
+|---|---|
+| Its picture | A click on the owner's picture opens it in the media viewer (**decided**, 2026-12-26), as one on the person's does. The pointer says so (`zoom-in`). A click anywhere else on the card opens the repository |
+| What shows | The owner's picture, the repository's name with its owner's, its description, the language it is written in and its stars. All of it is GitHub's |
+| The language's dot | In the colour GitHub gives the language: the one colour in the app that is no token. Always beside the language's name, so it tells nothing alone. A hairline round it keeps one the colour of the surface apart from it *(proposed)* |
+| Its drawing *(proposed)* | A card like a stock card's: a hairline box, the name in `body`, the description under it in `muted-foreground`, at most two lines, the language in `meta`, the stars as a post's counts are. The owner's picture is round for a person and square for an organization, as on GitHub |
+| Its links | The row is no link, and its age is none: GitHub has no page for the event (**decided**, 2026-12-26). The person, the card, and an issue's title, number and repository are |
+| Its people | The display name, then `@username`, as on a post from X (**decided**, 2026-12-26). Someone who has set no name is `@username` alone *(proposed)* |
+| The row around it *(proposed)* | A post's: the avatar, then the name, handle and age on one line. An issue, a pull request or a release has no card but its title, in the weight of a card's |
+| The repository of an issue, a pull request or a release | Its name, and the number, in `meta` over the title. The number links where the title does (**decided**, 2026-12-27) |
+| What was done | "Starred a repository", in `body`, where a post has its text (**decided**, 2026-12-26). It is `muted-foreground`, after an icon for what was done (**decided**, 2026-12-27: "We'll keep them"). The icons are GitHub's own as near as Lucide has them, 14 px and in the text's colour, never in GitHub's green, red or purple: a star, a folder with a plus, a fork, a tag for a release, a dotted or checked circle for an issue, and the three of a pull request (open, closed, merged) |
+| A fork | Its card is the fork. The original is named in a line over the row, "Forked from engines/loom", drawn as a "Replying to" line is, and linked (**decided**, 2026-12-26). The line's icon is GitHub's own for a fork, and it is left out when the original is gone *(proposed)* |
+| Several stars *(proposed)* | One person's stars next to each other share the header of the newest, "Starred 2 repositories". The cards stand 8 px apart, with no rule between them |
+| Motion | None of its own. Its stars roll as a post's counts do |
 
 ### Profile previews
 
@@ -1256,6 +1291,10 @@ Where this guide had to pick, or could not.
       colours and the change left uncoloured, placeholders that do not pulse, and leaving out
       X's background picture and its broker button. All of it is the maker's to confirm or
       change.
+- [ ] **How GitHub's activity is drawn.** The maker asked for the feed and accepted GitHub's
+      colours (2026-12-26). The build chose the rest: a card after a stock card's, the hairline
+      round the dot, square pictures for organizations, a title without a card for issues, pull
+      requests and releases, and a day as the most time between stars that share a header. All of it is the maker's to confirm or change.
 - [ ] **How a profile preview is drawn.** The maker asked for the preview, on names and
       `@mentions`, with the banner and without a switch (2026-12-25). The build chose the
       rest: the half second before it opens, the card's width and order, the avatar over the
@@ -1339,5 +1378,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.25 | 2026-12-26 | An organization's badge links to the organization's account, beside the author's own link rather than in it (**decided**). |
 | 0.26 | 2026-12-26 | A hashtag shows the picture X gives it while its campaign runs (**decided** in kind: the maker's words are under "Hashflags"). The drawing is *proposed*. |
 | 0.27 | 2026-12-26 | A post from X that names a campaign with a like animation plays it on its likes (**decided** in kind: the maker's words are under "Like animations"): the one exception to "no celebration". Hashflags said X's animations are left out. The drawing is *proposed*. |
+| 0.28 | 2026-12-26 | A feed of GitHub's activity shows repositories as cards, each language with a dot in GitHub's own colour (**decided**: "Accepted, use GitHub's color"), the one colour that is no token. The owner's picture opens in the media viewer, people show as display name and `@username`, what was done stands where a post has its text, a fork names its original in a line like "Replying to", and the row is no link (all **decided**). The rest of the drawing is *proposed*. |
 
 **Sign-off:** none yet.

@@ -1,7 +1,7 @@
 # Overlord — Design system
 
-**Version:** 0.31 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
-**Inputs used:** `brand/style-guide.md` (0.27), `brand/identity/logo/`, `AGENTS.md`, and
+**Version:** 0.32 (draft) · **Date:** 2026-12-26 · **Owner:** ethanc, the maker
+**Inputs used:** `brand/style-guide.md` (0.28), `brand/identity/logo/`, `AGENTS.md`, and
 `web/src` as it was on `main` at `73d209d`.
 **Status:** a draft for the maker's review. The six steps of its [rollout](#6-rollout): colour,
 type, the frame, the chime, the tally and the marks, are applied to the app (2026-12-14). It adds no
@@ -233,7 +233,9 @@ Figures close to the line or under it:
 **Rules of use** are the style guide's ("Colour", rules 1 to 5). For code they come to this:
 
 - A component names a role, never a base value and never a literal. `text-n-700` does not
-  exist: the neutrals are not exposed to Tailwind.
+  exist: the neutrals are not exposed to Tailwind. The one literal is a language's colour, which
+  is GitHub's (`github/RepositoryCard`, since 0.32): an inline `background-color` on a 10 px dot
+  in a `border-border` hairline, `aria-hidden`, beside the language's name.
 - `signal` has three uses and `tick` one. Neither is a text, icon, border or background
   utility anywhere else. A search for `signal` in `web/src` should find `app.css`, the frame
   and `LiveLight`.
@@ -547,6 +549,7 @@ devices stop at them, and they keep the semantic colours as a post's own.
 | Disclosures | `Disclosures` | Since 0.15, what a post's source discloses about it ("Made with AI"): a line of `text-xs text-muted-foreground` with 12 px icons, below the text and gallery of a post or a quoted post (the guide's "Disclosures", **decided** in kind 2026-12-25; drawing *proposed*). No fill and no semantic colour |
 | Edited posts | `EditHistoryLink` | Since 0.23, a post that was edited has a pencil at the end of its author line, before `TranslateButton` (the guide's "Edited posts", **decided** in kind 2026-12-25): the button that ends a "Replying to" line (`variant="ghost"`, `size="icon-xs"`, `text-muted-foreground`) with lucide's `pencil`, a link to the post's edit history, in a `SimpleTooltip` that reads "Edited" |
 | Assets | `StockCard`, `StockChart` | Since 0.13, a post that names a traded asset shows its source's card (the guide's "Stock cards", **decided** in kind 2026-12-22; drawing *proposed*): a shadcn `Item` (`variant="outline"`, `size="sm"`, `rounded-lg`, as a link preview's), with the logo in `Item.Media` (the symbol's first character on `muted` without one), the name as `Item.Title`, the ticker `text-xs text-muted-foreground`, and in `Item.Actions` the price (`type-figure text-foreground`) over the day's change (`type-figure text-muted-foreground`, signed). `Item.Footer` holds `StockChart`: shadcn's `Chart.Container` around LayerChart's `AreaChart` with every axis, grid, rule, legend, highlight and tooltip off, 36 px high (`h-9`), one 1.5 px line over its colour at 12%, `success`, `destructive` or `muted-foreground` by the day ([Colour](#colour) has the contrast). `aria-hidden`, no pointer events, no motion. `Skeleton`s without their pulse hold the places while the price is asked. No new token, role or type style |
+| Repositories | `github/RepositoryCard`, `github/ActivityItem` | Since 0.32, a repository in GitHub's activity shows as a card (the guide's "Repository cards", the dot's colour **decided** 2026-12-26; the rest *proposed*): a shadcn `Item` as a stock card's (`variant="outline"`, `size="sm"`, `rounded-lg`, no fill when hovered), the owner's picture in `Item.Media` (`rounded-full` for a person; a `cursor-zoom-in` button that opens it in the media viewer), `owner/name` as `Item.Title`, a link underlined while the card is hovered, the description as `Item.Description`, the language `text-xs text-muted-foreground` after its dot and the stars a `Metric`. The row is a post's: `ViewableAvatar`, the name `font-semibold`, the handle `text-xs text-muted-foreground`, the `Timestamp`, then what was done as a post's text (`text-muted-foreground`, after a `size-3.5` icon); an issue's title is `font-medium`, as a card's. Over a fork, a `PostContext` line names the original (`git-fork`). No new token, role or type style |
 
 All of it in the app since step 2. Outside the kit, the same rule reaches `FeedWidget`'s
 "N new" pill and `ConfigBudget`'s count.
@@ -813,6 +816,9 @@ maker started as written ("Start the plan", 2026-12-14).
 - [ ] **The stock card** (0.13): the card's layout, the figures' roles, the chart's line, fill,
       height and three colours, the change left uncoloured, the still placeholders and the
       card's missing hover fill are the build's. See the style guide's "Decisions needed".
+- [ ] **The repository card** (0.32): its layout, the dot's hairline, the square pictures of
+      organizations and the shared header of several stars are the build's. See the style
+      guide's "Decisions needed".
 - [ ] **The profile preview** (0.19): when it opens and closes, the card's width and order, the
       avatar's ring, the counts as figures and the three lines for a failed lookup are the
       build's. See the style guide's "Decisions needed".
@@ -849,6 +855,11 @@ maker started as written ("Start the plan", 2026-12-14).
   down, an asset without a price and a rate limit, the last three by rewriting what the
   server sent the browser. Its contrast is computed, not observed. A flat day's grey line was
   not looked at. Forced colours, Firefox and Safari were not looked at.
+- The repository card and the rows of GitHub's activity were looked at with a real account's
+  feed, in Chromium on a development machine: in the three themes, at a widget's default and
+  smallest widths and in the phone's deck, with the profile preview over them. The dot's contrast
+  against the surfaces was not computed: it is any colour GitHub picks, and tells nothing alone.
+  Forced colours, Firefox and Safari were not looked at.
 - The profile preview was looked at with the demo's and X's accounts, in headless Chromium on a
   development machine: in the three themes, loading, whole, without a banner, unavailable and
   rate limited (the last two by rewriting what the server sent the browser), by the keyboard,
@@ -905,5 +916,6 @@ maker started as written ("Start the plan", 2026-12-14).
 | 0.29 | 2026-12-26 | A hashtag, and a list row's title, may have a small picture after it (`kit/TextIcon`), an emoji's size. No new primitive, token, role or type style. |
 | 0.30 | 2026-12-26 | The likes of a post that names a campaign may play their source's animation (`kit/MetricAnimation`), once, over the heart. No new primitive, token, role or type style. |
 | 0.31 | 2026-12-26 | A video in the media viewer has buttons that skip back and on 15 seconds (`rewind`, `fast-forward`). With two more buttons in the row, its time and slider stand over them on a panel narrower than 36 rem, no longer 28. No new primitive, token, role or type style. |
+| 0.32 | 2026-12-26 | GitHub's activity shows a repository as a card (`github/RepositoryCard`), its language with a dot in GitHub's colour, the one literal colour there is; one person's stars next to each other share a header. No new primitive, token, role or type style. |
 
 **Sign-off:** none yet.

@@ -26,8 +26,10 @@ export interface ThreadOrder {
 	 * ones given, so a row whose item is unchanged does not render again.
 	 */
 	items: readonly FeedItem[];
-	/** The place of each post that is in a thread, by item id. */
+	/** The place of each post that is in a thread (or a group, `group.ts`), by item id. */
 	places: ReadonlyMap<number, ThreadPlace>;
+	/** How many items a group has, by the id of its first; none without groups. */
+	counts?: ReadonlyMap<number, number>;
 }
 
 const NO_PLACES: ReadonlyMap<number, ThreadPlace> = new Map();

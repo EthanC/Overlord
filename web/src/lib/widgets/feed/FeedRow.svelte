@@ -29,8 +29,10 @@
 		options: SourceOptions;
 		/** The source's item renderer. */
 		renderer: SourceDefinition['item'];
-		/** Where the item stands in a thread the list shows as one post; in none without it. */
+		/** Where the item stands in a thread or a group the list shows as one; in none without it. */
 		thread?: ThreadPlace;
+		/** How many items the group has that this one is the first of. */
+		count?: number;
 		proximity: Proximity | null;
 		/** Render at once, before the first report (the row is probably in view). Read once. */
 		eager: boolean;
@@ -44,6 +46,7 @@
 		options,
 		renderer: Item,
 		thread,
+		count,
 		proximity,
 		eager,
 		nativeAnchoring
@@ -110,6 +113,6 @@
 	{@attach watch}
 >
 	{#if near && feed}
-		<Item {item} payload={item.payload} {feed} {options} {thread} />
+		<Item {item} payload={item.payload} {feed} {options} {thread} {count} />
 	{/if}
 </div>

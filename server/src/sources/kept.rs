@@ -1,6 +1,6 @@
-//! What X answered, kept for a while: the cards of a dashboard ask X about
-//! one thing at a time (what an asset trades at, who an account is), the
-//! same thing often, and X allows few such requests.
+//! What an upstream answered, kept for a while: the cards of a dashboard ask
+//! about one thing at a time (what an asset trades at, who an account is), the
+//! same thing often, and an upstream such as X allows few such requests.
 
 use std::{
     collections::HashMap,
@@ -10,30 +10,30 @@ use std::{
 
 use tokio::sync::MutexGuard;
 
-/// How long nothing is asked after X's rate limit was met, when X did not
-/// say how long it lasts.
+/// How long nothing is asked after a rate limit was met, when upstream did
+/// not say how long it lasts.
 const HELD: Duration = Duration::from_secs(60);
 
-/// X's answers to one kind of question, by what was asked about.
+/// Upstream's answers to one kind of question, by what was asked about.
 pub(super) struct Kept<T> {
     /// How long an answer is kept.
     fresh: Duration,
     /// The most answers kept.
     most: usize,
     answers: Mutex<HashMap<String, (Instant, T)>>,
-    /// Until when X's rate limit holds: nothing is asked before.
+    /// Until when the rate limit holds: nothing is asked before.
     held: Mutex<Option<Instant>>,
-    /// Held while X is asked, so that those who ask the same at once (a feed
+    /// Held while upstream is asked, so that those who ask the same at once (a feed
     /// full of cards, as it is drawn) cost one request: the others find the
     /// first one's answer kept.
     asking: tokio::sync::Mutex<()>,
 }
 
-/// What is known without asking X.
+/// What is known without asking upstream.
 #[derive(Debug, PartialEq)]
 pub(super) enum Known<T> {
     Answer(T),
-    /// X's rate limit holds, for this long.
+    /// The rate limit holds, for this long.
     Held(Duration),
 }
 
@@ -48,8 +48,8 @@ impl<T: Clone> Kept<T> {
         }
     }
 
-    /// What is known of `key`: X's answer while it is fresh, else that its
-    /// rate limit holds. `None` when X can be asked.
+    /// What is known of `key`: the answer while it is fresh, else that the
+    /// rate limit holds. `None` when upstream can be asked.
     pub fn known(&self, key: &str) -> Option<Known<T>> {
         if let Some((at, answer)) = self.answers.lock().unwrap().get(key)
             && at.elapsed() < self.fresh
@@ -60,13 +60,13 @@ impl<T: Clone> Kept<T> {
         held.checked_duration_since(Instant::now()).map(Known::Held)
     }
 
-    /// Waits for the turn to ask X. Look at what is [`Kept::known`] again
+    /// Waits for the turn to ask. Look at what is [`Kept::known`] again
     /// once it has come: another may have asked the same meanwhile.
     pub async fn turn(&self) -> MutexGuard<'_, ()> {
         self.asking.lock().await
     }
 
-    /// Keeps X's `answer` about `key`.
+    /// Keeps the `answer` about `key`.
     pub fn keep(&self, key: String, answer: T) {
         let mut answers = self.answers.lock().unwrap();
         answers.retain(|_, (at, _)| at.elapsed() < self.fresh);
@@ -75,8 +75,8 @@ impl<T: Clone> Kept<T> {
         }
     }
 
-    /// X's rate limit was met: nothing is asked for `retry_after`, or
-    /// [`HELD`] when X did not say.
+    /// The rate limit was met: nothing is asked for `retry_after`, or [`HELD`]
+    /// when upstream did not say.
     pub fn hold(&self, retry_after: Option<Duration>) {
         *self.held.lock().unwrap() = Some(Instant::now() + retry_after.unwrap_or(HELD));
     }

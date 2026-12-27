@@ -45,6 +45,9 @@ pub struct Config {
     /// Session cookies of the X account the X sources read with (`X_COOKIES`):
     /// `auth_token=...; ct0=...`. Without them those sources report an error.
     pub x_cookies: Option<Secret>,
+    /// Access token of the GitHub account the GitHub source reads for
+    /// (`GITHUB_TOKEN`). Without it that source reports an error.
+    pub github_token: Option<Secret>,
 }
 
 /// A credential from the environment. Its `Debug` output hides the value, so
@@ -138,6 +141,7 @@ impl Config {
             allowed_hosts,
             python_path,
             x_cookies: optional("X_COOKIES").map(Secret::new),
+            github_token: optional("GITHUB_TOKEN").map(Secret::new),
         })
     }
 
@@ -298,6 +302,7 @@ mod tests {
             allowed_hosts: AllowedHosts::default(),
             python_path: Vec::new(),
             x_cookies: None,
+            github_token: None,
         };
         assert!(!format!("{config:?}").contains("hunter2"));
         assert!(config.connect_options().is_ok());

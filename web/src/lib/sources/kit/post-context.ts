@@ -1,5 +1,6 @@
 // Validation and wording of the context lines above posts (`PostContext.svelte`): "Replying
-// to Ada Byte" (a `FeedReply`) and "Reposted by Grace Loop" (a `FeedRepost`). Pure, so it is unit-tested.
+// to Ada Byte" (a `FeedReply`), "Reposted by Grace Loop" (a `FeedRepost`) and, in GitHub's
+// activity, "Forked from engines/loom" (`github/activity.ts`). Pure, so it is unit-tested.
 
 import type { FeedReply, FeedRepost, JsonValue } from '#lib/api/types.ts';
 import { feedBadges, type ShownBadge } from './badge';
@@ -16,19 +17,21 @@ const MAX_PEOPLE = 100;
 /** Longest name or handle shown. */
 const MAX_NAME = 64;
 
-/** What a line says about its post. */
-export type PostContextKind = 'reply' | 'repost';
+/** What a line says about its post. A `fork`'s names a repository where the others name people. */
+export type PostContextKind = 'reply' | 'repost' | 'fork';
 
 /** The words before the first person's name. */
 export const CONTEXT_LEAD: Record<PostContextKind, string> = {
 	reply: 'Replying to',
-	repost: 'Reposted by'
+	repost: 'Reposted by',
+	fork: 'Forked from'
 };
 
 /** The name of the button at the end of a line that opens its link. */
 export const CONTEXT_LINK_LABEL: Record<PostContextKind, string> = {
 	reply: 'Open parent post',
-	repost: 'Open repost'
+	repost: 'Open repost',
+	fork: 'Open original repository'
 };
 
 /** Someone a line names, ready to show. */

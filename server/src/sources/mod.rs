@@ -16,6 +16,8 @@ pub mod context;
 pub mod demo;
 pub mod demo_list;
 pub mod disclosure;
+pub mod github;
+mod kept;
 pub mod link_preview;
 pub mod list;
 pub mod media;
@@ -237,6 +239,11 @@ impl SourceRegistry {
         registry.register_stocks(x::stock::RESOLVER, x::XStocks::new(x.clone()));
         registry.register_profiles(x::profile::RESOLVER, x::XProfiles::new(x.clone()));
         registry.register_posts(x::parent::RESOLVER, x::XPosts::new(x));
+
+        // One account for every GitHub feed, and its rate limit.
+        let github = Arc::new(github::GitHub::new(config.github_token.clone()));
+        registry.register(github::GitHubActivitySource::new(github.clone()));
+        registry.register_profiles(github::RESOLVER, github::GitHubProfiles::new(github));
         registry
     }
 

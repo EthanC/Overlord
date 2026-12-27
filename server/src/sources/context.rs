@@ -39,19 +39,24 @@ pub struct SourceEnv {
 
 impl SourceEnv {
     pub fn new(db: PgPool, hub: Hub, retention: i64) -> anyhow::Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("Overlord/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
-            .context("building HTTP client")?;
         Ok(Self {
             db,
             hub,
-            http,
+            http: http_client()?,
             retention,
         })
     }
+}
+
+/// An HTTP client as [`FeedContext::http`] is one, for what asks upstream
+/// outside a feed too (a resolver).
+pub(super) fn http_client() -> anyhow::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(concat!("Overlord/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .context("building HTTP client")
 }
 
 /// Whether a feed's source has yet to catch up: it was started for a feed

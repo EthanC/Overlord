@@ -4,19 +4,21 @@
      has ended it also gets a check. Below them, the total and when voting ends ("Ends in 3
      hours", "Ended 2 days ago", the date in a tooltip). Read-only: there is no voting. Where a
      row is too narrow for the label beside the numbers, the numbers wrap below it. A bar
-     fills with `clip-path`, not `width`, so a change of votes eases without layout. An option
-     with a picture has it as a thumbnail before its bar (`PollPicture`), which opens the media
-     viewer on the poll's pictures; in such a poll the rows are as high as a thumbnail, and an
-     option without a picture keeps its place empty, so the bars line up. -->
+     fills with `clip-path`, not `width`, so a change of votes eases without layout; the votes
+     and their total roll, as a post's counts do (`RollingCount`). An option with a picture has
+     it as a thumbnail before its bar (`PollPicture`), which opens the media viewer on the poll's
+     pictures; in such a poll the rows are as high as a thumbnail, and an option without a
+     picture keeps its place empty, so the bars line up. -->
 <script lang="ts">
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 
 	import SimpleTooltip from '#lib/components/SimpleTooltip.svelte';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
-	import { clock, formatCount, formatDateTime } from '#lib/time.svelte.ts';
+	import { clock, formatDateTime, formatNumber } from '#lib/time.svelte.ts';
 	import { cn } from '#lib/utils.ts';
-	import { formatVotes, pollTiming, type ShownPoll } from './poll';
+	import { formatVotes, pollTiming, votesNoun, type ShownPoll } from './poll';
 	import PollPicture from './PollPicture.svelte';
+	import RollingCount from './RollingCount.svelte';
 	import { mediaViewer } from './viewer.svelte.ts';
 
 	interface Props {
@@ -83,7 +85,7 @@
 							class="relative hidden shrink-0 text-muted-foreground type-figure @[16rem]:inline"
 							aria-hidden="true"
 						>
-							{formatCount(option.votes)}
+							<RollingCount value={option.votes} />
 						</span>
 						<span class="sr-only">, {formatVotes(option.votes)},</span>
 						<span
@@ -102,7 +104,10 @@
 	{#if poll.total !== undefined || timing}
 		<p class="flex flex-wrap items-baseline gap-x-1.5 text-dim-foreground type-figure">
 			{#if poll.total !== undefined}
-				<span>{formatVotes(poll.total)}</span>
+				<span>
+					<RollingCount value={poll.total} format={formatNumber} />
+					{votesNoun(poll.total)}
+				</span>
 			{/if}
 			{#if poll.total !== undefined && timing}
 				<span aria-hidden="true">·</span>

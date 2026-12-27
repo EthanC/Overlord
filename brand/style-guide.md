@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.31 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
+**Version:** 0.32 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -958,6 +958,9 @@ shadcn's overlays, as they ship:
 
 A count in a post's metrics row (likes, reposts, views) rolls when it is updated, while the
 dashboard's "Animate New Items" is on (**decided** in kind, 2026-12-25; drawing *proposed*).
+So does a poll's vote count, each option's and the total (**decided**, 2026-12-27: "the vote
+count should roll if the animation setting is enabled for the dashboard, as post engagements
+do"). A poll's percentages change at once, and its bars ease as they did.
 
 | Part | Rule |
 |---|---|
@@ -1392,5 +1395,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.29 | 2026-12-27 | The logo of a stock card opens in the media viewer (**decided**: the maker's words are under "Stock cards"). |
 | 0.30 | 2026-12-27 | Explicit media that was revealed has a small button on its thumbnail that blurs it again (**decided**: the maker's words are under "Explicit media"). The button's drawing is *proposed*. |
 | 0.31 | 2026-12-27 | The context menu of GitHub's activity copies the link alone, named for what it is to (**decided**: the maker's words are under "Repository cards"). The wording is *proposed*. |
+| 0.32 | 2026-12-27 | A poll's vote counts, each option's and the total, roll when they are updated, as the counts in a post's metrics row do (**decided**: the maker's words are under "Rolling counts"). |
 
 **Sign-off:** none yet.

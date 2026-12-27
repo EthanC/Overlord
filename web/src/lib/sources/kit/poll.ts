@@ -151,7 +151,12 @@ export function pollTiming(endsAt: string, now: number): { ended: boolean; text:
 	return { ended, text: ended ? `Ended ${when}` : `Ends ${when}` };
 }
 
+/** What `votes` of them are called: "vote" for one, else "votes". */
+export function votesNoun(votes: number): string {
+	return votes === 1 ? 'vote' : 'votes';
+}
+
 /** "1 vote", "1,234 votes". */
 export function formatVotes(votes: number): string {
-	return `${formatNumber(votes)} ${votes === 1 ? 'vote' : 'votes'}`;
+	return `${formatNumber(votes)} ${votesNoun(votes)}`;
 }

@@ -1,8 +1,8 @@
 <!--
-	A count, in its compact form ("1.2K"). While the dashboard animates new items, a change of
-	it rolls: the characters that changed give way to the new ones, upward when the count grew
-	and downward when it fell, over the dashboard's `arrival_ms`. At rest it is plain text, so a
-	feed's rows carry nothing for it. Nothing rolls as the count first shows, when a change is
+	A count, in its compact form ("1.2K") unless `format` writes it another way. While the
+	dashboard animates new items, a change of it rolls: the characters that changed give way to
+	the new ones, upward when the count grew and downward when it fell, over the dashboard's
+	`arrival_ms`. At rest it is plain text, so a feed's rows carry nothing for it. Nothing rolls as the count first shows, when a change is
 	too small to show ("34.1K" either way), in a feed's row out of view or under reduced motion.
 -->
 <script lang="ts">
@@ -15,11 +15,17 @@
 	import { countRoll, type CountRoll } from './count';
 	import { useRowView } from './row-view';
 
-	let { value }: { value: number } = $props();
+	interface Props {
+		value: number;
+		/** How the count is written. */
+		format?: (value: number) => string;
+	}
+
+	let { value, format = formatCount }: Props = $props();
 
 	const dashboard = hasDashboard() ? getDashboard() : null;
 	const row = useRowView();
-	const text = $derived(formatCount(value));
+	const text = $derived(format(value));
 
 	/** The change being shown; none at rest. */
 	let roll = $state.raw<CountRoll | null>(null);

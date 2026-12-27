@@ -2194,8 +2194,9 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   rolls whole. A change the compact form does not show rolls nothing, nor does a count that
   has just mounted, nor any under reduced motion. At rest the count is plain text, so rows
   cost no more for it; another change during a roll starts a new one from the count it was
-  going to. The count's tooltip has it in full, grouped as the reader's locale writes it
-  (`formatNumber`: "1,234 likes").
+  going to. A poll's votes roll alike, each option's and their total (`PollResults`; the total is
+  written in full, `RollingCount`'s `format`); its percentages do not. The count's tooltip has it
+  in full, grouped as the reader's locale writes it (`formatNumber`: "1,234 likes").
 - **Like animations.** A post whose likes have an animation (`like_animation`: X's, of a
   campaign's posts, or the demo's) plays it over the heart in its metrics row
   (`kit/MetricAnimation.svelte`, around a `Metric` with an `animation`). Nobody likes anything:
@@ -2746,7 +2747,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   the numbers wrap below it. Below the rows: the total ("1,234 votes", only when the source
   gives it) and when voting ends ("Ends in 3 hours", "Ended 2 days ago", `pollTiming`; the date
   in a tooltip), kept current by the shared clock. The bar fills with `clip-path`, not `width`,
-  so updated counts ease (500 ms, none under reduced motion) without layout. An option with a
+  so updated counts ease (500 ms, none under reduced motion) without layout, and the votes and
+  their total roll (see "Rolling counts"). An option with a
   picture (`image`) has it as a thumbnail before its bar (`kit/PollPicture.svelte`: 40 px
   square, `rounded-md`, cropped to fit, on `bg-muted`, its size from its classes and never
   from the loaded picture): a button ("View picture of Tabs", `cursor-zoom-in`) that opens the

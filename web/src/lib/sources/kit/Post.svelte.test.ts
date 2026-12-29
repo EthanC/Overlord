@@ -95,6 +95,8 @@ const swaps = () =>
 const named = () => swaps().map((button) => button.getAttribute('aria-label'));
 /** The pencils of a post that was edited. */
 const pencils = () => [...document.querySelectorAll('a[aria-label="Edited, open edit history"]')];
+/** The trash cans of a post that was deleted. */
+const trashCans = () => [...document.querySelectorAll('[role="img"][aria-label="Deleted"]')];
 const said = () => document.body.textContent ?? '';
 /** The classes of the post's own element, which hold how far it stands from its neighbours. */
 const padding = () => (document.querySelector('[data-post-link]') as HTMLElement).className;
@@ -434,6 +436,35 @@ describe('Post', () => {
 		it('is the only kind of post with one', () => {
 			show(undefined, { post: TRANSLATED });
 			expect(pencils()).toEqual([]);
+		});
+	});
+
+	describe('that was deleted', () => {
+		const DELETED: PostFields = {
+			...TRANSLATED,
+			url: 'https://example.com/posts/2',
+			edit_history: 'https://example.com/posts/2/history',
+			deleted: true
+		};
+
+		it('has a red border and a trash can, before its pencil', () => {
+			show(undefined, { post: DELETED });
+			expect(padding()).toContain('border-destructive');
+			expect(trashCans()).toHaveLength(1);
+			expect(trashCans()[0]!.nextElementSibling).toBe(pencils()[0]);
+			expect(said()).toContain('Hello, world');
+		});
+
+		it('has them where the post follows another of its thread, too', () => {
+			show(undefined, { post: DELETED, thread: 'end' });
+			expect(padding()).toContain('border-destructive');
+			expect(trashCans()).toHaveLength(1);
+		});
+
+		it('is the only kind of post with them', () => {
+			show(undefined, { post: { ...DELETED, deleted: undefined } });
+			expect(padding()).not.toContain('border-destructive');
+			expect(trashCans()).toEqual([]);
 		});
 	});
 

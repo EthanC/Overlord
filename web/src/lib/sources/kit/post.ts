@@ -41,6 +41,8 @@ export interface PostFields {
 	url?: string;
 	/** The page of the post's versions, on a post that was edited: a pencil links to it. */
 	edit_history?: string;
+	/** Whether the post was deleted at its source since it was read. */
+	deleted?: boolean;
 	repost?: FeedRepost;
 	reply?: FeedReply;
 	body?: FeedText;
@@ -86,6 +88,8 @@ export interface ShownPost {
 	url?: string;
 	/** The post's versions, on a post that was edited; `http(s)` only. */
 	editHistory?: string;
+	/** Whether the post was deleted at its source: it has a red border and a trash can. */
+	deleted: boolean;
 	/** "Reposted by …", then "Replying to …". */
 	contexts: ShownPostContext[];
 	body: ShownBlock[];
@@ -125,6 +129,7 @@ export function shownPost(post: PostFields): ShownPost {
 		author: feedUser(post.author) ?? UNKNOWN_AUTHOR,
 		url: httpUrl(post.url),
 		editHistory: httpUrl(post.edit_history),
+		deleted: post.deleted === true,
 		contexts: postContexts(post),
 		body,
 		// A translation stands in for a text: without one it has no place.

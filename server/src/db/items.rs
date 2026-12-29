@@ -110,6 +110,33 @@ pub async fn get(db: &PgPool, feed_id: Uuid, external_id: &str) -> sqlx::Result<
     }))
 }
 
+/// Up to `limit` items of a feed, newest first, after its `skip` newest, as they
+/// would be emitted again.
+pub async fn newest(
+    db: &PgPool,
+    feed_id: Uuid,
+    skip: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<NewItem>> {
+    let rows: Vec<(String, DateTime<Utc>, Value)> = sqlx::query_as(
+        "SELECT external_id, published_at, payload FROM feed_items WHERE feed_id = $1
+         ORDER BY published_at DESC, id DESC OFFSET $2 LIMIT $3",
+    )
+    .bind(feed_id)
+    .bind(skip)
+    .bind(limit)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(external_id, published_at, payload)| NewItem {
+            external_id,
+            published_at,
+            payload,
+        })
+        .collect())
+}
+
 /// An item of any of the user's feeds stored under `external_id`, whose payload
 /// says it is at `url`: the one read last, when several feeds hold it.
 /// `None` without one.

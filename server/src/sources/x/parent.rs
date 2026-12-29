@@ -25,7 +25,7 @@ pub(super) fn is_id(id: &str) -> bool {
 
 /// The id of the post at `url`, a link as a reply gives it
 /// (`https://x.com/<handle>/status/<id>`); `None` for any other link.
-fn status_id(url: &str) -> Option<&str> {
+pub(super) fn status_id(url: &str) -> Option<&str> {
     let (handle, id) = url.strip_prefix("https://x.com/")?.split_once("/status/")?;
     let named = !handle.is_empty()
         && handle

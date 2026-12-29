@@ -45,7 +45,7 @@ pub mod trends;
 pub mod tweet;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::Mutex,
     time::{Duration, Instant},
@@ -118,6 +118,8 @@ const MAX_PROFILES_KEPT: usize = 500;
 /// A post by its id is one request, and one for its translation, which the
 /// preview of a parent post waits for.
 const POST_TIMEOUT: Duration = Duration::from_secs(75);
+/// Whether posts are still on X is one request.
+const STANDING_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long such a post is kept: many posts reply to the same one, and its
 /// text does not change.
 const POST_KEPT: Duration = Duration::from_secs(15 * 60);
@@ -326,6 +328,12 @@ pub trait XApi: Send + Sync + 'static {
     /// one replies to shows, asked when it opens. With `translate`, X is asked
     /// for the translation it did not send with it, too.
     async fn post(&self, id: &str, translate: bool) -> anyhow::Result<PostOutcome>;
+
+    /// Whether X still has the posts `ids`, by id: `false` for one that was
+    /// deleted ([`timeline`] asks about the posts its feed holds). One X does
+    /// not tell this of (held back for another reason, past what one request
+    /// asks, its rate limit) is left out.
+    async fn standing(&self, ids: &[String]) -> anyhow::Result<HashMap<String, bool>>;
 
     /// Paces the feeds that refresh as often as X allows ([`pace`]). The
     /// methods above tell it what X says of its rate limits: the budget that
@@ -711,6 +719,15 @@ impl XApi for TwscrapeApi {
         Ok(outcome)
     }
 
+    async fn standing(&self, ids: &[String]) -> anyhow::Result<HashMap<String, bool>> {
+        let request = json!({ "ids": ids });
+        let doing = "asking X which posts were deleted";
+        let reply = self
+            .ask("standing", &request, STANDING_TIMEOUT, doing)
+            .await?;
+        read_standing_reply(&reply)
+    }
+
     fn pacer(&self) -> &Pacer {
         &self.pacer
     }
@@ -798,6 +815,9 @@ struct Found {
     /// The accounts tagged in the posts' pictures and videos, by post id.
     #[serde(default)]
     tagged: HashMap<String, Value>,
+    /// The posts that are entries of their own in the timeline read.
+    #[serde(default)]
+    listed: HashSet<String>,
     /// The rate limit of the queue read, as X last told it.
     #[serde(default)]
     budget: Option<Value>,
@@ -820,6 +840,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                 affiliations,
                 disclosures,
                 tagged,
+                listed,
                 budget,
             } = *found;
             // A profile that cannot be read leaves only its picture out.
@@ -884,6 +905,7 @@ fn read_search_reply(reply: &str) -> anyhow::Result<(SearchOutcome, Option<Budge
                         tweet.attach_affiliations(&affiliations);
                         tweet.attach_disclosures(&disclosures);
                         tweet.attach_tagged(&tagged);
+                        tweet.listed = listed.contains(&tweet.id);
                         Some(tweet)
                     }
                     Err(err) => {
@@ -945,6 +967,16 @@ fn read_post_reply(reply: &str, hashflags: &Hashflags) -> anyhow::Result<PostOut
         }
         SearchOutcome::RateLimited { retry_after } => PostOutcome::RateLimited { retry_after },
     })
+}
+
+/// Reads `bridge.py`'s reply to `standing`.
+fn read_standing_reply(reply: &str) -> anyhow::Result<HashMap<String, bool>> {
+    #[derive(Deserialize)]
+    struct Reply {
+        standing: HashMap<String, bool>,
+    }
+    let Reply { standing } = serde_json::from_str(reply).context("reading the X bridge's reply")?;
+    Ok(standing)
 }
 
 /// Reads `bridge.py`'s reply to `hashflags`.
@@ -1620,7 +1652,7 @@ mod tests {
 import json
 from datetime import datetime, timedelta, timezone
 
-SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "translatable": {}, "made": {}, "hashflags": [], "limit": None}
+SCRIPT = {"pages": [], "trends": [], "place": [], "accounts": [], "authors": {}, "replies": {}, "mentions": {}, "profiles": {}, "quotes": {}, "details": {}, "cards": {}, "shows": {}, "spaces": {}, "streams": {}, "translations": {}, "symbols": {}, "long_symbols": {}, "assets": {}, "handles": {}, "labels": {}, "disclosures": {}, "tags": {}, "translatable": {}, "made": {}, "hashflags": [], "standing": {}, "errors": None, "limit": None}
 CALLS = []
 GQL_FEATURES = {"articles_preview_enabled": True}
 
@@ -1709,7 +1741,15 @@ class Page:
         posts = [raw_post(id) for id in shown if any(id in SCRIPT[name] for name in beside)]
         results = [{"tweet_results": {"result": {"__typename": "TweetWithVisibilityResults", "tweet": post}}}
                    for post in posts]
-        return {"entries": [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads], "posts": results}
+        entries = [{"entryId": f"promoted-tweet-{id}", "content": content(id)} for id in ads]
+        for id in self.ids():
+            if id in ads:
+                continue
+            # A conversation holds a post with the one it replies to.
+            talk = str(id) in SCRIPT["replies"]
+            items = {"items": [{"entryId": f"home-conversation-{id}-tweet-{id}"}]} if talk else {}
+            entries.append({"entryId": f"home-conversation-{id}" if talk else f"tweet-{id}", "content": items})
+        return {"entries": entries, "posts": results}
 
 def raw_post(id):
     """The post `id` as X sends it: what the script says is beside its id."""
@@ -1893,6 +1933,17 @@ class API:
         if outcome == "no account":
             raise NoAccountError("No account available for queue TweetDetail")
         return Detail(twid, outcome)
+
+    async def tweets_by_ids_raw(self, twids):
+        CALLS.append({"tweets_by_ids": twids})
+        if SCRIPT["standing"] == "no account":
+            raise NoAccountError("No account available for queue TweetResultsByRestIds")
+        # An entry a post, in the order asked: `{}` for one X does not have.
+        entries = [SCRIPT["standing"].get(str(id), {}) for id in twids]
+        body = {"data": {"tweetResult": entries}}
+        if SCRIPT["errors"]:
+            body["errors"] = SCRIPT["errors"]
+        return await heard("TweetResultsByRestIds", Json(body))
 
     async def _gql_item(self, op, kv, ft=None, toggles=None):
         CALLS.append({"op": op, "kv": kv})
@@ -2352,6 +2403,55 @@ async def calls(args):
             })
         );
         script(json!({ "cards": {} })).await;
+
+        // Which posts are entries of their own: no ad, none in a conversation.
+        script(json!({ "pages": [[980, { "ad": 981 }, 982]], "replies": {"982": 1} })).await;
+        let Ok(SearchOutcome::Tweets(read)) = search(1, None).await else {
+            panic!("expected posts");
+        };
+        let listed: Vec<(&str, bool)> = read.iter().map(|t| (&*t.id, t.listed)).collect();
+        assert_eq!(listed, [("980", true), ("982", false)]);
+        script(json!({ "pages": [], "replies": {} })).await;
+
+        // Which posts X still has: nothing is told of one it holds back, nor
+        // of one missing from a reply with errors.
+        let there = |kind: &str| json!({ "result": { "__typename": kind } });
+        let standing = async |ids: Value| {
+            let request = json!({ "ids": ids }).to_string();
+            let reply = runtime
+                .call(&bridge, "standing", request, WAIT)
+                .await
+                .unwrap();
+            read_standing_reply(&reply).unwrap()
+        };
+        let told = |told: &[(&str, bool)]| -> HashMap<String, bool> {
+            told.iter().map(|(id, is)| (id.to_string(), *is)).collect()
+        };
+        script(json!({ "standing": {
+            "970": there("Tweet"),
+            "971": there("TweetWithVisibilityResults"),
+            "972": there("TweetUnavailable")
+        } }))
+        .await;
+        let asked = json!(["970", "971", "972", "973", "973", "x", 974]);
+        assert_eq!(
+            standing(asked.clone()).await,
+            told(&[("970", true), ("971", true), ("973", false)])
+        );
+        assert_eq!(
+            calls().await,
+            json!([{ "tweets_by_ids": [970, 971, 972, 973] }])
+        );
+        script(json!({ "errors": [{ "message": "Timeout" }] })).await;
+        assert_eq!(
+            standing(asked.clone()).await,
+            told(&[("970", true), ("971", true)])
+        );
+        script(json!({ "errors": null, "standing": "no account" })).await;
+        assert_eq!(standing(asked).await, told(&[]));
+        script(json!({ "standing": {} })).await;
+        assert_eq!(standing(json!([])).await, told(&[]));
+        assert_eq!(calls().await, json!([]), "nothing to ask about");
 
         // A post by its id, for the preview of a parent post, with what
         // twscrape leaves out of it: the author's label, X's translation and

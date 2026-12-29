@@ -375,6 +375,12 @@ mod tests {
         async fn post(&self, _: &str, _: bool) -> anyhow::Result<super::super::PostOutcome> {
             unreachable!()
         }
+        async fn standing(
+            &self,
+            _: &[String],
+        ) -> anyhow::Result<std::collections::HashMap<String, bool>> {
+            unreachable!()
+        }
         fn pacer(&self) -> &super::super::Pacer {
             unreachable!()
         }

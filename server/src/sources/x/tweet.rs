@@ -90,6 +90,10 @@ pub struct Tweet {
     /// ([`Tweet::attach_tagged`]).
     #[serde(skip)]
     pub tagged: Vec<Tagged>,
+    /// Whether the post is an entry of its own in the timeline it was read
+    /// from, not part of a conversation: the bridge reads it off X's page.
+    #[serde(skip)]
+    pub listed: bool,
     /// The pictures X shows after some hashtags, for those in the post's text,
     /// its translation and its article, and the animations of campaigns' likes
     /// ([`Tweet::attach_hashflags`]).

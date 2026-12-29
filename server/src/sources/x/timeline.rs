@@ -13,8 +13,16 @@
 //! X sends a post's translation only where it has made one already, which it
 //! has of few new posts. Once a poll's posts are stored, the feed asks for the
 //! missing ones and emits those posts again ([`Untold`]).
+//!
+//! Nor does X tell of a post that was deleted: later reads just come without it.
+//! So the feed asks every few minutes which of its posts X still has, and at once
+//! about one missing from where a read should have had it, and marks the ones
+//! X has no longer as deleted ([`Census`]).
 
-use std::time::Duration;
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
@@ -66,6 +74,13 @@ const TRANSLATIONS_KEPT_BACK: u32 = 20;
 /// The most posts of a feed that wait for X's rate limit on translations; the
 /// newest stay.
 const MAX_UNTOLD: usize = 100;
+
+/// How often a feed asks X which of its posts were deleted.
+const CENSUS_EVERY: Duration = Duration::from_secs(5 * 60);
+/// The posts asked about in one request (`MAX_STANDING` in `bridge.py`). Each
+/// time, the newest of the feed are, which are the ones on screen and the ones
+/// most often deleted, and as many of the older ones, which take turns.
+const CENSUS_POSTS: usize = 100;
 
 /// How a timeline's posts come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,6 +387,116 @@ impl Untold {
     }
 }
 
+/// Which of the posts a feed holds were deleted on X, asked by its polls every
+/// [`CENSUS_EVERY`] while the feed runs, from the first on, and between those
+/// about the posts a poll missed ([`Census::missed`]).
+#[derive(Default)]
+struct Census {
+    last: Option<Instant>,
+    /// How far down the feed the next older posts to ask about start.
+    older: usize,
+    /// The posts a poll missed that were asked about: X leaves some it has out
+    /// of a search, and none is worth a request with every poll.
+    missed: HashSet<u64>,
+}
+
+impl Census {
+    /// Asks X, when it is time to, and emits the posts again that were deleted
+    /// since, and those marked so that X has after all. X failing at it is not
+    /// worth failing the feed. `tweets` is what the poll read.
+    async fn take(
+        &mut self,
+        ctx: &FeedContext,
+        api: &dyn XApi,
+        order: Order,
+        tweets: &[Tweet],
+    ) -> anyhow::Result<()> {
+        if self.last.is_some_and(|last| last.elapsed() < CENSUS_EVERY) {
+            // Ranked posts come and go as X likes.
+            if order == Order::Newest {
+                let mut items = ctx.items(0, CENSUS_POSTS).await?;
+                self.missed(tweets, &mut items);
+                ask_standing(ctx, api, items).await?;
+            }
+            return Ok(());
+        }
+        self.last = Some(Instant::now());
+        ask_standing(ctx, api, ctx.items(0, CENSUS_POSTS).await?).await?;
+        self.older = self.older.max(CENSUS_POSTS);
+        let items = ctx.items(self.older, CENSUS_POSTS).await?;
+        let held = items.len();
+        ask_standing(ctx, api, items).await?;
+        // Past the last of them, the turn is the first ones' again.
+        self.older = if held < CENSUS_POSTS {
+            CENSUS_POSTS
+        } else {
+            self.older + CENSUS_POSTS
+        };
+        Ok(())
+    }
+
+    /// Leaves of `items`, which the feed holds, the posts that a read of a
+    /// timeline newest first should have had among `tweets` and had not, each
+    /// once: those newer than the oldest entry read. They were deleted, most
+    /// likely, which X is to say. Conversations do not count for how far the
+    /// read went: they bring along posts far older than it.
+    fn missed(&mut self, tweets: &[Tweet], items: &mut Vec<NewItem>) {
+        // Posts' ids grow with time.
+        let id = |id: &str| id.parse::<u64>().ok();
+        let entries = tweets.iter().filter(|tweet| tweet.listed);
+        let Some(oldest) = entries.filter_map(|tweet| id(&tweet.id)).min() else {
+            items.clear();
+            return;
+        };
+        self.missed.retain(|missed| *missed > oldest);
+        let read: HashSet<u64> = tweets.iter().filter_map(|tweet| id(&tweet.id)).collect();
+        items.retain(|item| {
+            id(&item.external_id).is_some_and(|id| {
+                id > oldest
+                    && !read.contains(&id)
+                    && !post::is_deleted(&item.payload)
+                    && self.missed.insert(id)
+            })
+        });
+    }
+}
+
+/// Asks X which of the posts `items` of the feed it still has, and emits those
+/// again of which that is news.
+async fn ask_standing(
+    ctx: &FeedContext,
+    api: &dyn XApi,
+    mut items: Vec<NewItem>,
+) -> anyhow::Result<()> {
+    let mut ids: Vec<String> = Vec::new();
+    for id in items
+        .iter()
+        .filter_map(|item| post::shown_id(&item.payload))
+    {
+        if !ids.iter().any(|asked| asked == id) {
+            ids.push(id.to_owned());
+        }
+    }
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let standing = match api.standing(&ids).await {
+        Ok(standing) => standing,
+        Err(err) => {
+            tracing::debug!(%err, "deleted posts could not be asked about");
+            return Ok(());
+        }
+    };
+    items.retain_mut(|item| {
+        let told = post::shown_id(&item.payload).and_then(|id| standing.get(id).copied());
+        told.is_some_and(|there| post::set_deleted(&mut item.payload, !there))
+    });
+    if !items.is_empty() {
+        ctx.emit(items).await?;
+    }
+    Ok(())
+}
+
 /// The ids of the broadcasts or Spaces (`kind`) of `watched`, in its order
 /// and each once, `most` at most.
 fn ids(watched: &[&Watched], kind: PlayingKind, most: usize) -> Vec<String> {
@@ -421,6 +546,7 @@ where
     let mut state: State = ctx.load_state().await?;
     let pacer = api.pacer();
     let mut untold = Untold::default();
+    let mut census = Census::default();
     let mut schedule = Schedule::new(ctx, config.interval_seconds, pacer, queue, FALLBACK);
 
     while schedule.tick(ctx).await {
@@ -465,6 +591,7 @@ where
                 if save {
                     ctx.save_state(&state).await?;
                 }
+                census.take(ctx, api, order, &tweets).await?;
                 // Before the Spaces, whose links leave the translations too.
                 untold.read(&tweets);
                 // The posts wait where no dashboard shows any.
@@ -499,4 +626,52 @@ where
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn read(ids: &[(u64, bool)]) -> Vec<Tweet> {
+        let tweet = |(id, listed): &(u64, bool)| Tweet {
+            id: id.to_string(),
+            listed: *listed,
+            ..Tweet::default()
+        };
+        ids.iter().map(tweet).collect()
+    }
+
+    #[test]
+    fn a_post_missing_from_where_a_read_went_is_asked_about_once() {
+        let mut census = Census::default();
+        let mut missed = |tweets: &[(u64, bool)]| -> Vec<String> {
+            let held = [109, 108, 107, 106, 105, 104, 50];
+            let mut items: Vec<NewItem> = held
+                .iter()
+                .map(|id| NewItem {
+                    external_id: id.to_string(),
+                    published_at: Utc::now(),
+                    payload: if *id == 106 {
+                        json!({ "deleted": true })
+                    } else {
+                        json!({})
+                    },
+                })
+                .collect();
+            census.missed(&read(tweets), &mut items);
+            items.into_iter().map(|item| item.external_id).collect()
+        };
+        // Nothing was read, or only a conversation: that says nothing.
+        assert_eq!(missed(&[]), [] as [&str; 0]);
+        assert_eq!(missed(&[(40, false)]), [] as [&str; 0]);
+        // 109, the newest, and 107 are missing; 106 is known to be deleted and
+        // 104 is past the oldest entry, whatever a conversation brought along.
+        let page = [(108, true), (105, true), (40, false)];
+        assert_eq!(missed(&page), ["109", "107"]);
+        assert_eq!(missed(&page), [] as [&str; 0], "each once");
+        // One that a conversation holds was read.
+        assert_eq!(missed(&[(108, true), (104, false), (60, true)]), ["105"]);
+    }
 }

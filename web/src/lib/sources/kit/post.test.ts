@@ -21,6 +21,7 @@ describe('shownPost', () => {
 			},
 			url: 'https://example.com/posts/1',
 			edit_history: 'https://example.com/posts/1/history',
+			deleted: true,
 			repost: { by: [{ name: 'Grace Loop' }] },
 			reply: { to: [{ name: 'Linus Core' }] },
 			body: 'Hallo',
@@ -46,6 +47,7 @@ describe('shownPost', () => {
 		expect(shown.author.badges).toHaveLength(1);
 		expect(shown.url).toBe('https://example.com/posts/1');
 		expect(shown.editHistory).toBe('https://example.com/posts/1/history');
+		expect(shown.deleted).toBe(true);
 		expect(shown.contexts.map((context) => context.kind)).toEqual(['repost', 'reply']);
 		expect(shown.body).toEqual(feedText('Hallo'));
 		expect(shown.translation).toEqual(feedTranslation(post.translation));
@@ -68,6 +70,7 @@ describe('shownPost', () => {
 			author: { name: 'Ada Byte', handle: 'adabyte', hue: 40 },
 			url: undefined,
 			editHistory: undefined,
+			deleted: false,
 			contexts: [],
 			body: [],
 			translation: undefined,

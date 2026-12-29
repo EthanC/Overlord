@@ -9,16 +9,18 @@
 	post with one has a button at the end of its author line that switches it between the two
 	and whose tooltip says what it was translated from (`TranslateButton.svelte`). A post that
 	was edited has a pencil there, before that button, which opens its edit history
-	(`EditHistoryLink.svelte`).
+	(`EditHistoryLink.svelte`). A post that was deleted at its source has a trash can before
+	those (`DeletedMark.svelte`) and a red border at its start.
 
 	In a thread (`thread`, `thread.ts`: posts one author wrote one after another, each a reply to
 	the last, which the feed shows in the order they are read with no rule between them), a post
 	that follows another is the thread's first post going on: no "Replying to" line, no avatar
 	and no author line, its content in the text's column, and its age (the link to it), its
-	pencil and its translation button at the end of its metrics' row. The posts of a thread stand half as far
+	trash can, its pencil and its translation button at the end of its metrics' row. The posts of a thread stand half as far
 	apart as two posts do.
 -->
 <script lang="ts">
+	import DeletedMark from './DeletedMark.svelte';
 	import Disclosures from './Disclosures.svelte';
 	import EditHistoryLink from './EditHistoryLink.svelte';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
@@ -87,8 +89,11 @@
 <!-- What ends the author line. Past the line's own height on both sides, so it makes the line no
      taller; a pencil that ends it stands under the icon of a "Replying to" line. -->
 {#snippet controls(place?: string)}
-	{#if shown.editHistory || translations.length > 0}
+	{#if shown.deleted || shown.editHistory || translations.length > 0}
 		<div class={['-my-1 -me-1 flex shrink-0', place]}>
+			{#if shown.deleted}
+				<DeletedMark />
+			{/if}
 			{#if shown.editHistory}
 				<EditHistoryLink href={shown.editHistory} />
 			{/if}
@@ -104,6 +109,8 @@
 		'@container flex flex-col gap-2 px-4',
 		follows ? 'pt-1.5' : 'pt-3',
 		followed ? 'pb-1.5' : 'pb-3',
+		// The border takes its 2px of the padding, so the content stays where it was.
+		shown.deleted && 'border-s-2 border-destructive ps-3.5',
 		shown.url && 'cursor-pointer'
 	]}
 	{@attach postLink(shown.url)}

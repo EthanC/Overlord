@@ -4,7 +4,7 @@
 mod common;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -69,6 +69,9 @@ struct FakeX {
     /// Posts by their id; X shows no other.
     posts: Mutex<HashMap<String, PostOutcome>>,
     post_requests: Mutex<Vec<String>>,
+    /// The posts that were deleted, by id; X has every other.
+    deleted: Mutex<HashSet<String>>,
+    standing_requests: Mutex<Vec<Vec<String>>>,
     /// Paces the feeds on auto, without jitter. X's rate limits are told to
     /// it by the test, not by the replies.
     pacer: Pacer,
@@ -185,6 +188,15 @@ impl XApi for FakeX {
         self.post_requests.lock().unwrap().push(id.into());
         let posts = self.posts.lock().unwrap();
         Ok(posts.get(id).cloned().unwrap_or(PostOutcome::Missing))
+    }
+
+    async fn standing(&self, ids: &[String]) -> anyhow::Result<HashMap<String, bool>> {
+        self.standing_requests.lock().unwrap().push(ids.to_vec());
+        let deleted = self.deleted.lock().unwrap();
+        Ok(ids
+            .iter()
+            .map(|id| (id.clone(), !deleted.contains(id)))
+            .collect())
     }
 
     fn pacer(&self) -> &Pacer {
@@ -371,6 +383,59 @@ async fn polls_store_posts_and_resume_from_the_newest(pool: PgPool) {
     assert_rate_limited(&state, feed_id, 600).await;
     assert!(state.supervisor.is_running(feed_id));
     assert_eq!(items(&app, feed_id).await.len(), 4);
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn a_post_deleted_on_x_stays_and_says_so(pool: PgPool) {
+    // More posts than one request asks about, the newest a repost.
+    let mut posts: Vec<Tweet> = (1001..=1120).map(|id| tweet(id, 1, 0)).collect();
+    posts.push(Tweet {
+        retweeted_tweet: Some(Box::new(tweet(900, 0, 0))),
+        ..tweet(1121, 2, 0)
+    });
+    let x = FakeX::new([Ok(SearchOutcome::Tweets(posts))]);
+    // The oldest, and the post that was reposted.
+    *x.deleted.lock().unwrap() = HashSet::from(["1001".to_owned(), "900".to_owned()]);
+    let deleted = async || -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT external_id FROM feed_items WHERE payload->'deleted' = 'true'
+             ORDER BY external_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+
+    let (state, app) = setup(pool.clone(), registry(&x)).await;
+    let feed_id = create_widget(&app, json!({ "all_words": "rust" })).await;
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            deleted().await == ["1001", "1121"]
+        })
+        .await
+    );
+    let asked = x.standing_requests.lock().unwrap().clone();
+    assert_eq!(asked.iter().map(Vec::len).collect::<Vec<_>>(), [100, 21]);
+    assert_eq!(asked[0][0], "900", "a repost goes by the original");
+    // The rest of the post is as it was.
+    let newest = &items(&app, feed_id).await[0]["payload"];
+    assert_eq!(newest["body"], "post 900");
+    assert!(newest["repost"].is_object());
+    state.supervisor.shutdown().await;
+
+    // One X has after all is marked no longer.
+    x.deleted.lock().unwrap().remove("900");
+    let (state, _app) = setup(pool.clone(), registry(&x)).await;
+    state.supervisor.start_all().await.unwrap();
+    let _watching = watch_feeds(&state).await;
+    assert!(
+        eventually(Duration::from_secs(5), || async {
+            deleted().await == ["1001"]
+        })
+        .await
+    );
     state.supervisor.shutdown().await;
 }
 
@@ -2145,4 +2210,27 @@ async fn x_live_post() {
     let asked = std::time::Instant::now();
     assert_eq!(api.post(&id, true).await.unwrap(), PostOutcome::Post(post));
     println!("kept, {} ms", asked.elapsed().as_millis());
+}
+
+/// Asks which posts X still has, `X_LIVE_GONE` (the id of a deleted one)
+/// among as many as one request takes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks X: needs X_COOKIES and twscrape"]
+async fn x_live_standing() {
+    let _ = dotenvy::dotenv();
+    let config = overlord::config::Config::from_env().unwrap();
+    assert!(config.x_cookies.is_some(), "X_COOKIES is not set");
+    let dir = std::env::temp_dir().join("overlord-x-test");
+    let api = TwscrapeApi::new(config.x_cookies, config.python_path).with_dir(dir);
+    let gone = std::env::var("X_LIVE_GONE").unwrap_or_else(|_| "2137536464372310268".to_owned());
+
+    // The first post there is, the deleted one, and ids of no post.
+    let mut ids = vec!["20".to_owned(), gone.clone()];
+    ids.extend((0..98).map(|n| (1234567890123456789u64 + n).to_string()));
+    let asked = std::time::Instant::now();
+    let standing = api.standing(&ids).await.unwrap();
+    println!("asked X, {} ms", asked.elapsed().as_millis());
+    assert_eq!(standing.len(), ids.len());
+    assert!(standing["20"]);
+    assert!(!standing[&gone]);
 }

@@ -178,6 +178,11 @@ MAX_HANDLE = 15
 # X's operation for a post by its id (`tweet_details_raw`), which names its
 # queue: the posts that quoted posts quote are asked for on it, too.
 POST_QUEUE = "TweetDetail"
+# X's operation for many posts by their ids (`tweets_by_ids_raw`), which names
+# its queue: X allows 500 of these in 15 minutes, and nothing else asks it.
+STANDING_QUEUE = "TweetResultsByRestIds"
+# The most posts one request asks about.
+MAX_STANDING = 100
 # X's hashflags (the pictures its client shows after some hashtags while a
 # campaign runs, and the animations some campaigns give their posts' likes),
 # which it sends with no post: the list its web client reads.
@@ -291,7 +296,8 @@ async def search(args: str) -> str:
     has one (see `_affiliations`); `disclosures`, by post id, what X says is
     disclosed about the posts, such as media made with AI (see
     `_disclosures`); `tagged`, by post id, the accounts tagged in the posts'
-    pictures and videos (see `_tagged`);
+    pictures and videos (see `_tagged`); `listed`, the ids of the posts that
+    are entries of their own in the timeline (see `_listed`);
     `budget`, X's rate limit on searches as its last response told it (see
     `_budgets`; null before X has told one), by which Overlord paces the
     feeds that refresh as often as X allows.
@@ -347,6 +353,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
     since_id = options.get("since_id")
     tweets, polls, playing, translations, stocks = {}, {}, {}, {}, {}
     affiliations, disclosures, tagged, untranslated = {}, {}, {}, {}
+    listed = []
     # twscrape names an operation's queue after it.
     queue = op.split("/")[-1]
     async with _lock:
@@ -359,6 +366,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
                     known, new = False, 0
                     raw = page.json()
                     ads = _promoted_ids(raw)
+                    listed.extend(_listed(raw))
                     for post, card in _cards(raw):
                         poll, plays = _poll(card), _plays(card)
                         if poll:
@@ -421,6 +429,7 @@ async def _read_posts(op: str, variables: dict, options: dict) -> str:
         "affiliations": affiliations,
         "disclosures": disclosures,
         "tagged": tagged,
+        "listed": listed,
         "budget": _budgets.get(queue),
     }
     return json.dumps(reply, default=_json_default)
@@ -608,6 +617,41 @@ async def post(args: str) -> str:
     return json.dumps(reply, default=_json_default)
 
 
+async def standing(args: str) -> str:
+    """Whether X still has the posts `ids`: `{"status": "ok", "standing": {id:
+    bool}}`, false for one that was deleted. One request, for the first
+    `MAX_STANDING` of them. X answers for each in turn, with nothing for a post
+    it does not have. A post it does not say this of is left out: one it holds back
+    for another reason (its author's account is protected, say), one asked for
+    in a reply that came with errors, which may be why nothing is there, and
+    all of them while X's rate limit lasts."""
+    from twscrape import NoAccountError
+
+    ids = []
+    for id in json.loads(args)["ids"]:
+        plain = isinstance(id, str) and id.isascii() and id.isdigit()
+        if plain and len(id) <= MAX_ID_DIGITS and id not in ids:
+            ids.append(id)
+    ids = ids[:MAX_STANDING]
+    found = {}
+    if ids:
+        async with _lock:
+            try:
+                reply = await _api.tweets_by_ids_raw([int(id) for id in ids])
+            except NoAccountError:
+                reply = None
+        raw = reply.json() if reply is not None else {}
+        results = _at(raw, "data", "tweetResult")
+        if isinstance(results, list) and len(results) == len(ids):
+            for id, entry in zip(ids, results):
+                if entry == {}:
+                    if not raw.get("errors"):
+                        found[id] = False
+                elif _at(entry, "result", "__typename") in ("Tweet", "TweetWithVisibilityResults"):
+                    found[id] = True
+    return json.dumps({"status": "ok", "standing": found})
+
+
 async def hashflags(args: str) -> str:
     """X's hashflags that show now: `{"hashflags": [...]}`, each as X gives it
     (a `hashtag`, its `asset_url`, its `animations`, and when its campaign
@@ -692,6 +736,27 @@ def _promoted_ids(raw) -> set:
                 rest_id = str(result.get("rest_id", ""))
                 if rest_id.isdigit():
                     found.add(int(rest_id))
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
+def _listed(raw) -> list:
+    """The ids of the posts that are entries of their own on a page (`raw`, as
+    X sent it). In a timeline that comes newest first these are in order, with
+    no post of the timeline left out between two of them. The home timeline
+    also has conversations, whose entries hold a post with the older ones it
+    replies to: those are not among these, nor are ads."""
+    found, stack = [], [raw]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            entries = node.get("entries")
+            for entry in entries if isinstance(entries, list) else []:
+                kind, _, id = str(_at(entry, "entryId")).partition("-")
+                if kind == "tweet" and id.isdigit():
+                    found.append(id)
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)

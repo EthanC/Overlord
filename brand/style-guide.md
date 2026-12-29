@@ -1,6 +1,6 @@
 # Overlord — Style guide
 
-**Version:** 0.32 (draft) · **Date:** 2026-12-27 · **Owner:** ethanc, the maker
+**Version:** 0.33 (draft) · **Date:** 2026-12-28 · **Owner:** ethanc, the maker
 **Inputs used:** `AGENTS.md`, and the app as it is on `main`.
 **Status:** a draft for the maker's review. It becomes 1.0 at sign-off. It adds no rule of
 look or wording of its own: the three places where it had
@@ -414,7 +414,7 @@ shadcn's, unchanged. They are not brand colours.
 
 | Token (dark) | Hex | On black | Where it may appear |
 |---|---|---|---|
-| `destructive` | `#FF6467` | 7.27 | A failing feed: its light, and the label and outline of the error it states. Destructive actions and a form field the server refuses. |
+| `destructive` | `#FF6467` | 7.27 | A failing feed: its light, and the label and outline of the error it states. Destructive actions and a form field the server refuses. The border of a [deleted post](#deleted-posts) (**decided**, 2026-12-28). |
 | `warning` | `#FE9A00` | 9.84 | Inside posts only: a note's tone, a badge's tone. |
 | `success` | `#00C950`; light `#16A34A` | 9.47 | A working feed's live light (**decided**, 2026-12-15). Otherwise inside posts only. |
 | `info` | `#51A2FF`; light `#155DFC` | 7.96 | Inside posts and list rows only: a note's tone, a badge's tone, a link in the text or in a list row's description (**decided**, 2026-12-25), the fill under what a search found. |
@@ -474,7 +474,7 @@ under deuteranopia (1.05).
 ### Rules
 
 1. Green means working. Amber means held up, or (a whole frame) just arrived; three uses. Red
-   means failed, or about to destroy something.
+   means failed, about to destroy something, or (a post's border) deleted at its source.
 2. No colour per source, per widget or per dashboard.
 3. The chrome is grey. Colour inside a widget's body belongs to the posts.
 4. No new colour without a new token, and no new token without a decision. The one exception is
@@ -660,6 +660,20 @@ widget from the X data source which have been edited."
 | Where | At the end of the post's author line, under the icon of its "Replying to" line where it has one, and before the [translate button](#translations) |
 | Its drawing | The reply icon's: a ghost icon button, lucide's `pencil` in `muted-foreground`. No colour, no fill, no word beside it |
 | What it does | Opens the post's edit history at its source, as the reply's icon opens the parent post. Its tooltip: "Edited", and nothing of the link (the maker, the same day: "Remove the " - Open edit history" from the tooltip text, but keep the link") |
+| Motion | None |
+
+### Deleted posts
+
+A post deleted at its source stays in the feed and says so. **Decided** in kind, 2026-12-28, in
+the maker's words: "when a post is deleted but still present in the feed, add a left-side red
+border as well as a small trashcan icon on the author line (same kind of icons we use for
+reposts, for ex)."
+
+| | Rule |
+|---|---|
+| The border | At the left of the post, its whole height, in `destructive`. 2 px *(proposed)*. The post's content does not move for it |
+| The icon | At the end of the author line, before the pencil of an [edited post](#edited-posts): lucide's `trash-2` in `muted-foreground`, the size of a "Reposted by" line's icon. It is the second sign beside the colour. Its tooltip *(proposed)*: "Deleted" |
+| The post | As it was when it was last read: nothing is dimmed, struck through or hidden |
 | Motion | None |
 
 ### Tagged people
@@ -1396,5 +1410,6 @@ again. This guide does not keep rules that are only wished for.
 | 0.30 | 2026-12-27 | Explicit media that was revealed has a small button on its thumbnail that blurs it again (**decided**: the maker's words are under "Explicit media"). The button's drawing is *proposed*. |
 | 0.31 | 2026-12-27 | The context menu of GitHub's activity copies the link alone, named for what it is to (**decided**: the maker's words are under "Repository cards"). The wording is *proposed*. |
 | 0.32 | 2026-12-27 | A poll's vote counts, each option's and the total, roll when they are updated, as the counts in a post's metrics row do (**decided**: the maker's words are under "Rolling counts"). |
+| 0.33 | 2026-12-28 | A post from X that was deleted has a red border at its left and a trash can on its author line (**decided** in kind: the maker's words are under "Deleted posts"), one more use of `destructive`. The border's width and the tooltip are *proposed*. |
 
 **Sign-off:** none yet.

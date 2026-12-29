@@ -740,6 +740,8 @@ What you get for free:
   - `item(external_id)` reads back an item the feed has stored (`None` without one), for a
     source that must change part of a payload it no longer has the upstream item of (the X
     sources, when a broadcast in a stored post ends). Change it and `emit` it again.
+  - `items(skip, limit)` reads back a stretch of the stored items, newest first, likewise (the X
+    sources, to ask which posts were deleted).
   - `ticker(every)` and `ticker_at(start, every)` drive polling loops. They also tell clients
     when the feed refreshes next (`FeedStatus.due_at`), which the live light counts down to.
   - `sleep(d)` waits for a next refresh that comes `d` from now, told to clients like a
@@ -1133,7 +1135,7 @@ are not posts: the feed's context menu names its link entry by it and offers no 
 
 A source whose items are posts needs no layout of its own. When its payload has an `author`
 (a `FeedUser`, or a type of its own with those fields) and the kit's types under their usual
-names (`url`, `edit_history`, `repost`, `reply`, `body`, `translation`, `media`, `tagged`, `disclosures`, `poll`, `stock`,
+names (`url`, `edit_history`, `deleted`, `repost`, `reply`, `body`, `translation`, `media`, `tagged`, `disclosures`, `poll`, `stock`,
 `link_preview`, `quote`, `note`; all but the author optional), its renderer is `<Post {item} post={payload} {metrics} />`
 (`kit/Post.svelte`), as `demo/DemoItem.svelte` and `x/XItem.svelte` are. `Post` reads every
 field with its part of the kit (`shownPost` in `kit/post.ts`, which drops what is malformed or
@@ -1419,6 +1421,8 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   `RateLimited`; see "Stock cards" below),
   and for profile previews `profile(handle) -> ProfileOutcome` (`Profile(FeedProfile)`, `Missing` or
   `RateLimited`; see "Profile previews" below),
+  and for deleted posts `standing(ids) -> HashMap<String, bool>` (whether X still has each; see
+  "Deleted posts" below),
   and for parent post previews `post(id) -> PostOutcome` (`Post(Box<FeedPost>)`, `Missing` or
   `RateLimited`; see "Parent posts" below).
   `TwscrapeApi` is the real one, created once in `SourceRegistry::builtin` and
@@ -1713,6 +1717,28 @@ x_trends ─┴▶ XApi ─▶ TwscrapeApi ─▶ PyRuntime ─▶ bridge.py ─
   (`POST_KEPT`, 500 posts at most, "no such post" too). Nested quoted posts are looked up on the
   same queue, so previews can use up what those need for a window; what the feeds poll on is
   counted apart. Past the limit the route answers 503 until it resets.
+- **Deleted posts** (`Census` in `x/timeline.rs`). X tells of no deletion: later reads just come
+  without the post. So a feed asks which of its posts X still has, with its first poll and then
+  every 5 minutes (`CENSUS_EVERY`) while it runs: its newest 100 (`CENSUS_POSTS`), and 100 of
+  the older ones, which take turns (in a feed of 500, each about every 20 minutes). The bridge's
+  `standing({ids})` asks for 100 posts in one request (twscrape's `tweets_by_ids_raw`, queue
+  `TweetResultsByRestIds`, of which X allows 500 in 15 minutes, apart from every limit the feeds
+  poll on), so a feed costs 6 in 15 minutes at most. Between those, a feed that comes newest
+  first asks at once about a post that a poll missed (`Census::missed`): one it holds that is
+  newer than the oldest entry the poll read and was not among what it read. It was deleted, most
+  likely, but X also leaves posts it has out of a search, so nothing is marked before X says so,
+  and each is asked about once. A deletion near the top thus shows with the next poll. How far a
+  poll read is told by the timeline's entries that are a post of their own (the bridge's
+  `"listed"`, `Tweet.listed`): the home timeline's conversations bring along the older posts
+  replied to. An older version of an edited post is not deleted: X still has it (measured the
+  same day). X answers `{}` for a post it does not have
+  (measured on 2026-12-28 with a deleted post and an id of none). One it answers of in another
+  way (`TweetUnavailable`: a protected account), and any missing from a reply with errors, is
+  left out and stays as it is. A deleted post is emitted again with `XPost.deleted`, the rest as
+  stored, and one X has after all without it. A repost goes by the original (`post::shown_id`, the
+  id in the payload's `url`), a quoted post is not asked about. `{}` says that a post is gone and
+  not why: whether X answers so for the posts of a suspended or deactivated account was not
+  measured, and such a post would read "Deleted" too. A failure or X's limit costs the marks alone.
 - **Hashflags** (`x/hashflags.rs`). X shows a small picture after some hashtags while a
   campaign runs (a team's logo after `#GoVols`). `Hashflags` is X's list, by hashtag in any
   case; `icon(tag)` is the picture while the campaign runs, as a `FeedIcon` with the
@@ -2619,6 +2645,13 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   history in a new tab. Its tooltip, "Edited", is what says the post was edited (its name for a
   screen reader is "Edited, open edit history"). A post that follows another of its thread has it at the end of its metrics' row. Quoted
   posts and parent post previews show none.
+- **Deleted posts.** A post whose payload says `deleted` (X's, once X no longer has it) stays in
+  the feed as it was, with a 2 px `destructive` border at its start (taken from its padding, so
+  its content does not move) and a trash can (`kit/DeletedMark.svelte`: lucide's `trash-2`,
+  12 px in `text-muted-foreground`, as the icon of a "Replying to" line) at the end of its author
+  line, before the pencil; its tooltip is "Deleted". It is no link. In a thread each post has its
+  own, the trash can of one that follows another at the end of its metrics' row. Quoted posts and
+  parent post previews show none.
 - **Formatted text.** `sources/kit/RichText.svelte` renders a `FeedText`'s blocks (`space-y-2`):
   paragraphs (line breaks kept), headings as `<h3>` to `<h6>` (widget titles are `<h2>`;
   levels 1 and 2 are 1.25em and 1.125em, the rest the text's size, all semibold, relative so

@@ -9,6 +9,7 @@ use ts_rs::TS;
 use super::{
     article::article_text,
     image::original,
+    parent::status_id,
     profile::x_handle,
     stock, stream,
     text::{TextContext, feed_text, with_emails},
@@ -39,6 +40,12 @@ pub struct XPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub edit_history: Option<String>,
+    /// Whether the post was deleted on X since it was read: the feed keeps it
+    /// as it was, with a red border and a trash can on its author line. A
+    /// repost goes by the original.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub deleted: bool,
     /// Who reposted the post into the results, shown above it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -173,6 +180,7 @@ pub fn post(tweet: &Tweet) -> XPost {
         author: user(&shown.user),
         url: http(&shown.url),
         edit_history: edit_history(shown),
+        deleted: false,
         repost,
         reply: reply(shown),
         body,
@@ -197,6 +205,30 @@ pub fn post(tweet: &Tweet) -> XPost {
             bookmarks: shown.bookmarked_count,
             views: shown.view_count,
         },
+    }
+}
+
+/// The id of the post that the stored post `payload` shows: a repost's is the
+/// original's.
+pub(super) fn shown_id(payload: &Value) -> Option<&str> {
+    status_id(payload.get("url")?.as_str()?)
+}
+
+/// Whether the stored post `payload` is marked as deleted.
+pub(super) fn is_deleted(payload: &Value) -> bool {
+    payload.get("deleted") == Some(&true.into())
+}
+
+/// Marks the stored post `payload` as deleted, or as there again. Whether that
+/// changed it.
+pub(super) fn set_deleted(payload: &mut Value, deleted: bool) -> bool {
+    let Some(fields) = payload.as_object_mut() else {
+        return false;
+    };
+    if deleted {
+        fields.insert("deleted".into(), true.into()) != Some(true.into())
+    } else {
+        fields.remove("deleted").is_some()
     }
 }
 

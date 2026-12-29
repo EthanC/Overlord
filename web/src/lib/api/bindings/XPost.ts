@@ -28,6 +28,12 @@ url?: string,
  */
 edit_history?: string, 
 /**
+ * Whether the post was deleted on X since it was read: the feed keeps it
+ * as it was, with a red border and a trash can on its author line. A
+ * repost goes by the original.
+ */
+deleted?: boolean, 
+/**
  * Who reposted the post into the results, shown above it.
  */
 repost?: FeedRepost, 

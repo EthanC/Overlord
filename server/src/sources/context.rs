@@ -164,6 +164,12 @@ impl FeedContext {
         Ok(db::items::get(&self.env.db, self.feed_id, external_id).await?)
     }
 
+    /// Up to `limit` of the items the feed holds, newest first, after the
+    /// `skip` newest: for a source that looks again at what it emitted.
+    pub async fn items(&self, skip: usize, limit: usize) -> anyhow::Result<Vec<NewItem>> {
+        Ok(db::items::newest(&self.env.db, self.feed_id, skip as i64, limit as i64).await?)
+    }
+
     /// Replaces the feed's list (a source with [`super::SourceOutput::List`])
     /// and pushes it to subscribers if it changed. Keeps the first
     /// [`list::MAX_LIST_ITEMS`] items, drops repeated ids and extra actions

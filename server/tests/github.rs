@@ -52,7 +52,7 @@ fn answer(asked: &Value) -> Value {
     if query.contains("viewer") {
         return json!({"data": {"viewer": {"following": {
             "pageInfo": {"hasNextPage": false, "endCursor": null},
-            "nodes": [{"id": "U_grace"}]
+            "nodes": [{"id": "U_grace", "login": "grace"}]
         }}}});
     }
     if query.contains("nodes(ids:$ids)") {
@@ -76,6 +76,10 @@ fn answer(asked: &Value) -> Value {
                     "createdAt": "2026-12-24T12:00:00Z", "isFork": true,
                     "parent": {"nameWithOwner": LOOM}
                 }
+            ]},
+            "following": {"totalCount": 2, "nodes": [
+                {"databaseId": 21, "login": "lin", "avatarUrl": null},
+                {"databaseId": 20, "login": "ada", "avatarUrl": null}
             ]}
         }]}});
     }
@@ -86,6 +90,19 @@ fn answer(asked: &Value) -> Value {
                 json!({"data": {"user": null}, "errors": [{"type": "NOT_FOUND", "path": ["user"]}]})
             }
         };
+    }
+    if query.contains("repositoryOwner") {
+        assert_eq!(*variables, json!({"l0": "engines", "l1": "lin"}));
+        return json!({"data": {
+            "a0": {
+                "__typename": "Organization", "login": "engines", "name": "Engines",
+                "bio": "Looms.", "avatarUrl": null, "repositories": {"totalCount": 10}
+            },
+            "a1": {
+                "__typename": "User", "login": "lin", "name": "Lin Ker", "bio": null,
+                "avatarUrl": null, "followers": {"totalCount": 2}, "repositories": {"totalCount": 6}
+            }
+        }});
     }
     if query.contains("$l0") {
         assert_eq!(*variables, json!({"l0": "lin"}), "an app is not looked up");
@@ -160,6 +177,7 @@ async fn fake_github() -> (String, Asked) {
     }
     let asked = Asked::default();
     let (user, received, graphql) = (asked.clone(), asked.clone(), asked.clone());
+    let following = asked.clone();
     let app = Router::new()
         .route(
             "/user",
@@ -173,6 +191,21 @@ async fn fake_github() -> (String, Asked) {
             get(async move |headers: HeaderMap| {
                 received.lock().unwrap().push("events".into());
                 refused(&headers).unwrap_or_else(|| Json(events()).into_response())
+            }),
+        )
+        .route(
+            "/users/grace/following",
+            get(async move |headers: HeaderMap| {
+                following.lock().unwrap().push("following".into());
+                let account = |id, login, kind| json!({"id": id, "login": login, "avatar_url": null, "type": kind});
+                refused(&headers).unwrap_or_else(|| {
+                    Json(json!([
+                        account(5, "engines", "Organization"),
+                        account(20, "ada", "User"),
+                        account(21, "lin", "User")
+                    ]))
+                    .into_response()
+                })
             }),
         )
         .route(
@@ -269,17 +302,62 @@ async fn shows_what_the_followed_people_do(pool: PgPool) {
     assert_eq!(shown[2]["repository"]["name"], "grace/loom");
     assert_eq!(shown[2]["repository"]["stars"], 1200);
     assert_eq!(shown[2]["forked_from"], shown[0]["repository"]);
-    // Whom it follows, what they did, what the repositories are: no events.
+    // Whom it follows, what they did, whom they follow, what the repositories
+    // are: no events, and no account, since no follow is known to be new.
     let asked = asked.lock().unwrap().clone();
-    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked.len(), 4, "{asked:?}");
     assert!(!asked.contains(&json!("events")));
+    state.supervisor.shutdown().await;
+}
+
+#[sqlx::test]
+async fn shows_whom_the_followed_people_followed_since(pool: PgPool) {
+    let (state, app, _) = overlord(pool.clone(), Some("good")).await;
+    let feed_id = create_feed(&app, json!({})).await;
+    // As the last poll left it.
+    let known = json!({"follows": {"8": {"people": [20], "total": 1, "organizations": []}}});
+    sqlx::query("UPDATE feeds SET state = $1 WHERE id = $2")
+        .bind(known)
+        .bind(feed_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let _watching = watch_feeds(&state).await;
+    let shown = payloads(&state, &app, feed_id).await;
+    // Above the star, the repository and the fork, which are older.
+    assert_eq!(shown.len(), 5, "{shown:?}");
+    assert_eq!(shown[0]["author"]["handle"], "grace");
+    assert_eq!(shown[0]["action"], "followed");
+    assert_eq!(shown[0]["url"], "https://github.com/lin");
+    assert_eq!(shown[0]["summary"], "followed lin");
+    assert!(shown[0].get("repository").is_none());
+    assert_eq!(
+        shown[0]["followed"],
+        json!({
+            "user": {"name": "Lin Ker", "handle": "lin", "url": "https://github.com/lin"},
+            "repositories": 6,
+            "followers": 2
+        })
+    );
+    assert_eq!(shown[1]["followed"]["user"]["handle"], "engines");
+    assert_eq!(shown[1]["followed"]["organization"], true);
+    // They are known from then on.
+    let saved = async || {
+        let state: Value = sqlx::query_scalar("SELECT state FROM feeds WHERE id = $1")
+            .bind(feed_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        state["follows"]["8"] == json!({"people": [21, 20], "total": 2, "organizations": [5]})
+    };
+    assert!(eventually(Duration::from_secs(10), saved).await);
     state.supervisor.shutdown().await;
 }
 
 #[sqlx::test]
 async fn shows_the_events_the_account_receives(pool: PgPool) {
     let (state, app, asked) = overlord(pool, Some("good")).await;
-    let config = json!({"stars": false, "repositories": false, "repository_activity": true});
+    let config = json!({"stars": false, "repositories": false, "follows": false, "repository_activity": true});
     let feed_id = create_feed(&app, config).await;
     let _watching = watch_feeds(&state).await;
     let shown = payloads(&state, &app, feed_id).await;

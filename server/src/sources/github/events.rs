@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::{
     GitHubAction, account,
-    activity::{Happening, Subject},
+    activity::{Happening, Subject, Target},
     client::{Answer, GitHub, number},
     valid_login,
 };
@@ -245,7 +245,7 @@ fn read(event: Value, kinds: Kinds) -> Option<Happening> {
         author: account(&event.actor.login, None, event.actor.avatar_url.as_deref()),
         unnamed: true,
         action,
-        repository: event.repo.name,
+        target: Target::Repository(event.repo.name),
         forked_from: None,
         url: Some(url),
         subject: Some(subject),
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(opened.at.to_rfc3339(), "2026-12-26T21:01:32+00:00");
         assert_eq!(opened.author.handle.as_deref(), Some("ada"));
         assert_eq!(opened.action, GitHubAction::IssueOpened);
-        assert_eq!(opened.repository, "engines/loom");
+        assert_eq!(opened.target, Target::Repository("engines/loom".into()));
         assert_eq!(
             opened.url.as_deref(),
             Some("https://github.com/engines/loom/issues/12")

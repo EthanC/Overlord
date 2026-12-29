@@ -104,9 +104,10 @@ GitHub Activity shows what GitHub's own home page does, for the account an acces
 
 `GITHUB_TOKEN` is a password. When it expires, the GitHub widgets report an error until it is replaced.
 
-- Four switches, in a widget's settings, set what shows. **Stars** and **Repositories** are what the followed people star, create and fork, read every 5 minutes. **Releases** and **Repository activity** (issues and pull requests opened, closed, merged or reopened) are from the followed people and organizations, read every minute.
+- Five switches, in a widget's settings, set what shows. **Stars**, **Repositories** and **Follows** are what the followed people star, create and fork and whom they follow, read every 5 minutes. **Releases** and **Repository activity** (issues and pull requests opened, closed, merged or reopened) are from the followed people and organizations, read every minute.
 - GitHub may report a release, an issue or a pull request up to 6 hours late.
-- Follows, sponsorships and recommendations are not available outside GitHub's website.
+- GitHub gives a follow no date outside its website. Overlord finds follows by comparing who each person follows with the last read, and dates one when it is found. Follows from before a widget's first read do not show.
+- Sponsorships and recommendations are not available outside GitHub's website.
 - GitHub is read only while the dashboard is open somewhere, as X is.
 
 ## Configuration

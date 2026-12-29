@@ -69,7 +69,7 @@ describe('ActivityItem', () => {
 	it("opens the owner's picture in the media viewer, not the repository", () => {
 		const opened = vi.spyOn(window, 'open').mockReturnValue(null);
 		const avatar = 'https://avatars.example.com/u/9';
-		show({ ...STAR, repository: { ...STAR.repository, avatar } });
+		show({ ...STAR, repository: { ...STAR.repository!, avatar } });
 		const card = document.querySelector('[data-slot="item"]')!;
 		const picture = card.querySelector('button')!;
 		expect(picture.getAttribute('aria-label')).toBe("View engines's avatar");
@@ -105,7 +105,7 @@ describe('ActivityItem', () => {
 
 	it('shows a fork as its card, under a line that links to the original', () => {
 		const url = 'https://github.com/ada/loom';
-		const fork = { ...STAR.repository, name: 'ada/loom', url };
+		const fork = { ...STAR.repository!, name: 'ada/loom', url };
 		show({ ...STAR, action: 'forked', url, repository: fork, forked_from: STAR.repository });
 		expect(text()).toContain('Forked from engines/loom');
 		expect(text()).toContain('Forked a repository');
@@ -119,6 +119,7 @@ describe('ActivityItem', () => {
 		['starred', 'star'],
 		['created', 'folder-plus'],
 		['forked', 'git-fork'],
+		['followed', 'user-plus'],
 		['released', 'tag'],
 		['issue_opened', 'circle-dot'],
 		['issue_closed', 'circle-check'],
@@ -141,6 +142,21 @@ describe('ActivityItem', () => {
 		expect(document.querySelector('time')).toBeNull();
 		// A screen reader still hears whose it is.
 		expect(document.querySelector('.sr-only')?.textContent).toBe('Ada Byte: Starred a repository');
+	});
+
+	it('shows whom someone followed as a card that links to them', () => {
+		const url = 'https://github.com/lin';
+		const user = { name: 'Lin Ker', handle: 'lin', url };
+		const { repository: _, ...rest } = STAR;
+		const followed = { user, bio: 'Weaver.', repositories: 6, followers: 1 };
+		show({ ...rest, action: 'followed', url, followed });
+		expect(text()).toContain('Followed a user');
+		const card = document.querySelector('[data-slot="item"]')!;
+		expect(card.querySelector('a')?.getAttribute('href')).toBe(url);
+		expect(card.textContent?.replace(/\s+/g, ' ')).toContain('Lin Ker @lin');
+		expect(card.textContent).toContain('Weaver.');
+		expect(card.querySelector('[aria-label="6 repositories"]')).toBeTruthy();
+		expect(card.querySelector('[aria-label="1 follower"]')).toBeTruthy();
 	});
 
 	it('shows an issue by its title, under the repository', () => {

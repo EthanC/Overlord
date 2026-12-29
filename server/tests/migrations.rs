@@ -747,3 +747,52 @@ async fn stored_articles_get_links_that_work(pool: PgPool) {
         assert_eq!(found, payload(quote.clone()), "case {index}");
     }
 }
+
+/// `0010_github_follows`: a stored GitHub feed gains the switch for follows, as normalizing
+/// its config gives it, and keeps its own switches; no other source's config changes.
+#[sqlx::test(migrations = false)]
+async fn stored_github_feeds_show_follows(pool: PgPool) {
+    for migration in [
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_one_grid.sql"),
+        include_str!("../migrations/0003_blur_explicit.sql"),
+        include_str!("../migrations/0004_translate_posts.sql"),
+        include_str!("../migrations/0005_obsidian_default.sql"),
+        include_str!("../migrations/0006_x_original_pictures.sql"),
+        include_str!("../migrations/0007_unique_terms.sql"),
+        include_str!("../migrations/0008_x_false_stocks.sql"),
+        include_str!("../migrations/0009_x_article_links.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(&pool).await.unwrap();
+    }
+    let user = Uuid::now_v7();
+    sqlx::query("INSERT INTO users (id, username) VALUES ($1, 'someone')")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let registry = common::registry();
+    let before = json!({
+        "stars": false, "repositories": true, "releases": true, "repository_activity": false
+    });
+    let github = insert_feed(&pool, user, "github_activity", &before, true, 1).await;
+    let other = insert_feed(&pool, user, "demo", &json!({}), false, 1).await;
+
+    sqlx::raw_sql(include_str!("../migrations/0010_github_follows.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let normalized = registry
+        .normalize_config("github_activity", &before)
+        .unwrap();
+    assert_eq!(normalized["follows"], true);
+    for (id, expected) in [(github, normalized), (other, json!({}))] {
+        let found: Value = sqlx::query_scalar("SELECT config FROM feeds WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(found, expected);
+    }
+}

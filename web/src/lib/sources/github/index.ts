@@ -2,7 +2,7 @@ import FolderGit2 from '@lucide/svelte/icons/folder-git-2';
 
 import type { GitHubActivity } from '#lib/api/bindings/GitHubActivity.ts';
 import { defineSource } from '../types';
-import { linkTo, starsTogether } from './activity';
+import { doneTogether, linkTo } from './activity';
 import ActivityItem from './ActivityItem.svelte';
 
 export default defineSource<GitHubActivity>({
@@ -10,7 +10,7 @@ export default defineSource<GitHubActivity>({
 	icon: FolderGit2,
 	item: ActivityItem,
 	rowHeight: 101,
-	groups: starsTogether,
+	groups: doneTogether,
 	profiles: 'github',
 	linkTo
 });

@@ -2,8 +2,9 @@
 //!
 //! ```text
 //! github_activity ─▶ people.rs  (GraphQL: the followed people's stars and repositories)
+//!                 ─▶ follows.rs (GraphQL and REST: whom they followed since the last look)
 //!    (Source)     ─▶ events.rs  (REST: received_events, for releases, issues, pull requests)
-//!                 ─▶ details.rs (GraphQL: what the repositories and pull requests are)
+//!                 ─▶ details.rs (GraphQL: what the repositories, accounts and pull requests are)
 //! ```
 //!
 //! `GET /users/{username}/received_events` tells what anyone does in the
@@ -19,6 +20,7 @@ mod activity;
 mod client;
 mod details;
 mod events;
+mod follows;
 mod people;
 mod profile;
 
@@ -39,8 +41,8 @@ pub struct GitHubActivity {
     /// then knows them by their login, the `handle`.
     pub author: FeedUser,
     pub action: GitHubAction,
-    /// The page of what it was done to (`https`): the issue, the release, or
-    /// the repository itself. The context menu copies it.
+    /// The page of what it was done to (`https`): the issue, the release, the
+    /// account followed, or the repository itself. The context menu copies it.
     pub url: String,
     /// It in words, such as `starred rust-lang/rust`: what a notification says.
     pub summary: String,
@@ -50,11 +52,18 @@ pub struct GitHubActivity {
     #[ts(optional)]
     pub subject: Option<GitHubSubject>,
     /// The repository it was done to or in; when one was forked, the fork.
-    pub repository: GitHubRepository,
+    /// None when an account was followed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repository: Option<GitHubRepository>,
     /// The repository a fork was made of, unless it is gone or cannot be seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub forked_from: Option<GitHubRepository>,
+    /// The person or organization followed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub followed: Option<GitHubAccount>,
 }
 
 /// What was done.
@@ -65,6 +74,7 @@ pub enum GitHubAction {
     Starred,
     Created,
     Forked,
+    Followed,
     Released,
     IssueOpened,
     IssueClosed,
@@ -112,6 +122,31 @@ pub struct GitHubRepository {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub organization: bool,
+}
+
+/// A person or an organization, as a card shows one. Of one GitHub tells
+/// nothing of, the handle, link and picture alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GitHubAccount {
+    /// The `name` is empty for one that has set none.
+    pub user: FeedUser,
+    /// Whether it is an organization, whose picture GitHub shows square.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub organization: bool,
+    /// What it says of itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bio: Option<String>,
+    /// How many public repositories it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub repositories: Option<u64>,
+    /// How many follow a person. GitHub tells it of no organization here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub followers: Option<u64>,
 }
 
 /// A programming language.

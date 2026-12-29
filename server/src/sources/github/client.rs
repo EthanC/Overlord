@@ -1,6 +1,6 @@
 //! [`GitHub`]: the requests to GitHub's REST and GraphQL APIs.
 
-use std::{future::Future, time::Duration};
+use std::{collections::HashMap, future::Future, time::Duration};
 
 use anyhow::{Context, anyhow};
 use chrono::Utc;
@@ -12,7 +12,7 @@ use reqwest::{
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, OnceCell};
 
-use super::{details::Details, profile::PROFILE_KEPT};
+use super::{details::Details, follows::Page, profile::PROFILE_KEPT};
 use crate::{
     config::Secret,
     sources::{FeedProfile, context::http_client, kept::Kept},
@@ -57,6 +57,8 @@ pub struct GitHub {
     pub(super) details: Mutex<Details>,
     /// Who accounts are, by login in lowercase; `None` for one there is not.
     pub(super) profiles: Kept<Option<FeedProfile>>,
+    /// Whom people follow as last read, a page each, by its path.
+    pub(super) following: Mutex<HashMap<String, Page>>,
 }
 
 impl GitHub {
@@ -72,6 +74,7 @@ impl GitHub {
             http: OnceCell::new(),
             details: Mutex::default(),
             profiles: Kept::new(PROFILE_KEPT, MAX_PROFILES),
+            following: Mutex::default(),
         }
     }
 

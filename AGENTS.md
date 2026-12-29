@@ -1159,7 +1159,7 @@ renderer: one that ignores `thread` would show whole posts with no rule between 
 
 A definition's `groups` says which items next to each other in a feed show under one header
 (`Together`, `kit/group.ts`: a function of a newer and an older item), as `github_activity`'s
-one person's stars do (`starsTogether`). `groupOrder` finds them. Unlike a thread, a group stays
+one person's stars and follows do (`doneTogether`). `groupOrder` finds them. Unlike a thread, a group stays
 newest first: its newest item is its `start`, whose renderer is told the `count` for the header,
 and the renderer of a `middle` or an `end` leaves the header out. Each stays an item and a row
 of its own, so the context menu, the notifications and the counting of new items are each
@@ -1802,11 +1802,11 @@ config form:
 `github_activity` (`server/src/sources/github/`, "GitHub Activity") shows, read-only, what
 GitHub's own home page does: what the people and organizations an account follows
 are doing. The account is the one `GITHUB_TOKEN` is of; there is no setting for
-another. Its config is a switch for each kind: `stars` and `repositories` (created or forked),
-on by default, `releases` and `repository_activity` (issues and pull requests opened, closed,
-merged or reopened). `validate` refuses a config with all four off.
+another. Its config is a switch for each kind: `stars`, `repositories` (created or forked) and
+`follows`, on by default, `releases` and `repository_activity` (issues and pull requests opened, closed,
+merged or reopened). `validate` refuses a config with all of them off.
 
-The kinds come from two places, because `GET /users/{username}/received_events` tells what
+Releases, issues and pull requests come from another place than the rest, because `GET /users/{username}/received_events` tells what
 anyone does in the repositories of the *organizations* the account follows and some of what the
 *people* it follows do, but not most of their stars: of 300 events read on 2026-12-26 it had 52
 stars and 29 forks, and none of the stars GitHub's own page showed. The maker chose the followed
@@ -1816,7 +1816,7 @@ repository and 24 by a followed person. Whether the account stars or watches a r
 matter: 18 of the 23 repositories were not starred, and none was watched. So nothing in the app
 says "watched" of them, which on GitHub is another thing.
 
-- **People** (`people.rs`, for `stars` and `repositories`), every 5 minutes
+- **People** (`people.rs`, for `stars`, `repositories` and `follows`), every 5 minutes
   (`PEOPLE_INTERVAL`): the account's `viewer.following` over GraphQL, then the 10 newest stars
   and 5 newest repositories of each person, 10 people a request (`PEOPLE_A_REQUEST`) and 3
   requests at once. GitHub gives up on a query after 10 s, which 20 people came near; 49 people
@@ -1825,8 +1825,19 @@ says "watched" of them, which on GitHub is another thing.
   account that follows more than 100 (`PEOPLE_A_ROUND`) has them take turns, a hundred a round,
   since GitHub also limits the time it spends on an account in a minute. A round brings the
   100 newest things done; it keeps no cursor, since the `external_id`s
-  (`star:<user>:<repository>`, `repository:<id>`) are the same each time. Neither tells of a
-  private repository made public, nor of follows and sponsorships.
+  (`star:<user>:<repository>`, `repository:<id>`) are the same each time. It tells neither of a
+  private repository made public nor of sponsorships.
+- **Follows** (`follows.rs`), with the same round. GitHub's API has no date of a follow and no
+  event of it (checked on 2026-12-28), so one is found by comparing whom a person follows with
+  whom they followed when last asked about (`State::follows`, saved, by person), and is dated
+  when it is found: after a time nobody watched the feed, that is when it is opened. A
+  person's first read only says whom they follow by then, so it shows nothing. The people come
+  over GraphQL, the 20 newest, newest first (`newer`: those before the first known one, so an
+  unfollow brings up no old follow). GraphQL leaves organizations out, so those come from REST's
+  `/users/{login}/following`, which has both in the order the accounts were made and must be
+  read whole: up to 5 pages (`PAGES`), nobody's who follows more. That is a request a person
+  a round, asked with the `ETag` of the last answer, which costs nothing when nothing changed.
+  Users and organizations followed in one round are not known in their order to each other.
 - **Events** (`events.rs`, for `releases` and `repository_activity`): `received_events` as often
   as GitHub's `X-Poll-Interval` allows (60 s at least), with the `ETag` of the last answer, so
   that one that has not changed costs nothing. GitHub has 3 pages of 100. Neither the order nor
@@ -1838,7 +1849,8 @@ says "watched" of them, which on GitHub is another thing.
   colour, stars, its owner's picture and whether that is an organization) and the titles of
   pull requests, up to 50 repositories a GraphQL request, and what the people of the events are
   called, up to 100 a request (an event tells a login alone; `Happening::unnamed`), all kept for
-  an hour. What the token cannot see is kept as such, and shows by its name alone.
+  an hour. An account that was followed (name, bio, repositories, and a person's followers, which
+  GraphQL does not tell of an organization) is asked about once, up to 50 a request, and not kept. What the token cannot see is kept as such, and shows by its name alone.
 - Both halves of a first poll go out in one `emit`, since what a feed's first emit brings is not
   announced and what a second does is. A poll that fails stores nothing and moves no cursor.
 - **`GitHub`** (`client.rs`) makes every request; the feeds and the previews share one. A
@@ -1850,7 +1862,7 @@ says "watched" of them, which on GitHub is another thing.
   without one, and their login as the `handle`; an app, `dependabot[bot]`, has its name, a "Bot"
   badge and no handle, which could be a person's), the `action`, a `url`, a `summary` in words (for
   notifications), the `subject` (an issue's, pull request's or release's
-  title and number) and the `repository`. When one was forked, `repository` is the fork and
+  title and number) and the `repository`, or the account `followed` (a `GitHubAccount`) in its place. When one was forked, `repository` is the fork and
   `forked_from` the original (absent when it is gone or cannot be seen). A release's notes are left out: they are Markdown.
 - **Profiles** (`profile.rs`): the `github` profile resolver tells a person's name, picture, bio,
   location, date and counts, one request each, kept for 15 minutes (`kept.rs`, as X's). GitHub
@@ -1858,7 +1870,7 @@ says "watched" of them, which on GitHub is another thing.
 - **Web** (`sources/github/`): `ActivityItem.svelte` lays an activity out as `Post` does a post:
   the avatar, the name and `@handle` (the handle alone for someone who has set no name) and its
   age, then what was done ("Starred a repository") where a post has its text, as the maker
-  decided (2026-12-26; in `text-muted-foreground` after a 14 px icon of the action, `ICONS`), then a repository card (`RepositoryCard.svelte`) or, of an issue, a pull
+  decided (2026-12-26; in `text-muted-foreground` after a 14 px icon of the action, `ICONS`), then a repository card (`RepositoryCard.svelte`), an account card (`AccountCard.svelte`) or, of an issue, a pull
   request or a release, the repository's name (and the number) over its title. GitHub has no
   page for the event itself, so the row is no link (no `postLink`) and its age is none
   either, as the maker decided (2026-12-26): the links are the person, the card, the title (and
@@ -2481,7 +2493,7 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     as plain text, paragraphs apart; `postCopy` in `post-menu.ts`), each disabled without one,
     with a toast saying whether it worked. A source whose items are not posts names what an
     item's link is to (its definition's `linkTo`): the menu then has "Copy repository link"
-    alone, or issue, pull request or release, as `github_activity`'s does. One menu serves
+    alone, or profile, issue, pull request or release, as `github_activity`'s does. One menu serves
     the list: the `<ol>` is its trigger, and the row under the pointer (`rowIdAt`, read in the capture phase) is the post it copies.
     On a link in the post (any `a[href]`: a link, mention or hashtag in its text, a person's
     name, someone tagged in its media, its timestamp, a link preview), on a picture or video (a
@@ -2847,7 +2859,8 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
     demo) give each widget "Show stock cards" (`stock_cards`, on by default: `STOCK_CARDS`,
     `kit/stock-option.ts`), which their renderers pass to `Post` as `stocks`. Off, the widget
     shows no card and asks for no price.
-- **Repository cards.** `sources/github/RepositoryCard.svelte` shows a repository someone
+- **Repository cards.** `sources/github/RepositoryCard.svelte` (in the frame it shares with the
+  account card, `ActivityCard.svelte`) shows a repository someone
   starred, created or forked: a shadcn `Item` like a stock card's, with no fill of its own when
   hovered. It has its owner's picture (32 px, round for a person and square for an organization,
   as on GitHub; the first character without one), its `owner/name` (which breaks after the slash
@@ -2861,10 +2874,15 @@ JSON text frames, tagged by `type` (`server/src/realtime/protocol.rs`, protocol 
   inline: the one colour in the app that is no role. It is always beside the language's name, in
   a hairline that keeps it apart from a surface of its own colour, and only a hex colour is
   taken (`activity.ts`).
+  - **Account cards.** `AccountCard.svelte` shows a person or an organization someone followed in
+    the same card: the picture, the name and `@handle` (the handle alone without a name), the
+    bio (two lines), the repositories and, of a person, the followers (each a `Metric`). It
+    opens the account's page, and resting on it previews nothing: it is the profile.
   - **Grouped stars.** One person's stars next to each other in a feed, each at most a day after
     the one below it (`TOGETHER_MS`), show under one header: "Starred 2 repositories" and the
     age of the newest. The rows after the first are the card alone, in the text's column, 8 px
-    under the one before, with no rule between them; a screen reader hears whose each is. See
+    under the one before, with no rule between them; a screen reader hears whose each is. One
+    person's follows do likewise, users and organizations apart ("Followed 3 users"). See
     `groups` under [Recipe: add a data source](#recipe-add-a-data-source).
 - **Post and profile links.** `postLink(url)` (`sources/kit/link.ts`) is an attachment: it
   marks the element `data-post-link` and opens the URL with `window.open(url, '_blank',

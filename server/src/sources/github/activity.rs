@@ -14,6 +14,7 @@ use super::{
     client::{Answer, GitHub, Refusal},
     details::{Described, Wanted},
     events::{self, Position},
+    follows::{self, Followed, Seen},
     people::{self, PEOPLE_INTERVAL},
 };
 use crate::sources::{
@@ -39,16 +40,24 @@ pub(super) struct Happening {
     /// login alone.
     pub unnamed: bool,
     pub action: GitHubAction,
-    /// The repository's owner and name.
-    pub repository: String,
+    pub target: Target,
     /// Those of the repository it is a fork of, when it was forked.
     pub forked_from: Option<String>,
-    /// The page of what was done; the repository's without one.
+    /// The page of what was done; the target's without one.
     pub url: Option<String>,
     pub subject: Option<Subject>,
 }
 
-/// What it was done to, when not to the repository.
+/// What it was done to or in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Target {
+    /// A repository, by its owner and name.
+    Repository(String),
+    /// An account that was followed.
+    Account(Followed),
+}
+
+/// What of a repository it was done to, when not to the whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Subject {
     Release(String),
@@ -62,12 +71,16 @@ impl Happening {
     fn wanted(all: &[Self]) -> Wanted {
         let mut wanted = Wanted::default();
         for happening in all {
-            let numbers = wanted
-                .repositories
-                .entry(happening.repository.clone())
-                .or_default();
-            if let Some(Subject::PullRequest(number)) = happening.subject {
-                numbers.insert(number);
+            match &happening.target {
+                Target::Repository(name) => {
+                    let numbers = wanted.repositories.entry(name.clone()).or_default();
+                    if let Some(Subject::PullRequest(number)) = happening.subject {
+                        numbers.insert(number);
+                    }
+                }
+                Target::Account(followed) => {
+                    wanted.accounts.insert(followed.login.clone());
+                }
             }
             if let Some(original) = &happening.forked_from {
                 wanted.repositories.entry(original.clone()).or_default();
@@ -95,7 +108,30 @@ impl Happening {
         {
             self.author.name = name.to_owned();
         }
-        let repository = described.repository(&self.repository);
+        let (name, repository) = match self.target {
+            Target::Repository(name) => {
+                let repository = described.repository(&name);
+                (name, repository)
+            }
+            Target::Account(followed) => {
+                let account = described.account(&followed);
+                let payload = GitHubActivity {
+                    author: self.author,
+                    action: self.action,
+                    url: format!("https://github.com/{}", followed.login),
+                    summary: format!("followed {}", followed.login),
+                    subject: None,
+                    repository: None,
+                    forked_from: None,
+                    followed: Some(account),
+                };
+                return Ok(NewItem {
+                    external_id: self.external_id,
+                    published_at: self.at,
+                    payload: serde_json::to_value(&payload)?,
+                });
+            }
+        };
         let forked_from = self.forked_from.map(|name| described.repository(&name));
         // It is the original that was forked, not the fork.
         let done_to = forked_from.as_ref().unwrap_or(&repository);
@@ -110,7 +146,7 @@ impl Happening {
             },
             Subject::PullRequest(number) => GitHubSubject {
                 title: described
-                    .title(&self.repository, number)
+                    .title(&name, number)
                     .map_or_else(|| format!("Pull request #{number}"), str::to_owned),
                 number: Some(number),
             },
@@ -121,8 +157,9 @@ impl Happening {
             url: self.url.unwrap_or_else(|| repository.url.clone()),
             summary: summary(self.action, &done_to.name, subject.as_ref()),
             subject,
-            repository,
+            repository: Some(repository),
             forked_from,
+            followed: None,
         };
         Ok(NewItem {
             external_id: self.external_id,
@@ -138,6 +175,7 @@ fn summary(action: GitHubAction, repository: &str, subject: Option<&GitHubSubjec
         GitHubAction::Starred => "starred",
         GitHubAction::Created => "created",
         GitHubAction::Forked => "forked",
+        GitHubAction::Followed => "followed",
         GitHubAction::Released => "released",
         GitHubAction::IssueOpened => "opened issue",
         GitHubAction::IssueClosed => "closed issue",
@@ -165,6 +203,7 @@ fn summary(action: GitHubAction, repository: &str, subject: Option<&GitHubSubjec
 struct Config {
     stars: bool,
     repositories: bool,
+    follows: bool,
     releases: bool,
     repository_activity: bool,
 }
@@ -172,9 +211,10 @@ struct Config {
 impl Config {
     /// What to ask of the people the account follows, if anything.
     fn people(self) -> Option<people::Kinds> {
-        (self.stars || self.repositories).then_some(people::Kinds {
+        (self.stars || self.repositories || self.follows).then_some(people::Kinds {
             stars: self.stars,
             repositories: self.repositories,
+            follows: self.follows,
         })
     }
 
@@ -193,6 +233,9 @@ struct State {
     /// The events of the first page last read: a poll reads back to them.
     #[serde(default)]
     seen: Vec<String>,
+    /// Whom the followed people followed when last asked about.
+    #[serde(default)]
+    follows: Seen,
 }
 
 pub struct GitHubActivitySource {
@@ -220,6 +263,10 @@ impl Source for GitHubActivitySource {
                 ConfigField::boolean("repositories", "Repositories")
                     .default(true)
                     .help("Repositories created or forked by the people the account follows."),
+                ConfigField::boolean("follows", "Follows").default(true).help(
+                    "People and organizations followed by the people the account follows. GitHub \
+                     gives a follow no date: it shows as of when Overlord finds it.",
+                ),
                 ConfigField::boolean("releases", "Releases")
                     .default(false)
                     .help("Releases from the people and organizations the account follows."),
@@ -243,12 +290,13 @@ impl Source for GitHubActivitySource {
     }
 
     async fn run(&self, ctx: FeedContext) -> anyhow::Result<()> {
-        let State { seen } = ctx.load_state().await?;
+        let State { seen, follows } = ctx.load_state().await?;
         let mut run = Run {
             github: &self.github,
             config: ctx.config_as()?,
             login: None,
             position: Position { etag: None, seen },
+            follows,
             round: 0,
             people_due: Instant::now(),
             events_due: Instant::now(),
@@ -277,6 +325,7 @@ struct Run<'a> {
     /// The account's login, once it was needed.
     login: Option<String>,
     position: Position,
+    follows: Seen,
     /// How many times the people were asked about.
     round: usize,
     people_due: Instant,
@@ -293,8 +342,15 @@ impl Run<'_> {
         let events = self.config.events().filter(|_| self.events_due <= now);
 
         let mut found = Vec::new();
+        let mut follows = None;
         if let Some(kinds) = people {
-            found.extend(self.github.followed(kinds, self.round).await?);
+            let round = self.github.followed(kinds, self.round).await?;
+            found.extend(round.found);
+            if kinds.follows {
+                let (new, seen) = follows::news(&self.follows, round.following, Utc::now());
+                found.extend(new);
+                follows = Some(seen).filter(|seen| *seen != self.follows);
+            }
         }
         let mut read = None;
         if let Some(kinds) = events {
@@ -319,15 +375,24 @@ impl Run<'_> {
             self.round += 1;
             self.people_due = now + PEOPLE_INTERVAL;
         }
+        let mut changed = false;
+        if let Some(seen) = follows {
+            changed = true;
+            self.follows = seen;
+        }
         if let Some(poll) = read {
             self.events_due = now + poll.every;
             if let Some(position) = poll.position {
-                let state = State {
-                    seen: position.seen.clone(),
-                };
-                ctx.save_state(&state).await?;
+                changed = true;
                 self.position = position;
             }
+        }
+        if changed {
+            let state = State {
+                seen: self.position.seen.clone(),
+                follows: self.follows.clone(),
+            };
+            ctx.save_state(&state).await?;
         }
         let due = [
             self.config.people().map(|_| self.people_due),
@@ -352,7 +417,7 @@ mod tests {
             author: FeedUser::new("").handle("ada"),
             unnamed: true,
             action,
-            repository: "engines/loom".into(),
+            target: Target::Repository("engines/loom".into()),
             forked_from: None,
             url: None,
             subject,
@@ -383,7 +448,7 @@ mod tests {
     #[test]
     fn a_fork_says_what_it_is_a_fork_of() {
         let fork = Happening {
-            repository: "ada/loom".into(),
+            target: Target::Repository("ada/loom".into()),
             forked_from: Some("engines/loom".into()),
             ..happening(GitHubAction::Forked, None)
         };
@@ -394,6 +459,40 @@ mod tests {
         assert_eq!(shown["repository"]["name"], "ada/loom");
         assert_eq!(shown["forked_from"]["name"], "engines/loom");
         assert_eq!(shown["summary"], "forked engines/loom");
+    }
+
+    #[test]
+    fn a_follow_is_of_an_account() {
+        let follow = Happening {
+            target: Target::Account(Followed {
+                id: 9,
+                login: "engines".into(),
+                avatar: Some("https://avatars.githubusercontent.com/u/9".into()),
+                organization: true,
+            }),
+            ..happening(GitHubAction::Followed, None)
+        };
+        let wanted = Happening::wanted(std::slice::from_ref(&follow));
+        assert!(wanted.repositories.is_empty() && wanted.accounts.iter().eq(["engines"]));
+        // Of one GitHub tells nothing of, what the follow told.
+        assert_eq!(
+            payload(follow),
+            json!({
+                "author": {"name": "", "handle": "ada"},
+                "action": "followed",
+                "url": "https://github.com/engines",
+                "summary": "followed engines",
+                "followed": {
+                    "user": {
+                        "name": "",
+                        "handle": "engines",
+                        "avatar": "https://avatars.githubusercontent.com/u/9",
+                        "url": "https://github.com/engines"
+                    },
+                    "organization": true
+                }
+            })
+        );
     }
 
     #[test]
@@ -449,13 +548,15 @@ mod tests {
             json!({
                 "stars": true,
                 "repositories": true,
+                "follows": true,
                 "releases": false,
                 "repository_activity": false
             })
         );
         assert!(normalize(json!({"stars": false})).is_ok());
         assert_eq!(
-            normalize(json!({"stars": false, "repositories": false})).unwrap_err(),
+            normalize(json!({"stars": false, "repositories": false, "follows": false}))
+                .unwrap_err(),
             "Turn on at least one kind of activity"
         );
     }

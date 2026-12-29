@@ -1,4 +1,4 @@
-//! What repositories and pull requests are and what people are called: a
+//! What repositories, accounts and pull requests are and what people are called: a
 //! repository's description, language and stars, a pull request's title and a
 //! person's name, none of which an event holds. Asked for many at once over
 //! GraphQL and kept for a while.
@@ -13,8 +13,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{
-    GitHubLanguage, GitHubRepository,
+    GitHubAccount, GitHubLanguage, GitHubRepository, account,
     client::{Answer, GitHub, Reply},
+    follows::Followed,
     picture,
 };
 
@@ -29,6 +30,9 @@ const REPOSITORIES_A_REQUEST: usize = 50;
 /// The most people asked about in one request.
 const PEOPLE_A_REQUEST: usize = 100;
 
+/// The most followed accounts asked about in one request.
+const ACCOUNTS_A_REQUEST: usize = 50;
+
 /// What to look up.
 #[derive(Debug, Default)]
 pub(super) struct Wanted {
@@ -37,6 +41,8 @@ pub(super) struct Wanted {
     pub repositories: BTreeMap<String, BTreeSet<u64>>,
     /// People by login, for their names.
     pub logins: BTreeSet<String>,
+    /// Accounts that were followed, by login.
+    pub accounts: BTreeSet<String>,
 }
 
 /// What was looked up lately. A `None` is something the token cannot see.
@@ -54,6 +60,7 @@ pub(super) struct Described {
     repositories: HashMap<String, GitHubRepository>,
     titles: HashMap<(String, u64), String>,
     names: HashMap<String, String>,
+    accounts: HashMap<String, GitHubAccount>,
 }
 
 impl Described {
@@ -75,6 +82,19 @@ impl Described {
     /// The name the person with `login` has set.
     pub fn name(&self, login: &str) -> Option<&str> {
         self.names.get(login).map(String::as_str)
+    }
+
+    /// The account that was `followed`; what the follow told when GitHub tells
+    /// no more.
+    pub fn account(&self, followed: &Followed) -> GitHubAccount {
+        let known = self.accounts.get(&followed.login).cloned();
+        known.unwrap_or_else(|| GitHubAccount {
+            user: account(&followed.login, None, followed.avatar.as_deref()),
+            organization: followed.organization,
+            bio: None,
+            repositories: None,
+            followers: None,
+        })
     }
 }
 
@@ -119,7 +139,27 @@ impl GitHub {
         for (batch, reply) in looked_up {
             details.learn_names(&batch, &reply);
         }
-        Ok(details.of(wanted))
+        let mut described = details.of(wanted);
+        // Not kept: each is asked about once, when it is followed.
+        let told = self
+            .in_batches(
+                wanted.accounts.iter().cloned().collect(),
+                ACCOUNTS_A_REQUEST,
+                |batch| async move {
+                    let (query, variables) = question_of_accounts(&batch);
+                    let reply = self.query(&query, variables).await?;
+                    Ok((batch, reply))
+                },
+            )
+            .await?;
+        for (batch, reply) in told {
+            for (index, login) in batch.into_iter().enumerate() {
+                if let Some(account) = read_account(&reply.data[format!("a{index}")]) {
+                    described.accounts.insert(login, account);
+                }
+            }
+        }
+        Ok(described)
     }
 }
 
@@ -238,6 +278,65 @@ fn question_of_names(logins: &[String]) -> (String, Value) {
     )
 }
 
+/// The query about the accounts with `logins`, the `n`th as `a<n>`, with its
+/// variables.
+fn question_of_accounts(logins: &[String]) -> (String, Value) {
+    let mut parameters = String::new();
+    let mut lookups = String::new();
+    let mut variables = Map::new();
+    for (index, login) in logins.iter().enumerate() {
+        variables.insert(format!("l{index}"), login.as_str().into());
+        let _ = write!(parameters, "$l{index}:String! ");
+        let _ = write!(
+            lookups,
+            "a{index}:repositoryOwner(login:$l{index}){{__typename login avatarUrl \
+             ... on User{{name bio followers{{totalCount}}}} \
+             ... on Organization{{name bio:description}} \
+             repositories(privacy:PUBLIC,ownerAffiliations:OWNER){{totalCount}}}} "
+        );
+    }
+    (
+        format!("query({parameters}){{{lookups}}}"),
+        variables.into(),
+    )
+}
+
+/// A person or an organization as GraphQL tells of one.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToldAccount {
+    #[serde(rename = "__typename")]
+    kind: String,
+    login: String,
+    name: Option<String>,
+    bio: Option<String>,
+    avatar_url: Option<String>,
+    followers: Option<Count>,
+    repositories: Option<Count>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Count {
+    total_count: u64,
+}
+
+fn read_account(told: &Value) -> Option<GitHubAccount> {
+    let told = ToldAccount::deserialize(told).ok()?;
+    let bio = told.bio.unwrap_or_default().trim().to_owned();
+    Some(GitHubAccount {
+        user: account(
+            &told.login,
+            told.name.as_deref(),
+            told.avatar_url.as_deref(),
+        ),
+        organization: told.kind == "Organization",
+        bio: (!bio.is_empty()).then_some(bio),
+        repositories: told.repositories.map(|count| count.total_count),
+        followers: told.followers.map(|count| count.total_count),
+    })
+}
+
 /// A repository as GraphQL tells of one.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,6 +409,36 @@ mod tests {
             "query($l0:String! $l1:String! ){u0:user(login:$l0){name} u1:user(login:$l1){name} }"
         );
         assert_eq!(variables, json!({"l0": "ada", "l1": "grace"}));
+    }
+
+    #[test]
+    fn reads_an_account() {
+        let (query, variables) = question_of_accounts(&["engines".into()]);
+        assert_eq!(query.matches('{').count(), query.matches('}').count());
+        assert_eq!(variables, json!({"l0": "engines"}));
+        let told = json!({
+            "__typename": "Organization",
+            "login": "engines",
+            "name": "Analytical Engines",
+            "bio": " Looms. ",
+            "avatarUrl": "https://avatars.githubusercontent.com/u/9?v=4",
+            "repositories": {"totalCount": 10}
+        });
+        assert_eq!(
+            serde_json::to_value(read_account(&told).unwrap()).unwrap(),
+            json!({
+                "user": {
+                    "name": "Analytical Engines",
+                    "handle": "engines",
+                    "avatar": "https://avatars.githubusercontent.com/u/9?v=4",
+                    "url": "https://github.com/engines"
+                },
+                "organization": true,
+                "bio": "Looms.",
+                "repositories": 10
+            })
+        );
+        assert_eq!(read_account(&Value::Null), None);
     }
 
     #[test]

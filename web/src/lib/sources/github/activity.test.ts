@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GitHubActivity } from '#lib/api/bindings/GitHubActivity.ts';
 import type { FeedItem, JsonValue } from '#lib/api/types.ts';
-import { linkTo, shownActivity, starsTogether } from './activity';
+import { doneTimes, doneTogether, linkTo, shownActivity } from './activity';
 
 const STAR: GitHubActivity = {
 	author: {
@@ -22,6 +22,19 @@ const STAR: GitHubActivity = {
 		stars: 1200,
 		avatar: 'https://avatars.example.com/u/9',
 		organization: true
+	}
+};
+
+const FOLLOW: GitHubActivity = {
+	author: STAR.author,
+	action: 'followed',
+	url: 'https://github.com/engines',
+	summary: 'followed engines',
+	followed: {
+		user: { name: 'Analytical Engines', handle: 'engines', url: 'https://github.com/engines' },
+		organization: true,
+		bio: 'Looms\nand mills.',
+		repositories: 10
 	}
 };
 
@@ -63,6 +76,24 @@ describe('shownActivity', () => {
 		expect(subject({ number: 12 })).toBeUndefined();
 	});
 
+	it('reads a follow', () => {
+		const shown = shownActivity(FOLLOW);
+		expect(shown.done).toBe('Followed an organization');
+		expect(shown.repository).toBeUndefined();
+		expect(shown.followed).toMatchObject({
+			user: { name: 'Analytical Engines', handle: 'engines' },
+			organization: true,
+			bio: 'Looms and mills.',
+			repositories: 10
+		});
+		const person = { user: { name: '', handle: 'lin' }, followers: -1 };
+		const user = shownActivity({ ...FOLLOW, followed: person });
+		expect(user.done).toBe('Followed a user');
+		expect(user.followed?.user.nameless).toBe(true);
+		expect(user.followed?.followers).toBeUndefined();
+		expect(shownActivity({ ...FOLLOW, followed: { user: {} } }).followed).toBeUndefined();
+	});
+
 	it('drops what is unsafe', () => {
 		const repository = {
 			name: 'engines/loom',
@@ -94,6 +125,7 @@ describe('linkTo', () => {
 	it('names what the link of each thing done is to', () => {
 		const to = (action: unknown) => linkTo(item({ ...STAR, action }));
 		for (const action of ['starred', 'created', 'forked']) expect(to(action)).toBe('repository');
+		expect(to('followed')).toBe('profile');
 		expect(to('released')).toBe('release');
 		expect(to('issue_closed')).toBe('issue');
 		expect(to('pull_request_merged')).toBe('pull request');
@@ -102,21 +134,32 @@ describe('linkTo', () => {
 	});
 });
 
-describe('starsTogether', () => {
+describe('doneTogether', () => {
 	it("takes one person's stars, at most a day apart", () => {
 		const shouting = { ...STAR, author: { name: '', handle: 'Ada-Byte' } };
-		expect(starsTogether(item(STAR, 5), item(shouting))).toBe(true);
-		expect(starsTogether(item(STAR, 24 * 60), item(STAR))).toBe(true);
-		expect(starsTogether(item(STAR, 24 * 60 + 1), item(STAR))).toBe(false);
+		expect(doneTogether(item(STAR, 5), item(shouting))).toBe(true);
+		expect(doneTogether(item(STAR, 24 * 60), item(STAR))).toBe(true);
+		expect(doneTogether(item(STAR, 24 * 60 + 1), item(STAR))).toBe(false);
 	});
 
-	it("refuses another person's, and anything that is no star", () => {
+	it("takes one person's follows, users and organizations apart", () => {
+		const user = { ...FOLLOW, followed: { user: { name: '', handle: 'lin' } } };
+		expect(doneTogether(item(FOLLOW, 5), item(FOLLOW))).toBe(true);
+		expect(doneTogether(item(user, 5), item(user))).toBe(true);
+		expect(doneTogether(item(user, 5), item(FOLLOW))).toBe(false);
+		expect(doneTogether(item(STAR, 5), item(FOLLOW))).toBe(false);
+		expect(doneTimes(shownActivity(STAR), 2)).toBe('Starred 2 repositories');
+		expect(doneTimes(shownActivity(FOLLOW), 2)).toBe('Followed 2 organizations');
+		expect(doneTimes(shownActivity(user), 3)).toBe('Followed 3 users');
+	});
+
+	it("refuses another person's, and anything that is no star or follow", () => {
 		const grace = { ...STAR, author: { name: '', handle: 'grace' } };
-		expect(starsTogether(item(grace), item(STAR))).toBe(false);
+		expect(doneTogether(item(grace), item(STAR))).toBe(false);
 		const created = { ...STAR, action: 'created' };
-		expect(starsTogether(item(created), item(created))).toBe(false);
+		expect(doneTogether(item(created), item(created))).toBe(false);
 		const nobody = { ...STAR, author: { name: 'Ada' } };
-		expect(starsTogether(item(nobody), item(nobody))).toBe(false);
-		expect(starsTogether(item(null), item(null))).toBe(false);
+		expect(doneTogether(item(nobody), item(nobody))).toBe(false);
+		expect(doneTogether(item(null), item(null))).toBe(false);
 	});
 });

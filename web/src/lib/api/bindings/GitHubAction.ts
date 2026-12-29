@@ -3,4 +3,4 @@
 /**
  * What was done.
  */
-export type GitHubAction = "starred" | "created" | "forked" | "released" | "issue_opened" | "issue_closed" | "issue_reopened" | "pull_request_opened" | "pull_request_closed" | "pull_request_merged" | "pull_request_reopened";
+export type GitHubAction = "starred" | "created" | "forked" | "followed" | "released" | "issue_opened" | "issue_closed" | "issue_reopened" | "pull_request_opened" | "pull_request_closed" | "pull_request_merged" | "pull_request_reopened";

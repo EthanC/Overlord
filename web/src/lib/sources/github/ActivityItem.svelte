@@ -1,14 +1,14 @@
 <!--
 	Something someone did on GitHub, laid out as a post is (`kit/Post.svelte`): their avatar,
 	name and handle and its age, what they did in the place of a post's text, then the repository
-	as a card (`RepositoryCard.svelte`), or the repository's name over the title of the issue,
+	or the account as a card (`RepositoryCard.svelte`, `AccountCard.svelte`), or the repository's name over the title of the issue,
 	pull request or release. A fork's card is of the fork, under a line that names and links to the
 	original, drawn as a "Replying to" line is (`kit/PostContext.svelte`). GitHub has no page for
 	what they did, so the row is no link and neither is its age: only the people and things in it
 	are.
 
-	One person's stars next to each other share a header (`starsTogether`, `activity.ts`): the
-	first says how many there are, and each of the others is its card alone, in the same column.
+	One person's stars, or follows, next to each other share a header (`doneTogether`,
+	`activity.ts`): the first says how many there are, and each of the others is its card alone, in the same column.
 -->
 <script lang="ts">
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -20,6 +20,7 @@
 	import GitPullRequestClosed from '@lucide/svelte/icons/git-pull-request-closed';
 	import Star from '@lucide/svelte/icons/star';
 	import Tag from '@lucide/svelte/icons/tag';
+	import UserPlus from '@lucide/svelte/icons/user-plus';
 
 	import type { GitHubActivity } from '#lib/api/bindings/GitHubActivity.ts';
 	import EmojiText from '#lib/emoji/EmojiText.svelte';
@@ -31,7 +32,8 @@
 	import UserBadges from '../kit/UserBadges.svelte';
 	import ViewableAvatar from '../kit/ViewableAvatar.svelte';
 	import type { SourceItemProps } from '../types';
-	import { shownActivity, starred } from './activity';
+	import AccountCard from './AccountCard.svelte';
+	import { doneTimes, shownActivity } from './activity';
 	import RepositoryCard from './RepositoryCard.svelte';
 
 	let { item, payload, thread, count }: SourceItemProps<GitHubActivity> = $props();
@@ -41,6 +43,7 @@
 		starred: Star,
 		created: FolderPlus,
 		forked: GitFork,
+		followed: UserPlus,
 		released: Tag,
 		issue_opened: CircleDot,
 		issue_closed: CircleCheck,
@@ -56,7 +59,7 @@
 	const repository = $derived(shown.repository);
 	/** Whether the item stands under the header of the one above it. */
 	const follows = $derived(continuesThread(thread));
-	const done = $derived(count ? starred(count) : shown.done);
+	const done = $derived(count ? doneTimes(shown, count) : shown.done);
 	const Icon = $derived(shown.action && ICONS[shown.action]);
 </script>
 
@@ -178,6 +181,8 @@
 				</div>
 			{:else if repository}
 				<RepositoryCard {repository} class={follows ? undefined : 'mt-1.5'} />
+			{:else if shown.followed}
+				<AccountCard account={shown.followed} class={follows ? undefined : 'mt-1.5'} />
 			{/if}
 		</div>
 	</div>

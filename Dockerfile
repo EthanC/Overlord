@@ -8,7 +8,7 @@ ARG ALPINE=3.25
 # ---- Web: build the SvelteKit app (adapter-node) into /web/build ----
 FROM node:26-alpine AS web
 WORKDIR /web
-RUN npm install --global --no-fund --no-audit pnpm@12.30.1
+RUN npm install --global --no-fund --no-audit pnpm@12.31.0
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 	pnpm install --frozen-lockfile --ignore-scripts

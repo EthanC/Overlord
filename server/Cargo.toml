@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
-async-trait = "0.1.92"
+async-trait = "0.1.95"
 axum = { version = "0.8.9", features = ["ws", "macros"] }
 chrono = { version = "0.4.46", default-features = false, features = ["serde", "clock", "std"] }
 dotenvy = "0.15.7"
@@ -31,8 +31,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 # `raw_value`: feed item payloads pass through as the JSON text they are stored as.
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
-thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["full"] }
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tower = "0.5.3"
@@ -48,7 +48,7 @@ mimalloc = "3.7.3"
 [dev-dependencies]
 http-body-util = "0.1"
 # `test-util`: a clock that tests pause and move on (the supervisor's).
-tokio = { version = "1.55.0", features = ["test-util"] }
+tokio = { version = "1.55.1", features = ["test-util"] }
 tokio-tungstenite = "0.30.0"
 
 [profile.release]
